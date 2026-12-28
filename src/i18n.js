@@ -1,12 +1,10 @@
 // The words Busy Pets shows, in the eleven languages Orca speaks (SUPPORTED_UI_LOCALES in stablyai/orca
 // src/shared/i18n/ui-locale.ts; the list is also in the app bundle as shared/i18n/ui-language.js). The language is the computer's, matched the way Orca matches it (localeFor below).
-// Every entry has the same keys. Words that Orca's own catalogs use (agent, working, waiting) are used where
-// they fit; the Chinese lines follow the wording the owner gave. The translations are not checked by native
-// speakers.
+// Every entry has the same keys. Words that Orca's own catalogs use are used where they fit (see TABLE).
+// The translations are not checked by native speakers.
 //
-// Placeholders: {n} a number, {m} a number, {h} hours, {m} minutes, {u} a unit, {hu} an hour unit, {mu} a
-// minute unit. Units with several forms (Russian) are picked with Intl.PluralRules. The sentence parts are
-// joined only as "label, then its list", so no language depends on English or Chinese word order.
+// Placeholders: {n} is a count, already shown as the bar shows it ("+" when capped, "9999+" above 9999).
+// There are no plural forms and no names or times in the texts.
 
 /** The Orca language tags Busy Pets has text for, in Orca's order. */
 export const LOCALES = ['en', 'zh', 'zh-Hant', 'ko', 'ja', 'es', 'fr', 'pt', 'ru', 'tr', 'de']
@@ -16,14 +14,15 @@ const same = (word) => ({ one: word, few: word, many: word, other: word })
 
 /**
  * - loading, unreadable: the status bar text while there is no reading yet, and when the reading fails.
- * - count: the counts. {n} and {m} already carry "+" when the count is a minimum.
- * - tipLoading, tipUnreadable, tipNone: the hover text when there is no reading, when it fails, or when no
- *   agent is working or waiting.
- * - waitLabel, workLabel: the label in front of each part of the hover text; the list follows it.
- * - partSep: between the waiting part and the working part. entrySep: between entries, and before "more".
- * - more: "and {n} more", for the entries that do not fit in 256 units. The entries are whole.
- * - under: a time under one minute. minute, hour: the units, with their plural forms.
- * - durOne: one unit with its number, {n} and {u}. durHm: an hour with minutes, {h} {hu} {m} {mu}.
+ * - count: the bar's counts. {n} and {m} already carry "+" when the count is a minimum, or "9999+".
+ * - tipLoading, tipUnreadable: the hover text while there is no reading, and when the reading fails.
+ * - tipWait, tipWork, tipDone: the three hover counts, in this order: waiting for you, working, just finished.
+ *   Each has {n}, the number as the bar shows it. tipSep is between them.
+ *
+ * Words are Orca's where its catalogs have them (sidebar.cardSlot.needsYouLabel, AgentStateDot.working and
+ * dashboardPopout.bucket.done, in the app's renderer catalogs). Orca has no word for "just finished", so each
+ * language's "just done" is ours. The Chinese lines follow the wording the owner gave (等我回覆, 進行中, 剛完成).
+ * The translations are not checked by native speakers.
  */
 export const TABLE = {
   en: {
@@ -32,18 +31,10 @@ export const TABLE = {
     count: '{n} working · {m} waiting',
     tipLoading: 'Loading…',
     tipUnreadable: 'Unable to read. It tries again by itself.',
-    tipNone: 'No agents working',
-    unnamed: 'unnamed workspace',
-    waitLabel: 'Waiting for you: ',
-    workLabel: 'Working: ',
-    partSep: ' | ',
-    entrySep: ', ',
-    more: 'and {n} more',
-    under: 'under 1 min',
-    minute: same('min'),
-    hour: same('h'),
-    durOne: '{n} {u}',
-    durHm: '{h} {hu} {m} {mu}'
+    tipWait: 'Waiting on you {n}',
+    tipWork: 'Working {n}',
+    tipDone: 'Just done {n}',
+    tipSep: ' · '
   },
   zh: {
     loading: '忙碌小宠物：读取中…',
@@ -51,18 +42,10 @@ export const TABLE = {
     count: '{n} 个工作中・{m} 个等你',
     tipLoading: '读取中…',
     tipUnreadable: '无法读取，会自动再试。',
-    tipNone: '没有 Agent 在工作',
-    unnamed: '未命名工作区',
-    waitLabel: '等你：',
-    workLabel: '工作中：',
-    partSep: '｜',
-    entrySep: '、',
-    more: '等 {n} 个',
-    under: '不到 1 分',
-    minute: same('分'),
-    hour: same('小时'),
-    durOne: '{n} {u}',
-    durHm: '{h} {hu} {m} {mu}'
+    tipWait: '等我回复 {n}',
+    tipWork: '进行中 {n}',
+    tipDone: '刚完成 {n}',
+    tipSep: '・'
   },
   'zh-Hant': {
     loading: '忙碌小寵物：讀取中…',
@@ -70,18 +53,10 @@ export const TABLE = {
     count: '{n} 個工作中・{m} 個等你',
     tipLoading: '讀取中…',
     tipUnreadable: '無法讀取，會自動再試。',
-    tipNone: '沒有 Agent 在工作',
-    unnamed: '未命名工作區',
-    waitLabel: '等你：',
-    workLabel: '工作中：',
-    partSep: '｜',
-    entrySep: '、',
-    more: '等 {n} 個',
-    under: '不到 1 分',
-    minute: same('分'),
-    hour: same('小時'),
-    durOne: '{n} {u}',
-    durHm: '{h} {hu} {m} {mu}'
+    tipWait: '等我回覆 {n}',
+    tipWork: '進行中 {n}',
+    tipDone: '剛完成 {n}',
+    tipSep: '・'
   },
   ko: {
     loading: '바쁜 펫: 읽는 중…',
@@ -89,18 +64,10 @@ export const TABLE = {
     count: '{n} 작업 중 · {m} 대기 중',
     tipLoading: '읽는 중…',
     tipUnreadable: '읽을 수 없음. 자동으로 다시 시도합니다.',
-    tipNone: '작업 중인 에이전트 없음',
-    unnamed: '이름 없는 작업 공간',
-    waitLabel: '입력 대기: ',
-    workLabel: '작업 중: ',
-    partSep: ' | ',
-    entrySep: ', ',
-    more: '외 {n}개',
-    under: '1분 미만',
-    minute: same('분'),
-    hour: same('시간'),
-    durOne: '{n}{u}',
-    durHm: '{h}{hu} {m}{mu}'
+    tipWait: '사용자 대기 중 {n}',
+    tipWork: '작업 중 {n}',
+    tipDone: '방금 완료 {n}',
+    tipSep: ' · '
   },
   ja: {
     loading: '忙しいペット：読み込み中…',
@@ -108,18 +75,10 @@ export const TABLE = {
     count: '{n} 件作業中・{m} 件入力待ち',
     tipLoading: '読み込み中…',
     tipUnreadable: '読み取れません。自動で再試行します。',
-    tipNone: '作業中のエージェントはありません',
-    unnamed: '名前のないワークスペース',
-    waitLabel: '入力待ち：',
-    workLabel: '作業中：',
-    partSep: ' | ',
-    entrySep: '、',
-    more: 'ほか {n} 件',
-    under: '1分未満',
-    minute: same('分'),
-    hour: same('時間'),
-    durOne: '{n}{u}',
-    durHm: '{h}{hu}{m}{mu}'
+    tipWait: '対応待ち {n}',
+    tipWork: '作業中 {n}',
+    tipDone: '最近完了 {n}',
+    tipSep: '・'
   },
   es: {
     loading: 'Mascota ocupada: cargando…',
@@ -127,18 +86,10 @@ export const TABLE = {
     count: '{n} en curso · {m} esperando',
     tipLoading: 'Cargando…',
     tipUnreadable: 'No se puede leer. Lo vuelve a intentar solo.',
-    tipNone: 'Ningún agente está trabajando',
-    unnamed: 'espacio sin nombre',
-    waitLabel: 'Esperando por ti: ',
-    workLabel: 'Trabajando: ',
-    partSep: ' | ',
-    entrySep: ', ',
-    more: 'y {n} más',
-    under: 'menos de 1 min',
-    minute: same('min'),
-    hour: same('h'),
-    durOne: '{n} {u}',
-    durHm: '{h} {hu} {m} {mu}'
+    tipWait: 'Esperándote {n}',
+    tipWork: 'Trabajando {n}',
+    tipDone: 'Recién completado {n}',
+    tipSep: ' · '
   },
   fr: {
     loading: 'Mascotte occupée : chargement…',
@@ -146,18 +97,10 @@ export const TABLE = {
     count: '{n} en cours · {m} en attente',
     tipLoading: 'Chargement…',
     tipUnreadable: 'Lecture impossible. Nouvel essai automatique.',
-    tipNone: 'Aucun agent en cours',
-    unnamed: 'espace sans nom',
-    waitLabel: 'En attente de vous : ',
-    workLabel: 'En cours : ',
-    partSep: ' | ',
-    entrySep: ', ',
-    more: 'et {n} de plus',
-    under: 'moins de 1 min',
-    minute: same('min'),
-    hour: same('h'),
-    durOne: '{n} {u}',
-    durHm: '{h} {hu} {m} {mu}'
+    tipWait: 'Vous attend {n}',
+    tipWork: 'En cours {n}',
+    tipDone: 'Terminé récemment {n}',
+    tipSep: ' · '
   },
   pt: {
     loading: 'Mascote ocupada: carregando…',
@@ -165,18 +108,10 @@ export const TABLE = {
     count: '{n} em curso · {m} aguardando',
     tipLoading: 'Carregando…',
     tipUnreadable: 'Não foi possível ler. O plugin tenta de novo sozinho.',
-    tipNone: 'Nenhum agente em execução',
-    unnamed: 'espaço sem nome',
-    waitLabel: 'Aguardando você: ',
-    workLabel: 'Em execução: ',
-    partSep: ' | ',
-    entrySep: ', ',
-    more: 'e mais {n}',
-    under: 'menos de 1 min',
-    minute: same('min'),
-    hour: same('h'),
-    durOne: '{n} {u}',
-    durHm: '{h} {hu} {m} {mu}'
+    tipWait: 'Aguardando você {n}',
+    tipWork: 'Trabalhando {n}',
+    tipDone: 'Concluído recentemente {n}',
+    tipSep: ' · '
   },
   ru: {
     loading: 'Занятый питомец: загрузка…',
@@ -184,18 +119,10 @@ export const TABLE = {
     count: '{n} в работе · {m} в ожидании',
     tipLoading: 'Загрузка…',
     tipUnreadable: 'Не удалось прочитать. Повторит попытку само.',
-    tipNone: 'Агенты не работают',
-    unnamed: 'безымянное рабочее пространство',
-    waitLabel: 'Ждут вас: ',
-    workLabel: 'В работе: ',
-    partSep: ' | ',
-    entrySep: ', ',
-    more: 'и ещё {n}',
-    under: 'меньше минуты',
-    minute: { one: 'минута', few: 'минуты', many: 'минут', other: 'минуты' },
-    hour: { one: 'час', few: 'часа', many: 'часов', other: 'часа' },
-    durOne: '{n} {u}',
-    durHm: '{h} {hu} {m} {mu}'
+    tipWait: 'Ждёт вас {n}',
+    tipWork: 'Работает {n}',
+    tipDone: 'Недавно готово {n}',
+    tipSep: ' · '
   },
   tr: {
     loading: 'Meşgul evcil hayvan: yükleniyor…',
@@ -203,18 +130,10 @@ export const TABLE = {
     count: '{n} çalışıyor · {m} bekliyor',
     tipLoading: 'Yükleniyor…',
     tipUnreadable: 'Okunamadı. Kendiliğinden yeniden deneyecek.',
-    tipNone: 'Çalışan ajan yok',
-    unnamed: 'adsız çalışma alanı',
-    waitLabel: 'Sizi bekliyor: ',
-    workLabel: 'Çalışıyor: ',
-    partSep: ' | ',
-    entrySep: ', ',
-    more: 've {n} daha',
-    under: '1 dakikadan az',
-    minute: same('dk'),
-    hour: same('sa'),
-    durOne: '{n} {u}',
-    durHm: '{h} {hu} {m} {mu}'
+    tipWait: 'Sizi bekliyor {n}',
+    tipWork: 'Çalışıyor {n}',
+    tipDone: 'Yeni tamamlandı {n}',
+    tipSep: ' · '
   },
   de: {
     loading: 'Beschäftigtes Haustier: lädt…',
@@ -222,18 +141,10 @@ export const TABLE = {
     count: '{n} in Arbeit · {m} wartend',
     tipLoading: 'Lädt…',
     tipUnreadable: 'Nicht lesbar. Es wird automatisch erneut versucht.',
-    tipNone: 'Kein Agent in Arbeit',
-    unnamed: 'unbenannter Arbeitsbereich',
-    waitLabel: 'Wartet auf dich: ',
-    workLabel: 'In Arbeit: ',
-    partSep: ' | ',
-    entrySep: ', ',
-    more: 'und {n} mehr',
-    under: 'unter 1 Min.',
-    minute: same('Min.'),
-    hour: same('Std.'),
-    durOne: '{n} {u}',
-    durHm: '{h} {hu} {m} {mu}'
+    tipWait: 'Wartet auf dich {n}',
+    tipWork: 'In Arbeit {n}',
+    tipDone: 'Gerade erledigt {n}',
+    tipSep: ' · '
   }
 }
 
@@ -276,10 +187,4 @@ export function localeFor(tag) {
   if (parsed === null) return 'en'
   const parts = new Intl.Locale(parsed)
   return languageOf({ language: parts.language, script: parts.script, region: parts.region }) ?? 'en'
-}
-
-/** The form of a unit for the number `n` in the locale (Russian has one, few, many and other). */
-export function pluralForm(forms, n, locale) {
-  const category = new Intl.PluralRules(locale).select(n)
-  return forms[category] ?? forms.other
 }

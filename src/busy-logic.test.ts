@@ -116,7 +116,7 @@ describe('counting', () => {
         ]
       }
     ])
-    assert.deepEqual(counts, { working: 2, waiting: 0, capped: false })
+    assert.deepEqual(counts, { working: 2, waiting: 0, done: 0, capped: false })
   })
 
   test('blocked and waiting both count as waiting for the owner', () => {
@@ -130,14 +130,14 @@ describe('counting', () => {
         ]
       }
     ])
-    assert.deepEqual(counts, { working: 1, waiting: 2, capped: false })
+    assert.deepEqual(counts, { working: 1, waiting: 2, done: 0, capped: false })
   })
 
   test('done is excluded and unknown states are ignored', () => {
     const counts = countAgents([
       { workspaceId: 'ws-a', agents: [{ terminalId: 't1', state: 'done' }, { terminalId: 't2', state: 'mystery' }] }
     ])
-    assert.deepEqual(counts, { working: 0, waiting: 0, capped: false })
+    assert.deepEqual(counts, { working: 0, waiting: 0, done: 0, capped: false })
   })
 
   test('sums across workspaces', () => {
@@ -145,7 +145,7 @@ describe('counting', () => {
       { workspaceId: 'ws-a', agents: [{ terminalId: 't1', state: 'working' }] },
       { workspaceId: 'ws-b', agents: [{ terminalId: 't2', state: 'working' }, { terminalId: 't3', state: 'blocked' }] }
     ])
-    assert.deepEqual(counts, { working: 2, waiting: 1, capped: false })
+    assert.deepEqual(counts, { working: 2, waiting: 1, done: 0, capped: false })
   })
 
   test('an agent listed twice is counted once', () => {
@@ -153,14 +153,14 @@ describe('counting', () => {
       { workspaceId: 'ws-a', agents: [{ terminalId: 't1', state: 'working' }] },
       { workspaceId: 'ws-a', agents: [{ terminalId: 't1', state: 'working' }] }
     ])
-    assert.deepEqual(counts, { working: 1, waiting: 0, capped: false })
+    assert.deepEqual(counts, { working: 1, waiting: 0, done: 0, capped: false })
   })
 
   test('without a terminal id, the workspace and row position identify the agent', () => {
     const counts = countAgents([
       { workspaceId: 'ws-a', agents: [{ terminalId: null, state: 'working' }, { terminalId: null, state: 'working' }] }
     ])
-    assert.deepEqual(counts, { working: 2, waiting: 0, capped: false })
+    assert.deepEqual(counts, { working: 2, waiting: 0, done: 0, capped: false })
   })
 })
 
@@ -173,8 +173,8 @@ describe('published state', () => {
   })
 
   test('an ok reading carries the speed bucket', () => {
-    const state = makeState({ working: 6, waiting: 1, capped: false }, 2)
-    assert.deepEqual(state, { status: 'ok', working: 6, waiting: 1, capped: false, animation: 'sprint', updatedAt: 2 })
+    const state = makeState({ working: 6, waiting: 1, done: 0, capped: false }, 2)
+    assert.deepEqual(state, { status: 'ok', working: 6, waiting: 1, done: 0, capped: false, doneCapped: false, animation: 'sprint', updatedAt: 2 })
     assert.equal(statusText(state), '🐋~~~~~~~~~~~ 6 working · 1 waiting')
   })
 
@@ -182,7 +182,7 @@ describe('published state', () => {
 
 describe('loading is not an error (review L2)', () => {
   test('before the first reading the status bar says loading, neutral, not unable to read', () => {
-    const loading = { status: 'loading', working: 0, waiting: 0, capped: false, animation: 'sleep', updatedAt: null }
+    const loading = { status: 'loading', working: 0, waiting: 0, done: 0, capped: false, animation: 'sleep', updatedAt: null }
     assert.equal(statusText(loading), 'Busy Pets: loading…')
     assert.equal(statusText(loading, 'zh-Hant'), '忙碌小寵物：讀取中…')
     assert.equal(toneFor(loading), 'neutral')
@@ -190,7 +190,7 @@ describe('loading is not an error (review L2)', () => {
 
   test('a stale reading is not loading: it is unable to read', () => {
     const now = 1_000_000
-    const loading = { status: 'loading', working: 0, waiting: 0, capped: false, animation: 'sleep', updatedAt: null }
+    const loading = { status: 'loading', working: 0, waiting: 0, done: 0, capped: false, animation: 'sleep', updatedAt: null }
     assert.equal(effectiveState(loading, now).status, 'loading')
   })
 })
@@ -198,8 +198,8 @@ describe('loading is not an error (review L2)', () => {
 describe('staleness (review M2)', () => {
   test('a reading older than staleAfterMs is shown as unable to read', () => {
     const now = 1_000_000
-    const fresh = makeState({ working: 2, waiting: 0, capped: false }, now - TIMING.staleAfterMs + 1)
-    const stale = makeState({ working: 2, waiting: 0, capped: false }, now - TIMING.staleAfterMs - 1)
+    const fresh = makeState({ working: 2, waiting: 0, done: 0, capped: false }, now - TIMING.staleAfterMs + 1)
+    const stale = makeState({ working: 2, waiting: 0, done: 0, capped: false }, now - TIMING.staleAfterMs - 1)
     assert.equal(effectiveState(fresh, now).status, 'ok')
     assert.equal(effectiveState(stale, now).status, 'error')
     assert.equal(effectiveState(stale, now).working, 2, 'the stored numbers stay; only the status changes')
@@ -207,7 +207,7 @@ describe('staleness (review M2)', () => {
 
   test('a reading far in the future (the clock was set back) is unable to read; a small correction is not', () => {
     const now = 10_000_000
-    const busy = { working: 6, waiting: 0, capped: false }
+    const busy = { working: 6, waiting: 0, done: 0, capped: false }
     const slightly = makeState(busy, now + 2000)
     const hour = makeState(busy, now + 3_600_000)
     assert.equal(effectiveState(slightly, now).status, 'ok')
@@ -216,8 +216,8 @@ describe('staleness (review M2)', () => {
   })
 
   test('reconcile runs fast while agents are counted and slow while none are', () => {
-    assert.equal(nextReconcileMs(makeState({ working: 1, waiting: 0, capped: false }, 1)), TIMING.activeReconcileMs)
-    assert.equal(nextReconcileMs(makeState({ working: 0, waiting: 0, capped: false }, 1)), TIMING.idleReconcileMs)
+    assert.equal(nextReconcileMs(makeState({ working: 1, waiting: 0, done: 0, capped: false }, 1)), TIMING.activeReconcileMs)
+    assert.equal(nextReconcileMs(makeState({ working: 0, waiting: 0, done: 0, capped: false }, 1)), TIMING.idleReconcileMs)
     assert.equal(nextReconcileMs(makeState(null, 1)), TIMING.activeReconcileMs, 'a failed read is retried quickly')
     assert.ok(TIMING.idleReconcileMs > TIMING.activeReconcileMs)
   })
@@ -383,7 +383,7 @@ describe('cap and minimum totals', () => {
   test('a workspace returning 50 rows makes the count a minimum', () => {
     const agents = Array.from({ length: 50 }, (_, i) => ({ terminalId: `t${i}`, state: 'working' }))
     const counts = countAgents([{ workspaceId: 'ws-a', agents }])
-    assert.deepEqual(counts, { working: 50, waiting: 0, capped: true })
+    assert.deepEqual(counts, { working: 50, waiting: 0, done: 0, capped: true })
     assert.equal(statusText(makeState(counts, 1)), '🐋~~~~~~~~~~~ 50+ working · 0+ waiting')
   })
 
@@ -399,7 +399,7 @@ describe('cap and minimum totals', () => {
       agents: { 'ws-old': done }
     })
     const counts = await createReader({ call: host.call, isLocal })(null)
-    assert.deepEqual(counts, { working: 0, waiting: 0, capped: false })
+    assert.deepEqual(counts, { working: 0, waiting: 0, done: 0, capped: false })
     assert.equal(host.agentCalls(), 0)
   })
 
@@ -431,7 +431,7 @@ describe('reading: which workspaces are asked (review H2)', () => {
       }
     })
     const counts = await createReader({ call: host.call, isLocal })(null)
-    assert.deepEqual(counts, { working: 1, waiting: 2, capped: false })
+    assert.deepEqual(counts, { working: 1, waiting: 2, done: 0, capped: false })
     assert.equal(host.agentCalls(), 2)
   })
 
@@ -441,7 +441,7 @@ describe('reading: which workspaces are asked (review H2)', () => {
       agents: { 'ws-i': [{ terminalId: null, state: 'working' }] }
     })
     const counts = await createReader({ call: host.call, isLocal })(null)
-    assert.deepEqual(counts, { working: 0, waiting: 0, capped: false })
+    assert.deepEqual(counts, { working: 0, waiting: 0, done: 0, capped: false })
     assert.equal(host.agentCalls(), 0)
   })
 
@@ -449,7 +449,7 @@ describe('reading: which workspaces are asked (review H2)', () => {
     const f = fleet(77, 0)
     const host = fakeHost(f)
     const counts = await createReader({ call: host.call, isLocal })(null)
-    assert.deepEqual(counts, { working: 0, waiting: 0, capped: false })
+    assert.deepEqual(counts, { working: 0, waiting: 0, done: 0, capped: false })
     assert.equal(host.calls.length, 1)
     assert.equal(host.agentCalls(), 0)
   })
@@ -458,7 +458,7 @@ describe('reading: which workspaces are asked (review H2)', () => {
     const f = fleet(77, 5)
     const host = fakeHost(f)
     const counts = await createReader({ call: host.call, isLocal })(null)
-    assert.deepEqual(counts, { working: 5, waiting: 0, capped: false })
+    assert.deepEqual(counts, { working: 5, waiting: 0, done: 0, capped: false })
     assert.equal(host.calls.length, 6)
     assert.equal(host.agentCalls(), 5)
   })
@@ -480,7 +480,7 @@ describe('reading: which workspaces are asked (review H2)', () => {
     const counts = await read(new Set(['ws-1']))
     assert.equal(host.agentCalls(), 1)
     assert.deepEqual(host.calls.filter((c) => c.method === 'agents.list').map((c) => c.workspaceId), ['ws-1'])
-    assert.deepEqual(counts, { working: 3, waiting: 0, capped: false })
+    assert.deepEqual(counts, { working: 3, waiting: 0, done: 0, capped: false })
   })
 
   test('a workspace whose status turns inactive drops out of the count on a full read', async () => {
@@ -655,7 +655,7 @@ describe('reading with one retry', () => {
       return { agents: [{ terminalId: 't1', state: 'working' }] }
     }
     const counts = await createReader({ call, isLocal })(null)
-    assert.deepEqual(counts, { working: 1, waiting: 0, capped: false })
+    assert.deepEqual(counts, { working: 1, waiting: 0, done: 0, capped: false })
     assert.equal(listCalls, 2)
   })
 
@@ -726,11 +726,11 @@ describe('coalescing: a request during a read is not lost (review M3)', () => {
     coalescer.request({ ids: ['ws-x'] })
     coalescer.request({ ids: ['ws-y'] })
     assert.equal(calls, 1, 'the second request waits for the first read')
-    reads[0]({ working: 1, waiting: 0, capped: false })
+    reads[0]({ working: 1, waiting: 0, done: 0, capped: false })
     await tick()
     assert.equal(calls, 2, 'the request made during the read must run again')
-    assert.deepEqual(published, [{ working: 1, waiting: 0, capped: false }])
-    reads[1]({ working: 2, waiting: 0, capped: false })
+    assert.deepEqual(published, [{ working: 1, waiting: 0, done: 0, capped: false }])
+    reads[1]({ working: 2, waiting: 0, done: 0, capped: false })
     await first
     assert.equal(published.length, 2)
   })
@@ -760,7 +760,7 @@ describe('coalescing: a request during a read is not lost (review M3)', () => {
 
 describe('status text locale', () => {
   test('Traditional Chinese text for zh-Hant', () => {
-    const state = makeState({ working: 2, waiting: 0, capped: false }, 1)
+    const state = makeState({ working: 2, waiting: 0, done: 0, capped: false }, 1)
     assert.equal(statusText(state, 'zh-Hant'), '🐋~~~~~~~~~~~ 2 個工作中・0 個等你')
     assert.equal(statusText(makeState(null, 1), 'zh-Hant'), '忙碌小寵物：無法讀取')
   })
@@ -768,7 +768,7 @@ describe('status text locale', () => {
 
 describe('status bar cat: text', () => {
   const cats = (text: string) => [...text].filter((c) => c === PET).length
-  const ok = (working: number, waiting: number, capped = false) => makeState({ working, waiting, capped }, 1)
+  const ok = (working: number, waiting: number, done: 0, capped = false) => makeState({ working, waiting, done: 0, capped }, 1)
 
   test('the track is twelve cells: one pet (U+1F40B by default, one code point, no variation selector) and "~" in the rest', () => {
     assert.equal(PET.codePointAt(0), 0x1f40b)
@@ -793,7 +793,7 @@ describe('status bar cat: text', () => {
 
   test('every state in both languages is at most 64 characters, even with large capped counts', () => {
     const states = {
-      loading: { status: 'loading', working: 0, waiting: 0, capped: false, animation: 'sleep', updatedAt: null },
+      loading: { status: 'loading', working: 0, waiting: 0, done: 0, capped: false, animation: 'sleep', updatedAt: null },
       error: makeState(null, 1),
       sleep: ok(0, 0),
       walk: ok(1, 0),
@@ -816,7 +816,7 @@ describe('status bar cat: text', () => {
   })
 
   test('loading and unreadable texts are unchanged and have no cat', () => {
-    const loading = { status: 'loading', working: 0, waiting: 0, capped: false, animation: 'sleep', updatedAt: null }
+    const loading = { status: 'loading', working: 0, waiting: 0, done: 0, capped: false, animation: 'sleep', updatedAt: null }
     assert.equal(statusText(loading), 'Busy Pets: loading…')
     assert.equal(statusText(makeState(null, 1)), 'Busy Pets: unable to read')
     assert.equal(cats(statusText(loading, 'zh-Hant', 2)), 0)
@@ -828,24 +828,24 @@ describe('status bar cat: speed and stillness', () => {
   test('walk, trot and sprint step at 1000, 500 and 250 ms (250 ms is the ceiling)', () => {
     assert.deepEqual(CAT_STEP_MS, { walk: 1000, trot: 500, sprint: 250 })
     const now = 1_000_000
-    assert.equal(catStepMs(makeState({ working: 1, waiting: 0, capped: false }, now), now), 1000)
-    assert.equal(catStepMs(makeState({ working: 3, waiting: 0, capped: false }, now), now), 500)
-    assert.equal(catStepMs(makeState({ working: 6, waiting: 0, capped: false }, now), now), 250)
-    assert.equal(catStepMs(makeState({ working: 6, waiting: 9, capped: false }, now), now), 250, 'waiting does not change the speed')
+    assert.equal(catStepMs(makeState({ working: 1, waiting: 0, done: 0, capped: false }, now), now), 1000)
+    assert.equal(catStepMs(makeState({ working: 3, waiting: 0, done: 0, capped: false }, now), now), 500)
+    assert.equal(catStepMs(makeState({ working: 6, waiting: 0, done: 0, capped: false }, now), now), 250)
+    assert.equal(catStepMs(makeState({ working: 6, waiting: 9, done: 0, capped: false }, now), now), 250, 'waiting does not change the speed')
   })
 
   test('asleep: nobody working, with or without people waiting, is still', () => {
     const now = 1_000_000
-    assert.equal(catStepMs(makeState({ working: 0, waiting: 0, capped: false }, now), now), null)
-    assert.equal(catStepMs(makeState({ working: 0, waiting: 2, capped: false }, now), now), null)
+    assert.equal(catStepMs(makeState({ working: 0, waiting: 0, done: 0, capped: false }, now), now), null)
+    assert.equal(catStepMs(makeState({ working: 0, waiting: 2, done: 0, capped: false }, now), now), null)
   })
 
   test('loading, unreadable and stale readings are still', () => {
     const now = 1_000_000
-    const loading = { status: 'loading', working: 0, waiting: 0, capped: false, animation: 'sleep', updatedAt: null }
+    const loading = { status: 'loading', working: 0, waiting: 0, done: 0, capped: false, animation: 'sleep', updatedAt: null }
     assert.equal(catStepMs(loading, now), null)
     assert.equal(catStepMs(makeState(null, now), now), null)
-    const busy = { working: 6, waiting: 0, capped: false }
+    const busy = { working: 6, waiting: 0, done: 0, capped: false }
     assert.equal(catStepMs(makeState(busy, now - TIMING.staleAfterMs - 1), now), null, 'a stale reading stops the cat')
     assert.equal(catStepMs(makeState(busy, now - 1000), now), 250, 'a fresh reading moves it')
   })

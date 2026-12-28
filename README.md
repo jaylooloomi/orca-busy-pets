@@ -22,7 +22,7 @@ plugin. It has no sidebar tab or panel: the status bar item is all of it.
 | 3–5 | one step every 500 ms |
 | 6 or more | one step every 250 ms (the ceiling) |
 
-**Hover** over the item for who waits for you and who is working: the workspace name, and how long each agent has been in its state, for example `Waiting for you: Taiwan mahjong 5 min | Working: 00-Orca 12 min ×2, captain-full 3 min`. Waiting comes first, the longest first in each part. The text is at most 256 UTF-16 units (the length Orca counts): the entries that do not fit are left out, and "and N more" says how many. A workspace name is cleaned the way Orca cleans display text (line breaks become spaces, invisible control and format characters are removed, spaces are collapsed and trimmed), then cut to 40 characters and 60 UTF-16 units, with "…", never inside a grapheme cluster where a whole one fits. An empty name shows as "unnamed workspace" in the item's language. A count above 9999 shows as "9999+".
+**Hover** over the item for three counts, always all three, zeros included, for example `Waiting on you 0 · Working 6 · Just done 16`. Waiting on you is the agents that are blocked or waiting for input. Working is the agents that are working, the same numbers as the bar. Just done is the agents whose state is done and began within the last 24 hours, not counting agents in a bot's home, where done only means a chat turn ended. The text has no names and no times, and is at most 256 UTF-16 units (the length Orca counts). A count above 9999 shows as "9999+". When the reading is capped, all three counts show "+", as the bar does. Until the first sweep has read every inactive workspace, the just-finished count is a minimum and shows "+".
 
 Loading and "unable to read" show text with no pet. If the plugin cannot read agent status, it shows
 **unable to read**, never 0. The same goes for a reading older than 60 s.
@@ -95,8 +95,11 @@ These are facts about what Orca's plugin API gives a plugin. They are not bugs t
   limit is a remote folder whose host Orca does not record: `workspace.list` reports it as `null`, so it
   is counted as local.
 
+- **Just done in inactive workspaces depends on status changes and events.** Orca's `lastOutputAt`, which `workspace.list` gives as the activity time, moves with terminal output, not when an agent finishes. An agent that finishes in a workspace with no terminal takes that workspace from `working` to `inactive`, a status change the plugin reads; one that finishes in a workspace with a terminal stays `active` and is counted by the normal reads. A finish that Orca reports only as an event is read on that event. A finish that neither changes the status nor sends an event, or an event lost in transit, is seen only at the next read of that workspace, and the plugin does not read on a timer for it.
+
 ## How much it asks Orca
 
+- After start, each inactive local workspace that is not a bot's home is read once, with `agents.list` only, at most two at a time and only while no read is running. That gives the just-finished count. A swept workspace is read again only when `workspace.list` shows a change of its `status.state` or `lastActivityAt`, when an event names it, or when it goes from active to inactive. A workspace that is no longer listed is dropped. A failed read is retried on a backoff for that workspace, which does not hold back the other reads. Steady state adds no calls: a full read is one `workspace.list` plus one `agents.list` per counted workspace, as before. On the owner's machine the sweep was 54 reads after start.
 - Each read makes one `workspace.list` call with `includeStatus`. That call gives each workspace Orca's
   status. Only workspaces that are not "inactive" get an `agents.list` call. Chat agents have no terminal,
   so the status is the gate, not the terminal count. At most 4 run at once.
@@ -129,8 +132,7 @@ These are facts about what Orca's plugin API gives a plugin. They are not bugs t
 | `agent:read` | Read each agent's state, and hear status changes. |
 | Execution: `trusted-worker` | The background worker runs the counting. Orca asks for approval for this. |
 
-The plugin reads each agent's `state` and `stateStartedAt`, and each local workspace's name. The names and start
-times are used only for the hover text. A name is held in memory only as part of the newest reading, and is dropped when a read fails. Of each agent row the plugin keeps only `terminalId`, `state` and `stateStartedAt`, and only for workspaces still counted: the kept rows are dropped when a full read no longer counts the workspace, or when a read gives up. Nothing is stored or logged.
+The plugin reads each agent's `state` and `stateStartedAt`, and each local workspace's path. The path is used only to tell a bot's home (a path under `.orca/bots/`); it is checked on each read and not kept. The hover text has no names and no times. Of each agent row the plugin keeps only `terminalId`, `state` and `stateStartedAt`, and only for workspaces still counted or swept: the kept rows are dropped when a full read no longer counts the workspace, or when a read gives up. Nothing is stored or logged.
 The plugin does not show, store or log titles, tasks, sessions or terminal text. `busy.state` still answers only the
 counts and the pet. It makes no network requests and controls no agent.
 
@@ -165,7 +167,7 @@ Mostly simulated. A short live test of 4d99ed7 passed for counts, update time, m
 - Width: in Edge at 11 px, with Orca's own interface font, Geist, 🐋 and 🦕 are the same width at all 12 positions for the text "5 working · 0 waiting": 185.4375 px each (the emoji alone is 15.1094 px for both). In a text run, the eleven `~` are 63.2969 px; measured one character at a time, `·` is 2.2188 px. The measurement was made on a scratch page in headless Edge, outside the repo, with the Geist Latin subset from a deck's assets (not the font Orca ships), so it is not a check in Orca itself. 🐬, 🐧 and 🦖 measured narrower than 🐋 in the earlier font stack, so they are not in the table. Both pets face left.
 - Hover text, calls: seven steady working agents at sprint speed, 40 s after a 3 s warm-up, mock host, real timers: 229.4 status bar calls per minute before the hover text (main), 229.5 after. The hover text adds no call of its own.
 
-- `orca plugin test .`: 201 tests, all pass (`src/i18n.test.ts`: the table, the language matching, plurals and the length limits in every language; `src/tooltip.test.ts`: the hover text rules; `src/names.test.ts`: name cleaning and the name cap, the "9999+" count, and which agent-row fields are kept; `src/hover.test.ts`: late answers with idle and working agents). They use a fake host with real timers. Eight mutants checked in scratch copies before the two-pet change (no "×N", no plural forms, no 256 limit, the old Chinese mapping, a space instead of the no-break space, a hover text sent with every call, no hover-only send when only the hover text changes, and no late-answer check); each failed at least one test then. Not repeated for the two-pet change.
+- `orca plugin test .`: 208 tests, all pass (`src/i18n.test.ts`: the table, the language matching and the length limits in every language; `src/tooltip.test.ts`: the three counts and their wording in every language, the minimum flag, the 24-hour window, bot homes, the reader's gate and what it keeps; `src/sweep.test.ts`: one sweep of N, steady-state calls, a change of activity gives one read, removal, a failed read, an event during the sweep, bot homes, the 24-hour edge with no call; `src/hover.test.ts`: late answers with idle and working agents, and a rename that sends nothing). They use a fake host with real timers. The mutant checks in earlier versions were not repeated for these changes.
   - `src/pets.test.ts` (15 tests) covers the scope of this version: no panel in the manifest; an item whose press runs the
     one command; the orca by default; a press to the sauropod and back while asleep, during a run at each speed, while loading and while unreadable;
     a press during a live call and during a pause; quick presses keeping the 250 ms gap; counts and tone unchanged and
@@ -252,7 +254,7 @@ Agent 越忙，小虎鯨（或蜥腳龍）動得越快。這是 Orca 的外掛�
 | 3～5 | 每 500 毫秒一步 |
 | 6 以上 | 每 250 毫秒一步（上限） |
 
-**把游標移到項目上**，會看到誰在等你、誰在工作中：工作區名稱，以及每個 Agent 處於該狀態多久，例如「等你：台灣麻將 5 分｜工作中：00-Orca 專家 12 分 ×2、captain-full 3 分」。等你的在前，每部分由久到短。最多 256 個 UTF-16 單位（Orca 計算長度的方式），放不下的會略過，並以「等 N 個」表示還有幾個。工作區名稱先依 Orca 的方式清理（換行變成空格，看不見的控制與格式字元移除，連續空格合併並去掉頭尾），再截成最多 40 個字元與 60 個 UTF-16 單位，截斷處加「…」，並盡量不切斷字形叢集。名稱清理後為空時顯示「未命名工作區」。計數超過 9999 時顯示「9999+」。
+**把游標移到項目上**，會看到三個數字，一律三個都顯示，零也顯示：`等我回覆 0・進行中 6・剛完成 16`。等我回覆是被卡住或在等你輸入的 Agent；進行中是正在工作的 Agent，與狀態列的數字相同；剛完成是狀態為完成、且狀態開始時間在過去 24 小時內的 Agent，bot 家目錄中的 Agent 不計（那裡的「完成」只代表一次對話結束）。提示文字不含名稱，也不含時間，最多 256 個 UTF-16 單位。計數超過 9999 顯示「9999+」；讀數有上限時，三個數字都加「+」，與狀態列相同。 在第一次掃描讀完所有非作用中工作區之前，剛完成的數字是下限，顯示「+」。
 
 讀取中和無法讀取時，只顯示文字，沒有寵物。讀不到資料，或資料超過 60 秒沒有更新時，會顯示「無法讀取」，不會顯示 0。
 
@@ -291,8 +293,11 @@ Agent 越忙，小虎鯨（或蜥腳龍）動得越快。這是 Orca 的外掛�
 - **外掛停止時。** 如果外掛的背景程式停止（Orca 停用外掛，或程式當掉），狀態列就不會再更新，按了也不能換動物。我們還沒確認 Orca 這時會怎麼處理狀態列上的文字。
 - **遠端與沒有工作區的 Agent。** 其他主機上的 Agent 不計入。Orca 沒有列出的工作區中的 Agent 也不計入。沒有主機（`null`）的工作區會計為本機，資料夾也一樣，因為 Orca 本身就把沒有 `executionHostId` 的資料夾視為本機（bot 的家目錄就是常見的例子）。罕見的已知限制是：遠端資料夾的主機沒有被 Orca 記錄，`workspace.list` 會把它列為 `null`，因此會被計為本機。
 
+- **剛完成對非作用中工作區，靠狀態變化與事件。** Orca 的 `lastOutputAt`（`workspace.list` 給的活動時間）隨終端機輸出而動，Agent 完成時不會動。在沒有終端機的工作區裡完成的 Agent，會讓工作區從 `working` 變成 `inactive`，這個狀態變化外掛會讀到；在有終端機的工作區裡完成的，仍是 `active`，由一般讀取計入。只以事件告知的完成，由該事件讀取。既不改變狀態也沒有事件、或事件遺失的完成，要等該工作區下一次讀取時才會看到，外掛不為此另設計時器。
+
 ## 呼叫量
 
+- 啟動後，每個非 bot 家目錄的本機 inactive 工作區只讀一次（只用 `agents.list`），同時最多兩個，且只在沒有讀取進行時。這是剛完成數字的來源。之後只有在 `workspace.list` 顯示 `status.state` 或 `lastActivityAt` 改變、事件指名它、或它由 active 變成 inactive 時才會再讀。不再列出的工作區會被丟棄；讀取失敗時依該工作區的退避時間重試，不會拖慢其他讀取。穩定狀態不增加呼叫：完整讀取仍是一次 `workspace.list` 加上每個計數中工作區一次 `agents.list`。擁有者的電腦上，啟動後的掃描為 54 次讀取。
 - 每次讀取做一次 `workspace.list`（帶 `includeStatus`），它會給每個工作區 Orca 的狀態。只有狀態不是 inactive 的工作區才會呼叫 `agents.list`，同時最多 4 個。Chat 型 Agent 沒有終端機，所以閘門是狀態，不是終端機數量。
 - 變更事件用 `workspace.list` 給該工作區的 id 指名它（git worktree 有 identity 時是 `identity:<key>`），只重新讀取那個工作區。沒有任何列出的工作區擁有的 id，會讓下一次讀取涵蓋所有工作區。事件指名的工作區即使狀態是「inactive」也會讀取，因為 Orca 的狀態可能比 Agent 慢約一秒。事件計入的工作區，在完整重讀之前不會因為之後的事件而被移除。與完整讀取同一批的事件，仍會讀取它指名的工作區。
 - 兩次讀取之間至少相隔 1 秒。事件相隔 300 毫秒時，大約每秒讀取一次，而不是每個事件一次。事件仍在約 1.1 秒內顯示，符合 2 秒的規則。
@@ -310,7 +315,7 @@ Agent 越忙，小虎鯨（或蜥腳龍）動得越快。這是 Orca 的外掛�
 | `agent:read` | 讀取每個 Agent 的狀態，並接收狀態變化。 |
 | 執行方式：`trusted-worker` | 背景程式負責計算。Orca 會要求你核准。 |
 
-外掛讀取每個 Agent 的 `state` 與 `stateStartedAt`，以及每個本機工作區的名稱。名稱和開始時間只用於提示文字。名稱只存在於最新一次讀取的結果中，讀取失敗時清除。每個 Agent 列只保留 `terminalId`、`state` 與 `stateStartedAt`，而且只保留仍在計數中的工作區：當完整讀取不再計入該工作區，或讀取放棄時，這些資料就會清除。不儲存、不記錄。外掛不顯示、不儲存、不記錄標題、任務、工作階段或終端機文字。`busy.state` 仍只回傳數字和寵物。不連網，也不控制 Agent。
+外掛讀取每個 Agent 的 `state` 與 `stateStartedAt`，以及每個本機工作區的路徑。路徑只用來判斷是不是 bot 的家目錄（`.orca/bots/` 底下的路徑）；每次讀取時檢查，不保存。提示文字不含名稱，也不含時間。每個 Agent 列只保留 `terminalId`、`state` 與 `stateStartedAt`，而且只保留仍在計數或掃描中的工作區：當完整讀取不再計入該工作區，或讀取放棄時，這些資料就會清除。不儲存、不記錄。外掛不顯示、不儲存、不記錄標題、任務、工作階段或終端機文字。`busy.state` 仍只回傳數字和寵物。不連網，也不控制 Agent。
 
 ## 開發
 

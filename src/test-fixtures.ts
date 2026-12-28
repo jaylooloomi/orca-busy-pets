@@ -27,6 +27,8 @@ export type WorkspaceSpec = {
   identityKey?: string
   /** Default 'local'. Use 'ssh:example' for a remote workspace (excluded from counts). */
   hostId?: string | null
+  /** A bot's home: the workspace path is under .orca/bots/ (its done agents never count as just finished). */
+  bot?: boolean
 }
 
 /** A chat agent: no terminal. */
@@ -79,9 +81,9 @@ export function createFleet(specs: WorkspaceSpec[], initial: Record<string, stri
       id: r.listed,
       kind: r.spec.kind ?? 'worktree',
       name: `synthetic-${r.spec.raw}`,
-      path: `/synthetic/${r.spec.raw}`,
       branch: r.spec.raw,
       hostId: r.spec.hostId === undefined ? 'local' : r.spec.hostId,
+      path: r.spec.bot ? `/synthetic/.orca/bots/${r.spec.raw}` : `/synthetic/${r.spec.raw}`,
       status: {
         state: shown,
         unread: false,
