@@ -20,7 +20,6 @@ body{margin:auto;width:min(1060px,91%);font:17px/1.6 system-ui,sans-serif;color:
 a,summary{color:var(--blue);font-weight:650;text-underline-offset:4px}
 button,input,summary{cursor:pointer}
 button{font:inherit;color:inherit;border:none;background:none;padding:0}
-:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
 nav,footer,.row,label,.brand,.tools,.pair{display:flex;align-items:center;gap:16px}
 nav,footer,.row,.tools{justify-content:space-between}
 nav{padding:20px 0;font-size:15px}
@@ -43,18 +42,16 @@ article{border:1px solid var(--line);border-radius:26px;box-shadow:0 12px 32px #
 #ocean{width:100%;height:auto;display:block;margin:8px auto}
 #counts{font-size:clamp(22px,3vw,36px);font-weight:700;letter-spacing:-.03em}
 .alert .scene,.alert #bar{background:var(--gold);color:var(--warn)}
-#bar{background:#103955;color:#edfaff;padding:9px 0;font-size:14px;line-height:1.5}
-#track{display:inline-block;margin-right:8px}
+#bar{color:#edfaff;padding:9px 0;font-size:14px;line-height:1.5}
 [data-tip]:is(:hover,:focus-visible)::after{content:attr(data-tip);position:absolute;left:50%;transform:translateX(-50%);bottom:88%;background:#051824;color:white;font:14px/1.6 system-ui;padding:8px 12px;border-radius:9px;width:max-content;max-width:94%;z-index:1}
 .tools{padding:23px 4% 28px;gap:7%;font-weight:600}
 .scale{flex:1}
 input{margin:0;accent-color:var(--button)}
-input[type=range]{width:100%;height:34px;display:block}
+input[type=range]{width:100%;display:block}
 .ticks{display:flex;justify-content:space-between;font-size:13px;color:var(--muted)}
 .ticks span{width:20px;text-align:center}
-input[role=switch]{appearance:none;background:var(--muted);border-radius:30px;padding:4px;width:50px}
+input[role=switch]{appearance:none;border-radius:30px;padding:4px;width:50px}
 input[role=switch]:before{content:"";display:block;background:white;width:21px;height:21px;border-radius:50%}
-input:checked{background:#b25600}
 input:checked:before{margin-left:auto}
 section,footer{margin:65px auto 0;border-top:1px solid var(--line);padding:40px 0 0}
 section:first-of-type{border:none;padding:0}
@@ -90,7 +87,6 @@ h1 em{display:block}
 .tools,.pair{display:grid;grid-template-columns:100%;gap:22px}
 .tools{padding:18px 6%}
 label{justify-content:space-between}
-#track{display:block;margin:0}
 section{margin-top:44px}
 #tiers{display:block}
 #tiers div{display:flex;align-items:center;justify-content:space-between;margin:4px 0;padding:3px 14px}
@@ -104,15 +100,13 @@ footer{flex-wrap:wrap}
 span[lang]{word-break:normal;line-break:auto}
 span:lang(ko){word-break:keep-all}
 span:lang(ja),span:lang(zh){line-break:strict}
-select{width:140px;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:8px;cursor:pointer}
 .cta{text-align:center}
-#pause{flex:none;width:8em;text-align:right}
+#pause{flex:none;width:8em}
 .scene .row{text-align:left}
 #ocean{aspect-ratio:324/52}
 #work{max-width:100%}
 .ticks span{width:26px}
 #counts,.reserve,#bar{font-variant-numeric:tabular-nums}
-#track{width:260px;line-height:26px}
 #bar{display:flex;justify-content:center;align-items:center}
 .tools{display:grid;grid-template-columns:1fr 1fr}
 .tools>label{justify-content:space-between}
@@ -120,7 +114,6 @@ input[role=switch]{flex:none}
 #tiers>div>div{display:flex;justify-content:center}
 #sample{align-self:center}
 .pair .reserve{font-size:15px;font-weight:bold;min-height:40px}
-summary[data-copy]{display:list-item}
 summary[data-copy]>span:not(.active){display:none}
 footer{display:grid;grid-template-columns:auto 1fr auto;text-align:center}
 @media(max-width:760px){
@@ -131,11 +124,83 @@ footer{display:grid;grid-template-columns:auto 1fr auto;text-align:center}
 @media(max-width:440px){
 nav{gap:4px}
 .brand svg{display:none}
-select{padding:6px 2px;width:102px}
 .cta{padding:7px}
 }
-@media(max-width:370px){
+/* Shared control colors and hit areas */
+:root{--rail:#748c9c;--thumb:#085dac;--strip:#10465c;--panel:#fff;--off:#516e80;--on:#a45100;scrollbar-color:var(--rail) var(--bg)}
+@media(prefers-color-scheme:dark){
+:root{--rail:#618293;--thumb:#8cd4ff;--strip:#0b2c3b;--panel:#102f41;--off:#547587;--on:#ffbd67}
+.cta{box-shadow:inset 0 0 0 1px var(--blue)}
+#wait:checked:before{background:#462000}
+}
+:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+#bar:focus-visible,#swim:focus-visible{outline-offset:-4px;outline-color:currentColor}
+a:hover{ text-decoration-thickness:2px }
+a:active,button:active{filter:brightness(.95)}
+.cta,#language{height:44px;border-radius:24px}
+.cta:hover{background:#064f99}
+.picker{position:relative}
+#language,#pause,[role=option]{display:flex;align-items:center;gap:8px}
+#language{width:155px;justify-content:space-between;padding:0 14px;border:1px solid var(--rail);color:var(--ink)}
+#language svg,#options svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;width:18px;height:18px;flex:none}
+#language svg:last-child{width:15px}
+#language[aria-expanded=true] svg:last-child{transform:rotate(180deg)}
+#language:is(:hover,[aria-expanded=true]),#options [role=option]:hover,summary:hover{background:var(--sea)}
+#options{position:fixed;z-index:5;width:min(232px,calc(100vw - 24px));padding:6px;border:1px solid var(--line);border-radius:20px;box-shadow:0 12px 40px #001a3340,0 3px 8px #001a331a;background:var(--panel);color:var(--ink);font-size:16px;max-height:calc(100dvh - 96px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;pointer-events:none;opacity:0;transform:translateY(-5px)}
+#options.open{pointer-events:auto;opacity:1;transform:none}
+@media(prefers-reduced-motion:no-preference){
+#options{transition:opacity .14s,transform .14s}
+#language svg:last-child,summary:before{transition:transform .14s}
+}
+[role=option]{height:44px;padding:0 14px;justify-content:space-between;border-radius:14px;cursor:pointer;font-weight:500}
+[role=option][aria-selected=true]{background:var(--sea);color:var(--blue);font-weight:700}
+[role=option][aria-selected=false] svg{visibility:hidden}
+[role=option]:focus-visible{outline-offset:-3px}
+#options [role=option]:active,#language:active{background:var(--blue);color:var(--bg)}
+#pause{justify-content:center;min-height:44px;border-radius:24px;color:var(--ink)}
+#pause:hover{background:color-mix(in srgb,currentColor 10%,transparent)}
+#pause:before{content:"";width:12px;height:14px;background:currentColor;clip-path:polygon(0 0,35% 0,35% 100%,65% 100%,65% 0,100% 0,100% 100%,0 100%)}
+#pause.paused:before{clip-path:polygon(0 0,100% 50%,0 100%)}
+.alert #pause,.alert .row,.alert small{color:var(--warn)}
+#bar{background:var(--strip);column-gap:12px}
+.alert #bar{background:color-mix(in srgb,var(--gold) 90%,var(--warn))}
+#track{line-height:26px;width:260px;text-align:right;margin:0;white-space:nowrap}
+@media(max-width:760px){#track{text-align:center}}
+#bar .reserve{justify-items:start}
+[data-tip]:is(:hover,:focus-visible)::after{box-sizing:border-box;box-shadow:0 4px 18px #001a3330;border:1px solid #56758a}
+#work{appearance:none;background:transparent;height:44px;--fill:linear-gradient(to right,var(--thumb) var(--progress),var(--rail) var(--progress))}
+#work::-webkit-slider-runnable-track{height:6px;border-radius:6px;background:var(--fill)}
+#work::-moz-range-track{height:6px;border-radius:6px;background:var(--fill)}
+#work::-webkit-slider-thumb{appearance:none;width:20px;height:20px;margin-top:-7px;background:var(--thumb);border:2px solid var(--bg);border-radius:50%;box-shadow:0 0 0 1px var(--thumb)}
+#work::-moz-range-thumb{width:16px;height:16px;background:var(--thumb);border:2px solid var(--bg);border-radius:50%;box-shadow:0 0 0 1px var(--thumb)}
+#work:is(:hover,:active)::-webkit-slider-thumb{box-shadow:0 0 0 5px color-mix(in srgb,var(--thumb) 25%,transparent)}
+#wait{background:var(--off)}
+#wait:checked{background:var(--on)}
+.tools>label{min-height:44px}
+.tools>label:hover #wait{box-shadow:0 0 0 4px var(--sea)}
+
+#install p code{display:inline-block;white-space:nowrap;overflow-wrap:normal}
+#install>code{border:1px solid var(--line);padding:14px 16px}
+#tiers{gap:8px}
+#tiers>div{border:1px solid var(--line)}
+summary[data-copy]{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:0 12px;border-radius:14px;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary:before{flex:none;content:"";width:8px;height:8px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(-45deg)}
+details[open] summary:before{transform:rotate(45deg)}
+li::marker{color:var(--blue)}
+@media(max-width:760px){
+#bar .reserve{justify-items:center}
+#tiers div{min-height:44px}
+#tiers>div>div{min-height:0}
+}
+@media(max-width:480px){
+#language{width:138px;gap:4px;padding:0 10px}
+.brand svg{display:none}
+nav{gap:6px}
+}
+@media(max-width:385px){
 nav{flex-direction:column}
+.brand svg{display:block}
 }
 </style>
 <body>
@@ -156,7 +221,14 @@ nav{flex-direction:column}
 </g></defs></svg>
 <nav>
 <strong class="brand"><svg viewBox="-22 -20 48 40" aria-hidden="true"><use href="#whale"/></svg>Busy Pets</strong>
-<div class="row"><select id="language" aria-label="Language"></select><a class="cta" href="#install" data-copy="install">Install ↓</a></div>
+<div class="row"><div class="picker">
+<button id="language" aria-haspopup="listbox" aria-controls="options" aria-expanded="false">
+<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4.5" ry="10"/><path d="M2 12h20"/></svg>
+<span id="current"></span>
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg>
+</button>
+<div id="options" role="listbox" aria-hidden="true" inert></div>
+</div><a class="cta" href="#install" data-copy="install">Install ↓</a></div>
 </nav>
 <main>
 <header>
@@ -347,7 +419,7 @@ function nextPet(id) {
       "setup": "安裝 Busy Pets",
       "terminal": "在執行 Orca 的電腦上，|開啟終端機|並執行以下指令。",
       "source": "從原始碼安裝（GitHub）",
-      "approve": "如果 Orca 要求核准背景程式，請先確認下方權限，再執行 Orca 顯示的完整指令。指令結尾會是",
+      "approve": "如果 Orca 要求核准背景程式，|請先確認下方權限，|再執行 Orca 顯示的完整指令。|指令結尾會是",
       "local": "只在本機讀取，|不連網",
       "privacy": "不寫入磁碟、|不留紀錄，|也不控制 Agent。|Orca 核准畫面列出的權限|比實際用途更廣。",
       "workspace": "列出本機工作區，只用路徑辨識 bot 家目錄，用完就丟棄。",
@@ -397,7 +469,7 @@ function nextPet(id) {
       "setup": "安装 Busy Pets",
       "terminal": "在运行 Orca 的电脑上，|打开终端|并执行以下命令。",
       "source": "从源代码安装（GitHub）",
-      "approve": "如果 Orca 要求批准后台进程，请查看下方权限并执行 Orca 显示的完整命令。命令结尾为",
+      "approve": "如果 Orca 要求批准后台进程，|请查看下方权限|并执行 Orca 显示的完整命令。|命令结尾为",
       "local": "只读取本地数据，|不联网",
       "privacy": "不写入磁盘、|不记录日志、|不控制智能体。|Orca 列出的权限|比实际用途更广。",
       "workspace": "列出本地工作区。路径仅用于识别机器人主目录，用后即丢弃。",
@@ -826,8 +898,11 @@ function nextPet(id) {
   const stops = [0,2,4,6,23,50,101,501];
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const menu = $('language');
+  const list = $('options');
+  let saved;
+  try { saved = localStorage.getItem('busy-pets-language'); } catch {}
   const url = new URL(location.href);
-  const requested = url.searchParams.get('lang') || navigator.language;
+  const requested = url.searchParams.get('lang') || saved || navigator.language;
   let initial = 'en';
   try {
     const locale = new Intl.Locale(requested);
@@ -841,9 +916,12 @@ function nextPet(id) {
   // Share one grid cell so the longest translation reserves room even on resize.
   const copies = [...document.querySelectorAll('[data-copy]')];
   for (const [lang,t] of Object.entries(TXT)) {
-    const option = new Option(t.name,lang);
+    const option = document.createElement('div');
+    option.setAttribute('role','option');
+    option.tabIndex = -1;
+    option.innerHTML = t.name + '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg>';
     option.lang = lang;
-    menu.add(option);
+    list.append(option);
     for (const el of copies) {
       const key = el.dataset.copy;
       const span = document.createElement('span');
@@ -907,7 +985,9 @@ function nextPet(id) {
       btn.setAttribute('aria-label', t.switch + ' · ' + t[pet] + '.'+' '+btn.dataset.tip);
     }
     $('sample').textContent = tip(t,n,w);
-    $('pause').textContent = paused ? '▶ '+t.play : 'Ⅱ '+t.pause;
+    $('pause').textContent = paused ? t.play : t.pause;
+    $('pause').classList.toggle('paused',paused);
+    $('work').style.setProperty('--progress',100 * $('work').value / (stops.length-1)+'%');
     clearInterval(timer);
     draw();
     if (!paused && n && !document.hidden) timer = setInterval(() => {
@@ -918,7 +998,10 @@ function nextPet(id) {
   function translate() {
     const t = TXT[menu.value];
     document.documentElement.lang = menu.value;
-    menu.setAttribute('aria-label',t.language);
+    menu.setAttribute('aria-label',t.language+' · '+t.name);
+    $('current').textContent = t.name;
+    list.setAttribute('aria-label',t.language);
+    for (const option of options) option.setAttribute('aria-selected',option.lang === menu.value);
     document.title = 'Busy Pets · '+t.title;
     document.querySelector('[property="og:title"]').content = document.title;
     document.querySelector('[name="description"]').content = t.intro.replaceAll('|','');
@@ -930,16 +1013,97 @@ function nextPet(id) {
     }
     $('source').href = $('docs').href = 'https://github.com/jaylooloomi/orca-busy-pets/blob/main/'+(menu.value.startsWith('zh')?'README.zh-TW.md':'README.md');
     $('tiers').innerHTML = ['0–9','10–49','50–100','101–500','501+'].map((range,i) =>
-      `<div aria-label="${range} ${t.working} ${range}, ${t.pets} ${i+1}" role="img"><span>${range}</span><div style="padding:0">${icon('whale').repeat(i+1)}</div></div>`
+      `<div aria-label="${t.working} ${range}, ${t.pets} ${i+1}" role="img"><span>${range}</span><div style="padding:0">${icon('whale').repeat(i+1)}</div></div>`
     ).join('');
     update();
   }
-  menu.onchange = () => {
+  const options = [...list.children];
+  const expanded = () => list.classList.contains('open');
+  function placeList() {
+    const rect = menu.getBoundingClientRect();
+    const top = Math.max(8,Math.min(rect.bottom+8,innerHeight-72));
+    list.style.top = top+'px';
+    list.style.maxHeight = (innerHeight-top-10)+'px';
+    list.style.left = Math.max(12,Math.min(rect.left,document.documentElement.clientWidth-list.offsetWidth-12))+'px';
+  }
+  function highlight(option) {
+    option.focus({preventScroll:true});
+    if (option.offsetTop < list.scrollTop+6) list.scrollTop = option.offsetTop-6;
+    if (option.offsetTop+option.offsetHeight > list.scrollTop+list.clientHeight-6)
+      list.scrollTop = option.offsetTop+option.offsetHeight-list.clientHeight+6;
+  }
+  let prefix = '', lastKey = 0;
+  function showList() {
+    placeList();
+    list.inert = false;
+    list.removeAttribute('aria-hidden');
+    list.classList.add('open');
+    menu.setAttribute('aria-expanded','true');
+    highlight(options.find(el => el.lang === menu.value));
+  }
+  function closeList(restore=true) {
+    if (!expanded()) return;
+    prefix = '';
+    menu.setAttribute('aria-expanded','false');
+    if (restore) menu.focus({preventScroll:true});
+    list.inert = true;
+    list.setAttribute('aria-hidden','true');
+    list.classList.remove('open');
+  }
+  function choose(option) {
+    menu.value = option.lang;
+    try { localStorage.setItem('busy-pets-language',menu.value); } catch {}
     const current = new URL(location.href);
     current.searchParams.set('lang',menu.value);
     history.replaceState(null,'',current);
     translate();
+    closeList();
+  }
+  menu.onclick = () => expanded() ? closeList() : showList();
+  list.onclick = event => {
+    const option = event.target.closest('[role=option]');
+    if (option) choose(option);
   };
+  menu.parentElement.onkeydown = event => {
+    const key = event.key;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (key === 'Tab') {
+      if (expanded()) closeList();
+      return;
+    }
+    if (key === 'Escape') return closeList();
+    if (key === 'Enter' || key === ' ') {
+      if (!expanded()) return;
+      event.preventDefault();
+      return choose(document.activeElement);
+    }
+    if (!['ArrowUp','ArrowDown','Home','End'].includes(key) && key.length !== 1) return;
+    event.preventDefault();
+    if (!expanded()) showList();
+    const i = options.indexOf(document.activeElement);
+    if (key === 'Home') return highlight(options[0]);
+    if (key === 'End') return highlight(options.at(-1));
+    if (key.startsWith('Arrow')) {
+      const step = key === 'ArrowDown' ? 1 : -1;
+      return highlight(options[(i+step+options.length)%options.length]);
+    }
+    if (performance.now()-lastKey > 700) prefix = '';
+    lastKey = performance.now();
+    prefix += key.toLowerCase();
+    const match = options.find(el => el.textContent.toLowerCase().startsWith(prefix));
+    if (match) highlight(match);
+  };
+  document.addEventListener('pointerdown',event => {
+    if (expanded() && !menu.parentElement.contains(event.target)) {
+      closeList();
+      if (!event.target.closest('button,a,input,summary,label')) event.preventDefault();
+    }
+  });
+  document.addEventListener('focusin',event => {
+    if (!menu.parentElement.contains(event.target)) closeList(false);
+  });
+  window.addEventListener('resize',() => { if (expanded()) placeList(); });
+  window.addEventListener('scroll',() => { if (expanded()) closeList(); });
   $('swim').onclick = $('bar').onclick = () => { pet = nextPet(pet); update(); };
   $('pause').onclick = () => { paused = !paused; update(); };
   $('wait').onchange = $('work').oninput = update;

@@ -13,7 +13,7 @@ table = json.loads(subprocess.check_output([
 ]))
 boxes = """() => {
   const result = {}
-  const selector = 'nav,.brand,select,.cta,header,h1,header p,article,.scene,.row,#pause,#swim,#ocean,.reserve,small,#bar,.tools,label,input,.ticks,section,h2,#tiers,#tiers>div,.pair,h3,li,#install>*,details,summary,footer,footer>*'
+  const selector = 'nav,.brand,#language,.cta,header,h1,header p,article,.scene,.row,#pause,#swim,#ocean,.reserve,small,#bar,#track,.tools,label,input,.ticks,section,h2,#tiers,#tiers>div,.pair,h3,li,#install>*,details,summary,footer,footer>*'
   for (const [i,el] of [...document.querySelectorAll(selector)].entries()) {
     const {x,y,width,height} = el.getBoundingClientRect()
     result[i+el.tagName+el.id] = [x,y+scrollY,width,height]
@@ -33,14 +33,26 @@ async def check(browser, width, lang, reference=None):
     page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
     page.on("request", lambda r: errors.append(r.url) if not r.url.startswith(url) else None)
     await page.goto(url)
-    if lang == 'en':
-        await page.keyboard.press('Tab')
-        await page.keyboard.press('End')
-        assert await page.locator('select:focus').input_value() != 'en'
-        await page.keyboard.press('Home')
-    menu = page.get_by_role("combobox")
-    assert await menu.input_value() == lang
+    menu = page.locator("#language")
+    panel = page.get_by_role("listbox")
     assert await menu.get_attribute("aria-label")
+    assert await panel.count() == 0
+    if lang == "en":
+        await page.keyboard.press("Tab")
+        await page.keyboard.press("Enter")
+        await page.keyboard.press("End")
+        assert await page.locator("[role=option]:focus").get_attribute("lang") == "ko"
+        await page.keyboard.press("Home")
+        await page.keyboard.type("deu")
+        assert await page.locator("[role=option]:focus").get_attribute("lang") == "de"
+        await page.keyboard.press("ArrowUp")
+        await page.keyboard.press("ArrowDown")
+        await page.keyboard.press("Escape")
+        assert await menu.evaluate("el => el === document.activeElement")
+        await menu.click()
+        await page.mouse.click(2,2)
+        assert await menu.evaluate("el => el === document.activeElement")
+        assert await menu.get_attribute("aria-expanded") == "false"
     assert (await page.locator(".cta").inner_text()).strip(" ?\u2193\u00a0")
     assert await page.locator("html").get_attribute("lang") == lang
     await page.evaluate("document.querySelector('details').open=true")
@@ -51,12 +63,21 @@ async def check(browser, width, lang, reference=None):
     assert await page.locator(".active .phrase").evaluate_all(
         "els => els.every(el => el.getClientRects().length === 1)")
     start = await page.evaluate(boxes)
+    await menu.click()
+    assert await panel.get_attribute("aria-label")
+    assert await panel.get_by_role("option").count() == 11
+    assert await panel.locator("[aria-selected=true]").get_attribute("lang") == lang
+    assert await page.evaluate(boxes) == start
+    assert await panel.evaluate("""e => {
+        const r=e.getBoundingClientRect()
+        return r.left>=0 && r.top>=0 && r.right<=innerWidth && r.bottom<=innerHeight
+    }""")
+    await page.keyboard.press("Enter")
     await page.evaluate("scrollTo(0,600)")
     for value in ["de" if lang == "en" else "en", lang]:
         await page.evaluate("""value => {
-          const menu=document.querySelector('select')
-          menu.value=value
-          menu.dispatchEvent(new Event('change'))
+          document.querySelector('#language').click()
+          document.querySelector('[role=option][lang="'+value+'"]').click()
         }""", value)
         assert await page.evaluate("scrollY") == 600
     assert "?lang="+lang in page.url
@@ -66,7 +87,10 @@ async def check(browser, width, lang, reference=None):
                            zip(["tipWait","tipWork","tipDone"], [0,23,18]))
     assert await page.locator("#bar").get_attribute("data-tip") == tip
     await page.emulate_media(color_scheme="dark", reduced_motion="reduce")
-    await page.wait_for_function("document.querySelector('#pause').textContent.includes('▶')")
+    await page.wait_for_function("document.querySelector('#pause').classList.contains('paused')")
+    await menu.evaluate("el => el.click()")
+    assert await page.evaluate(boxes) == start
+    await page.keyboard.press("Escape")
     for stop in range(8):
         await page.evaluate("""stop => {
           work.value=stop
@@ -83,6 +107,14 @@ async def check(browser, width, lang, reference=None):
         "README.zh-TW.md" if lang.startswith("zh") else "README.md")
     if width == 360:
         target = "ja" if lang == "en" else "en"
+        await page.set_viewport_size({"width":360,"height":280})
+        await page.goto(url+"?lang="+target)
+        await menu.click()
+        await page.keyboard.press("End")
+        assert await panel.evaluate("e => e.scrollTop>0 && e.getBoundingClientRect().bottom<=innerHeight")
+        await page.keyboard.press("Escape")
+        await page.goto(url)
+        assert await menu.evaluate("e => e.value") == lang
         await page.goto(url+"?lang="+target+"#install")
         assert await page.locator("html").get_attribute("lang") == target
     assert not errors, errors
@@ -94,7 +126,7 @@ async def main():
     async with async_playwright() as p:
         browser = await p.chromium.launch()
         languages = ["zh-Hans" if k=="zh" else k for k in table if k!="en"]
-        for width in [360,390,768,1024,1440]:
+        for width in [360,390,768,1024,1440,1920]:
             base = await check(browser,width,"en")
             for i in range(0,len(languages),3):
                 await asyncio.gather(*(check(browser,width,k,base) for k in languages[i:i+3]))
