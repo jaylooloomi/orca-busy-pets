@@ -69,7 +69,7 @@ It does **not** prove:
 - the host of any row. `worktree ps` fills in `local`, so the adapter cannot see a `null` host. Folder rows
   are answered with `hostId: null`, as `workspace.list` reports them (`executionHostId ?? null`), so the
   null-host rule is exercised, but the comparison cannot check that Orca's folder host is really null. A
-  remote folder whose host Orca does not record is the known limit (README "Limits"). Agreement here
+  remote folder whose host Orca does not record is the known limit (architecture.md, "Limits of Orca's plugin API"). Agreement here
   therefore proves nothing about the host rule.
 - the H1 case in full. A stale row in a workspace that is `active` or `working` for another reason
   is counted by `agents.list` but not by Orca's sidebar. The comparison reports this case as
