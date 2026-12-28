@@ -16,7 +16,6 @@ import {
   isLocalRow,
   makeState,
   nextReconcileMs,
-  pickLocale,
   statusText,
   toneFor,
   withTimeout
@@ -179,19 +178,13 @@ describe('published state', () => {
     assert.equal(statusText(state), '🐋~~~~~~~~~~~ 6 working · 1 waiting')
   })
 
-  test('locale: Traditional Chinese for zh tags, English otherwise', () => {
-    assert.equal(pickLocale('zh-TW'), 'zh-TW')
-    assert.equal(pickLocale('zh-Hant-HK'), 'zh-TW')
-    assert.equal(pickLocale('en-US'), 'en')
-    assert.equal(pickLocale(undefined), 'en')
-  })
 })
 
 describe('loading is not an error (review L2)', () => {
   test('before the first reading the status bar says loading, neutral, not unable to read', () => {
     const loading = { status: 'loading', working: 0, waiting: 0, capped: false, animation: 'sleep', updatedAt: null }
     assert.equal(statusText(loading), 'Busy Pets: loading…')
-    assert.equal(statusText(loading, 'zh-TW'), '忙碌小寵物：讀取中…')
+    assert.equal(statusText(loading, 'zh-Hant'), '忙碌小寵物：讀取中…')
     assert.equal(toneFor(loading), 'neutral')
   })
 
@@ -766,10 +759,10 @@ describe('coalescing: a request during a read is not lost (review M3)', () => {
 })
 
 describe('status text locale', () => {
-  test('Traditional Chinese text for zh-TW', () => {
+  test('Traditional Chinese text for zh-Hant', () => {
     const state = makeState({ working: 2, waiting: 0, capped: false }, 1)
-    assert.equal(statusText(state, 'zh-TW'), '🐋~~~~~~~~~~~ 2 個工作中・0 個等你')
-    assert.equal(statusText(makeState(null, 1), 'zh-TW'), '忙碌小寵物：無法讀取')
+    assert.equal(statusText(state, 'zh-Hant'), '🐋~~~~~~~~~~~ 2 個工作中・0 個等你')
+    assert.equal(statusText(makeState(null, 1), 'zh-Hant'), '忙碌小寵物：無法讀取')
   })
 })
 
@@ -793,8 +786,8 @@ describe('status bar cat: text', () => {
 
   test('ok text in both languages, at the start and in the middle of the track', () => {
     assert.equal(statusText(ok(2, 0)), '🐋~~~~~~~~~~~ 2 working · 0 waiting')
-    assert.equal(statusText(ok(2, 0), 'zh-TW'), '🐋~~~~~~~~~~~ 2 個工作中・0 個等你')
-    assert.equal(statusText(ok(0, 1), 'zh-TW', 3), '~~~🐋~~~~~~~~ 0 個工作中・1 個等你')
+    assert.equal(statusText(ok(2, 0), 'zh-Hant'), '🐋~~~~~~~~~~~ 2 個工作中・0 個等你')
+    assert.equal(statusText(ok(0, 1), 'zh-Hant', 3), '~~~🐋~~~~~~~~ 0 個工作中・1 個等你')
     assert.equal(statusText(ok(0, 1), 'en', 11), '~~~~~~~~~~~🐋 0 working · 1 waiting')
   })
 
@@ -811,7 +804,7 @@ describe('status bar cat: text', () => {
       // 14 digits each: the longest English text, 62 code points (63 UTF-16 units). 15 digits make it 65 units.
       huge: ok(10 ** 14 - 1, 10 ** 14 - 1, true)
     }
-    for (const locale of ['en', 'zh-TW']) {
+    for (const locale of ['en', 'zh-Hant']) {
       for (const [name, state] of Object.entries(states)) {
         for (let p = 0; p < TRACK_CELLS; p++) {
           const text = statusText(state, locale, p)
@@ -826,7 +819,7 @@ describe('status bar cat: text', () => {
     const loading = { status: 'loading', working: 0, waiting: 0, capped: false, animation: 'sleep', updatedAt: null }
     assert.equal(statusText(loading), 'Busy Pets: loading…')
     assert.equal(statusText(makeState(null, 1)), 'Busy Pets: unable to read')
-    assert.equal(cats(statusText(loading, 'zh-TW', 2)), 0)
+    assert.equal(cats(statusText(loading, 'zh-Hant', 2)), 0)
     assert.equal(cats(statusText(makeState(null, 1), 'en', 2)), 0)
   })
 })

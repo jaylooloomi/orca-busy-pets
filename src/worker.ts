@@ -13,20 +13,23 @@ import {
   makeState,
   nextCatPosition,
   nextReconcileMs,
-  pickLocale,
   statusText,
   toneFor,
+  tooltipText,
   withTimeout,
   writerPauseFor
 } from './busy-logic.js'
+import { localeFor } from './i18n.js'
 import { DEFAULT_PET, nextPet } from './pets.js'
 
 const STATUS_BAR_ID = 'busy'
 const SWITCH_PET_COMMAND = 'busy.switchPet'
-const TOOLTIP = 'Busy Pets: how busy your agents are on this computer. Press to switch pet. / 這台電腦上 Agent 的忙碌程度。按一下換動物。'
 
-/** One statusBar.update call the writer made, and the state version it carried. */
-type WriterCall = { version: number; timedOut: boolean; done: boolean }
+/** The agents of the newest reading, for the hover text (busy-logic.js rosterOf). Names are never stored. */
+type Roster = { workspaceId: string; name: string; group: 'working' | 'waiting'; startedAt: number }[]
+
+/** One statusBar.update call the writer made, and what it showed (see shownOf). */
+type WriterCall = { shown: string; timedOut: boolean; done: boolean }
 
 // Counts and a status only. `busy.state` answers this and the pet.
 export type BusyState = {
@@ -74,7 +77,7 @@ export function readSystemLocale(): string {
 /** The locale to start with: the system's when it reads, English when it throws or is empty. */
 function startLocale(read: () => string): string {
   try {
-    return pickLocale(read())
+    return localeFor(read())
   } catch {
     return 'en'
   }
@@ -103,22 +106,24 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
   // When the last read started. A new event read waits for the minimum gap after it (review item 2).
   let lastReadAt = -Infinity
   // The status bar: ONE writer. Every statusBar.update carries the complete newest state, read at the moment
-  // it is sent: id, text (with the cat's position), tone, and the tooltip until one send has been accepted.
+  // it is sent: id, text (with the cat's position), tone, and the hover text (every call carries all of them).
   // At most one call is live at a time, and calls are at least TIMING.statusGapMs apart. A count, error or
   // pet change marks the state dirty and asks for a send. A cat step sends on its tick, or is skipped
   // when a call is live or the writer is pausing (the position then stays). Within the gap it waits for its end.
   // A failed or timed-out call stays dirty and waits a pause (busy-logic.js writerPauseFor). A call given up
-  // on is no longer live; if it answers later, it marks the state dirty only when the counts, error or
-  // pet changed since it was sent, so late answers do not chain.
+  // on is no longer live; if Orca accepts it late, it marks the state dirty only when what that call showed
+  // (the text apart from the cat's position, the tone and the hover text) differs from the newest state, so
+  // late answers do not chain.
   let catPos = 0
-  // Bumps on every count, error or pet change (not on a cat step, which is a position only).
-  let version = 0
   let dirty = false
   let live = false
   let lastStart = -Infinity
   let pauseUntil = 0
   let backoffMs = TIMING.statusBackoffBaseMs
-  let tooltipAccepted = false
+  // The hover text the last call sent. A new reading whose hover text differs asks for a send. Every call carries
+  // the hover text of the newest state, so Orca never keeps an older one.
+  let sentTip = ''
+  let roster: Roster = []
   let writerTimer: ReturnType<typeof setTimeout> | null = null
   let writerDueAt = 0
   let stepTimer: ReturnType<typeof setTimeout> | null = null
@@ -134,16 +139,18 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
       return reader(request)
     },
     (counts) => {
-      if (!stopped) publish(makeState(counts, Date.now()))
+      if (!stopped) publish(makeState(counts, Date.now()), counts === null ? [] : reader.roster())
     }
   )
 
-  function publish(next: BusyState): void {
-    // Only a change the bar shows asks for a send: a reading that leaves the bar's text and tone as they are sends nothing.
+  function publish(next: BusyState, nextRoster: Roster): void {
+    // Only a change the bar shows asks for a send: a reading that leaves the bar's text, tone and hover text as
+    // they are sends nothing. The hover text is compared with the one Orca shows, so a minute passing also counts.
     const barBefore = barLine(state)
     state = next
+    roster = nextRoster
     deps.onReading?.(next)
-    if (barLine(next) !== barBefore) statusChanged()
+    if (barLine(next) !== barBefore || hoverNow() !== sentTip) statusChanged()
     syncCat()
     // Whatever this reading says about the speed, the next full read follows it. A reading that
     // needs faster reads (agents appeared, or the read failed) shortens a longer wait already pending
@@ -154,9 +161,14 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
   /** What the bar shows apart from the cat's position: its text at position 0, and its tone. */
   const barLine = (s: BusyState): string => `${statusText(s, locale, 0, pet)}\u0000${toneFor(s)}`
 
+  /** The hover text for the newest reading, at this moment. */
+  const hoverNow = (): string => tooltipText(state.status, roster, locale, Date.now())
+
+  /** What a call shows, for the late-answer check: the bar line (text at position 0, tone) and the hover text. */
+  const shownOf = (s: BusyState, tip: string): string => `${barLine(s)}\u0000${tip}`
+
   /** The newest state changed: a count, error or pet change. Marks dirty and asks for a send. */
   function statusChanged(): void {
-    version += 1
     dirty = true
     if (!stopped) requestSend()
   }
@@ -190,12 +202,15 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
     dirty = false
     live = true
     lastStart = performance.now()
-    const call: WriterCall = { version, timedOut: false, done: false }
+    // Every call carries the whole newest state, the hover text included. It adds no call of its own.
+    const tip = hoverNow()
+    const call: WriterCall = { shown: shownOf(state, tip), timedOut: false, done: false }
+    sentTip = tip
     const params = {
       id: STATUS_BAR_ID,
       text: statusText(state, locale, catPos, pet),
       tone: toneFor(state),
-      ...(tooltipAccepted ? {} : { tooltip: TOOLTIP })
+      tooltip: tip
     }
     let raw: Promise<unknown>
     try {
@@ -219,8 +234,9 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
     call.done = true
     if (stopped) return
     if (call.timedOut) {
-      // A late answer: one coalesced send, only if something it showed has since changed.
-      if (call.version !== version) {
+      // Given up on, and now answered: Orca applied what it carried. One send if that differs from the newest
+      // state. That send is a new call, so the check does not repeat unless the state changes again.
+      if (error === null && call.shown !== shownOf(state, hoverNow())) {
         dirty = true
         requestSend()
       }
@@ -228,7 +244,6 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
     }
     live = false
     if (error === null) {
-      tooltipAccepted = true
       backoffMs = TIMING.statusBackoffBaseMs
       if (dirty) requestSend()
       return
@@ -354,7 +369,7 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
   // help when the worker itself has stopped: then nothing runs and the bar keeps its last text.
   watchdog = setInterval(() => {
     if (!stopped && state.status === 'ok' && effectiveState(state, Date.now()).status !== 'ok') {
-      publish(makeState(null, Date.now()))
+      publish(makeState(null, Date.now()), [])
     }
   }, TIMING.watchdogMs)
 

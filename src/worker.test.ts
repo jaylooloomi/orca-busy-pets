@@ -462,9 +462,11 @@ test('restart with an en-US computer: the first status bar text is English', asy
   assert.equal(first, EN_BLOCKED)
 })
 
-test('an unknown computer language (ja-JP) starts in English', async () => {
-  const { first } = await firstTextWithSystem(() => 'ja-JP')
-  assert.equal(first, EN_BLOCKED)
+test('a computer language Busy Pets speaks (ja-JP) starts in Japanese; an unknown one (nl-NL) in English', async () => {
+  const ja = await firstTextWithSystem(() => 'ja-JP')
+  assert.equal(ja.first, '🐋~~~~~~~~~~~ 0 件作業中・1 件入力待ち')
+  const nl = await firstTextWithSystem(() => 'nl-NL')
+  assert.equal(nl.first, EN_BLOCKED)
 })
 
 test('a locale that throws or is empty starts in English and still counts', async () => {
@@ -566,6 +568,20 @@ test('the cat walks at its speed: walk 1000 ms, trot 500 ms, sprint 250 ms; each
   }
 })
 
+test('a pet step carries the newest hover text too: every step is a whole state, and no extra call is made for the hover text', async () => {
+  const fleet = working(1)
+  const bar = barLog()
+  const s = await start({ ...fleet.results, 'statusBar.update': bar.fn }, quiet)
+  try {
+    await firstReading(s.worker)
+    await wait(3200)
+    assert.ok(bar.log.length >= 3, `steps went out: ${bar.log.length}`)
+    assert.ok(bar.log.every((call) => call.params.tooltip === 'Working: synthetic-raw-a'), 'every call carries the hover text')
+  } finally {
+    await s.close()
+  }
+})
+
 test('readings that change nothing the bar shows send nothing: a walking cat makes about one call a second', async () => {
   const fleet = working(1)
   const bar = barLog()
@@ -582,7 +598,7 @@ test('readings that change nothing the bar shows send nothing: a walking cat mak
   }
 })
 
-test('every send names the newest state; the tooltip goes only in the first accepted send', async () => {
+test('every send names the newest state, and carries its hover text', async () => {
   const fleet = working(1)
   const bar = barLog()
   const s = await start({ ...fleet.results, 'statusBar.update': bar.fn }, quiet)
@@ -593,8 +609,11 @@ test('every send names the newest state; the tooltip goes only in the first acce
     await until(s.worker, (p) => p.working === 2, 'the count changes')
     await wait(300)
     assert.ok(bar.log.length >= 2)
-    assert.ok(bar.log[0].params.tooltip !== undefined, 'the first send carries the tooltip')
-    assert.ok(bar.log.slice(1).every((call) => call.params.tooltip === undefined), 'later sends do not')
+    // Every call carries the hover text of its own state: one working agent, then two in one workspace ("×2").
+    // The start is the fixture's epoch, so no time is shown.
+    assert.equal(bar.log[0].params.tooltip, 'Working: synthetic-raw-a', 'the first send names the one working agent')
+    assert.ok(bar.log.every((call) => call.params.tooltip !== undefined), 'no call leaves the hover text out')
+    assert.equal(bar.log.at(-1)!.params.tooltip, 'Working: synthetic-raw-a ×2')
     assert.ok(bar.log.at(-1)!.params.text.endsWith('2 working · 0 waiting'), `newest: ${bar.log.at(-1)!.params.text}`)
   } finally {
     await s.close()
