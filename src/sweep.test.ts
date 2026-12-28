@@ -1,7 +1,8 @@
 // The sweep: inactive local workspaces read once for the just-finished count. Synthetic data only; a fake host
 // with real timers. Each test restores TIMING.
 import { assert, describe, test } from 'orca/testing'
-import { TIMING, createReader } from './busy-logic.js'
+import { TIMING } from './timing.js'
+import { createReader } from './reader.js'
 
 const DAY = 24 * 60 * 60 * 1000
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))

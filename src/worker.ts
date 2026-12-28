@@ -5,21 +5,13 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import {
   TIMING,
   TIMEOUT_MESSAGE,
-  catStepMs,
-  createCoalescer,
-  createReader,
-  effectiveState,
-  isLocalRow,
-  makeState,
-  nextCatPosition,
-  petsFor,
   nextReconcileMs,
-  statusText,
-  toneFor,
-  tooltipText,
   withTimeout,
   writerPauseFor
-} from './busy-logic.js'
+} from './timing.js'
+import { effectiveState, makeState } from './counts.js'
+import { createCoalescer, createReader, isLocalRow } from './reader.js'
+import { nextPetPosition, petStepMs, petsFor, statusText, toneFor, tooltipText } from './track.js'
 import { localeFor } from './i18n.js'
 import { DEFAULT_PET, nextPet } from './pets.js'
 
@@ -107,15 +99,15 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
   // When the last read started. A new event read waits for the minimum gap after it (review item 2).
   let lastReadAt = -Infinity
   // The status bar: ONE writer. Every statusBar.update carries the complete newest state, read at the moment
-  // it is sent: id, text (with the cat's position), tone, and the hover text (every call carries all of them).
+  // it is sent: id, text (with the pet's position), tone, and the hover text (every call carries all of them).
   // At most one call is live at a time, and calls are at least TIMING.statusGapMs apart. A count, error or
-  // pet change marks the state dirty and asks for a send. A cat step sends on its tick, or is skipped
+  // pet change marks the state dirty and asks for a send. A pet step sends on its tick, or is skipped
   // when a call is live or the writer is pausing (the position then stays). Within the gap it waits for its end.
   // A failed or timed-out call stays dirty and waits a pause (busy-logic.js writerPauseFor). A call given up
   // on is no longer live; if Orca accepts it late, it marks the state dirty only when what that call showed
-  // (the text apart from the cat's position, the tone and the hover text) differs from the newest state, so
+  // (the text apart from the pet's position, the tone and the hover text) differs from the newest state, so
   // late answers do not chain.
-  let catPos = 0
+  let petPos = 0
   let dirty = false
   let live = false
   let lastStart = -Infinity
@@ -165,14 +157,14 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
     state = next
     deps.onReading?.(next)
     if (barLine(next) !== barBefore || hoverNow() !== sentTip) statusChanged()
-    syncCat()
+    syncPet()
     // Whatever this reading says about the speed, the next full read follows it. A reading that
     // needs faster reads (agents appeared, or the read failed) shortens a longer wait already pending
     // (review F2).
     armReconcile(nextReconcileMs(state, reader.backoffLeftMs()))
   }
 
-  /** What the bar shows apart from the cat's position: its text at position 0, and its tone. */
+  /** What the bar shows apart from the pet's position: its text at position 0, and its tone. */
   const barLine = (s: BusyState): string => `${statusText(s, locale, 0, pet)}\u0000${toneFor(s)}`
 
   /** The hover text for the newest reading, at this moment. */
@@ -222,7 +214,7 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
     sentTip = tip
     const params = {
       id: STATUS_BAR_ID,
-      text: statusText(state, locale, catPos, pet),
+      text: statusText(state, locale, petPos, pet),
       tone: toneFor(state),
       tooltip: tip
     }
@@ -274,10 +266,10 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
     armWriter(pauseUntil)
   }
 
-  // The cat moves only while catStepMs says so: a timer exists only then.
-  function syncCat(): void {
-    const step = stopped ? null : catStepMs(state, Date.now())
-    if (step === null) return stopCat()
+  // The pet moves only while petStepMs says so: a timer exists only then.
+  function syncPet(): void {
+    const step = stopped ? null : petStepMs(state, Date.now())
+    if (step === null) return stopPet()
     if (stepTimer !== null && stepMs === step) return
     armStep(step)
   }
@@ -286,14 +278,14 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
     setStepTimer(ms, ms)
   }
 
-  /** The step timer fires after `delay`; `ms` is the cat's step, which syncCat compares. */
+  /** The step timer fires after `delay`; `ms` is the pet's step, which syncPet compares. */
   function setStepTimer(delay: number, ms: number): void {
     if (stepTimer !== null) clearTimeout(stepTimer)
     stepMs = ms
     stepTimer = setTimeout(onStep, delay)
   }
 
-  function stopCat(): void {
+  function stopPet(): void {
     if (stepTimer !== null) clearTimeout(stepTimer)
     stepTimer = null
     stepMs = null
@@ -304,7 +296,7 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
     stepMs = null
     if (stopped) return
     const now = performance.now()
-    const step = catStepMs(state, Date.now())
+    const step = petStepMs(state, Date.now())
     // Still (loading, unreadable, stale, asleep or nobody working): no step and no timer.
     if (step === null) return
     // A live call or a pause skips this step: the position stays and nothing queues.
@@ -312,7 +304,7 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
     // Within the gap after the last call the step waits for the gap to end (it is not skipped).
     const gapLeft = lastStart + TIMING.statusGapMs - now
     if (gapLeft > 0) return setStepTimer(gapLeft, step)
-    catPos = nextCatPosition(catPos, pet, petsFor(state.working))
+    petPos = nextPetPosition(petPos, pet, petsFor(state.working))
     sendNow()
     armStep(step)
   }
@@ -391,7 +383,7 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
   teardown = () => {
     stopped = true
     reader.close()
-    stopCat()
+    stopPet()
     if (writerTimer !== null) clearTimeout(writerTimer)
     writerTimer = null
     dirty = false

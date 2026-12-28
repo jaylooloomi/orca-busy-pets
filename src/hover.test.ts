@@ -3,7 +3,7 @@
 // tooltip when the call is ANSWERED, so a late answer can land after a newer call. Synthetic data only.
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import * as main from './worker'
-import { TIMING } from './busy-logic.js'
+import { TIMING } from './timing.js'
 import { createFleet, pane, type WorkspaceSpec } from './test-fixtures'
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))

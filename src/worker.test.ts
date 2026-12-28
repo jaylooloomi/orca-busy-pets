@@ -7,7 +7,8 @@
 // gap, one live call, failures and pauses, late answers, position, deactivate.
 import { assert, hostError, mockHost, mountWorker, test } from 'orca/testing'
 import * as main from './worker'
-import { CAT_STEP_MS, TIMING, catTrack, petsFor, trackCells } from './busy-logic.js'
+import { PET_STEP_MS, TIMING } from './timing.js'
+import { petTrack, petsFor, trackCells } from './track.js'
 import { DEFAULT_PET, PETS } from './pets.js'
 import { chat, createFleet, pane, type WorkspaceSpec } from './test-fixtures'
 
@@ -484,11 +485,11 @@ test('a locale that throws or is empty starts in English and still counts', asyn
 })
 
 // The status bar writer (worker.ts). Every statusBar.update carries the complete newest state: id, text with
-// the cat's position, tone, and the tooltip until one send has been accepted. Timings are overridden where a
+// the pet's position, tone, and the tooltip until one send has been accepted. Timings are overridden where a
 // test needs a long run to finish quickly; the 250 ms gap is checked at the default.
 type BarParams = { id: string; text: string; tone?: string; tooltip?: string }
 type BarCall = { t: number; params: BarParams }
-const CAT_DELAYS = Object.values(CAT_STEP_MS)
+const PET_DELAYS = Object.values(PET_STEP_MS)
 const gaps = (times: number[]) => times.slice(1).map((t, i) => t - times[i])
 const quiet = { activeReconcileMs: 60_000, idleReconcileMs: 60_000, watchdogMs: 60_000 }
 
@@ -536,9 +537,9 @@ async function recordDelays<T>(fn: () => Promise<T>): Promise<{ result: T; delay
     globalThis.setTimeout = outer
   }
 }
-const catDelays = (delays: number[]) => delays.filter((ms) => CAT_DELAYS.includes(ms))
+const petDelays = (delays: number[]) => delays.filter((ms) => PET_DELAYS.includes(ms))
 const trackIndex = (text: string) => [...text].indexOf(PET)
-const textsWithCat = (log: BarCall[]) => log.map((c) => c.params.text).filter((text) => text.includes(PET))
+const textsWithPet = (log: BarCall[]) => log.map((c) => c.params.text).filter((text) => text.includes(PET))
 const lastAccepted = (accepted: string[]) => accepted.at(-1) ?? ''
 
 /** A fleet with `n` working pane agents in workspace A. */
@@ -548,7 +549,7 @@ function working(n: number) {
   return fleet
 }
 
-test('the cat walks at its speed: walk 1000 ms, trot 500 ms, sprint 250 ms; each step is a full send', async () => {
+test('the pet walks at its speed: walk 1000 ms, trot 500 ms, sprint 250 ms; each step is a full send', async () => {
   const cases = [
     { label: 'walk', working: 1, step: 1000, window: 2300, min: 2 },
     { label: 'trot', working: 3, step: 500, window: 1200, min: 2 },
@@ -587,7 +588,7 @@ test('a pet step carries the newest hover text too: every step is a whole state,
   }
 })
 
-test('readings that change nothing the bar shows send nothing: a walking cat makes about one call a second', async () => {
+test('readings that change nothing the bar shows send nothing: a walking pet makes about one call a second', async () => {
   const fleet = working(1)
   const bar = barLog()
   // Reads every 300 ms, so about ten readings in the window; none changes the text or tone.
@@ -664,7 +665,7 @@ test('at most one call is live at any moment', async () => {
   }
 })
 
-test('a host that never answers for a long run, then recovers: bounded calls, the newest text shown, the cat moves again', async () => {
+test('a host that never answers for a long run, then recovers: bounded calls, the newest text shown, the pet moves again', async () => {
   const fleet = working(3)
   let recovered = false
   const accepted: string[] = []
@@ -692,7 +693,7 @@ test('a host that never answers for a long run, then recovers: bounded calls, th
     await wait(1200)
     assert.ok(lastAccepted(accepted).endsWith('6 working · 0 waiting'), `newest text after recovery: ${lastAccepted(accepted)}`)
     const cells = accepted.filter((t) => t.includes(PET)).map(trackIndex)
-    assert.ok(new Set(cells).size >= 2, 'the cat moves again after recovery')
+    assert.ok(new Set(cells).size >= 2, 'the pet moves again after recovery')
   } finally {
     releaseHung()
     await s.close()
@@ -866,7 +867,7 @@ test('a loading reading (no answer yet) sends nothing and steps nothing', async 
   const s = await start({ 'workspace.list': slow, 'statusBar.update': bar.fn }, quiet)
   try {
     const { delays } = await recordDelays(() => wait(700))
-    assert.deepEqual(catDelays(delays), [], 'no cat timer while loading')
+    assert.deepEqual(petDelays(delays), [], 'no pet timer while loading')
     assert.equal(bar.log.length, 0, 'nothing is sent while loading')
     await wait(600)
   } finally {
@@ -874,7 +875,7 @@ test('a loading reading (no answer yet) sends nothing and steps nothing', async 
   }
 })
 
-test('asleep: after the first send, nothing is sent and no cat timer runs, however long it lasts', async () => {
+test('asleep: after the first send, nothing is sent and no pet timer runs, however long it lasts', async () => {
   const fleet = createFleet([A], { 'raw-a': 'active' })
   fleet.setAgents('raw-a', [pane('a1', 'blocked')])
   const bar = barLog()
@@ -884,7 +885,7 @@ test('asleep: after the first send, nothing is sent and no cat timer runs, howev
     await wait(100)
     const sent = bar.log.length
     const { delays } = await recordDelays(() => wait(1200))
-    assert.deepEqual(catDelays(delays), [], 'no cat timer while asleep')
+    assert.deepEqual(petDelays(delays), [], 'no pet timer while asleep')
     assert.equal(bar.log.length, sent, 'no send while asleep')
     assert.equal(bar.log.at(-1)!.params.tone, 'warning', 'the warning tone stays with someone waiting')
   } finally {
@@ -892,7 +893,7 @@ test('asleep: after the first send, nothing is sent and no cat timer runs, howev
   }
 })
 
-test('unable to read: the error text is sent, then nothing moves and no cat timer runs', async () => {
+test('unable to read: the error text is sent, then nothing moves and no pet timer runs', async () => {
   const fleet = working(6)
   const bar = barLog()
   const s = await start({ ...fleet.results, 'agents.list': hostError('unavailable', 'synthetic failure'), 'statusBar.update': bar.fn }, quiet)
@@ -901,7 +902,7 @@ test('unable to read: the error text is sent, then nothing moves and no cat time
     await wait(100)
     const sent = bar.log.length
     const { delays } = await recordDelays(() => wait(1050)) // not 1000: the test's own wait would be recorded
-    assert.deepEqual(catDelays(delays), [])
+    assert.deepEqual(petDelays(delays), [])
     assert.equal(bar.log.length, sent)
     assert.equal(bar.log.at(-1)!.params.text, 'Busy Pets: unable to read')
     assert.equal(bar.log.at(-1)!.params.tone, 'danger')
@@ -910,7 +911,7 @@ test('unable to read: the error text is sent, then nothing moves and no cat time
   }
 })
 
-test('a stale reading stops the cat before the watchdog has turned it into an error', async () => {
+test('a stale reading stops the pet before the watchdog has turned it into an error', async () => {
   const fleet = working(6)
   const bar = barLog()
   const s = await start({ ...fleet.results, 'statusBar.update': bar.fn }, { ...quiet, staleAfterMs: 400 })
@@ -920,14 +921,14 @@ test('a stale reading stops the cat before the watchdog has turned it into an er
     const before = bar.log.length
     const { delays } = await recordDelays(() => wait(700))
     assert.equal(bar.log.length, before, 'no step from a stale reading')
-    assert.deepEqual(catDelays(delays), [], 'no cat timer from a stale reading')
+    assert.deepEqual(petDelays(delays), [], 'no pet timer from a stale reading')
     assert.equal(lastPayload(s.worker)!.status, 'ok', 'the watchdog is far away: the reading itself went stale')
   } finally {
     await s.close()
   }
 })
 
-test('the cat keeps its position across speed and count changes: each send is the last cell or one cell on', async () => {
+test('the pet keeps its position across speed and count changes: each send is the last cell or one cell on', async () => {
   const fleet = working(3)
   const bar = barLog()
   const s = await start({ ...fleet.results, 'statusBar.update': bar.fn }, quiet)
@@ -942,8 +943,8 @@ test('the cat keeps its position across speed and count changes: each send is th
     await s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'working') as never)
     await until(s.worker, (p) => p.working === 0, 'stop')
     await wait(300)
-    const cells = textsWithCat(bar.log).map(trackIndex)
-    assert.ok(cells.length >= 6, `sends with the cat: ${cells.length}`)
+    const cells = textsWithPet(bar.log).map(trackIndex)
+    assert.ok(cells.length >= 6, `sends with the pet: ${cells.length}`)
     for (let i = 1; i < cells.length; i++) {
       const prev = cells[i - 1]
       assert.ok(cells[i] === prev || cells[i] === (prev + trackCells(1) - 1) % trackCells(1), `cell ${prev} then ${cells[i]}`)
@@ -969,7 +970,7 @@ test('the pets change tier in the same send as the count that caused it: 6 worki
     const up = bar.log.findIndex((c) => c.params.text.includes(' 10 working'))
     assert.ok(up >= 0, 'a send shows 10 working')
     assert.equal(petsIn(bar.log[up].params.text), petsFor(10), 'the same send has the two pets of its tier')
-    assert.equal(bar.log[up].params.text.length, catTrack(0, DEFAULT_PET, 2).length + ' 10 working · 0 waiting'.length)
+    assert.equal(bar.log[up].params.text.length, petTrack(0, DEFAULT_PET, 2).length + ' 10 working · 0 waiting'.length)
     fleet.setAgents('raw-a', Array.from({ length: 9 }, (_, i) => pane(`t${i}`, 'working')))
     await s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'working') as never)
     await until(s.worker, (p) => p.working === 9, 'down to 9')
@@ -1013,9 +1014,9 @@ test('a tier change keeps the place: after one walking step with one pet, two pe
     assert.ok(first, 'a send with two pets')
     // From cell 11 on the two-pet track (14 cells). A send or two may have stepped on meanwhile.
     const cellsOf = (text: string) => [...text].flatMap((c, i) => (c === PET ? [i] : [])).join(',')
-    const fromPlace = [11, 10, 9].map((q) => cellsOf(catTrack(q, DEFAULT_PET, 2)))
+    const fromPlace = [11, 10, 9].map((q) => cellsOf(petTrack(q, DEFAULT_PET, 2)))
     assert.ok(fromPlace.includes(cellsOf(first!.params.text)), `two pets from the place: cells ${cellsOf(first!.params.text)}`)
-    assert.notEqual(cellsOf(first!.params.text), cellsOf(catTrack(0, DEFAULT_PET, 2)), 'not restarted at cell 0')
+    assert.notEqual(cellsOf(first!.params.text), cellsOf(petTrack(0, DEFAULT_PET, 2)), 'not restarted at cell 0')
   } finally {
     await s.close()
   }
@@ -1085,13 +1086,13 @@ test('deactivate during a pause: nothing is sent when the pause ends', async () 
   assert.equal(bar.log.length, before, 'no send after deactivate')
 })
 
-test('deactivate stops the cat: no step after it', async () => {
+test('deactivate stops the pet: no step after it', async () => {
   const fleet = working(6)
   const bar = barLog()
   const s = await start({ ...fleet.results, 'statusBar.update': bar.fn }, quiet)
   await firstReading(s.worker)
   await wait(300)
-  assert.ok(bar.log.length >= 1, 'the cat was moving before deactivate')
+  assert.ok(bar.log.length >= 1, 'the pet was moving before deactivate')
   await s.close() // throws if any timer the worker started is still running
   const calls = bar.log.length
   await wait(600)

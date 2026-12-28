@@ -1,4 +1,4 @@
-// Read-only comparison (not part of the plugin). Runs the plugin's own reader (src/busy-logic.js)
+// Read-only comparison (not part of the plugin). Runs the plugin's own reader (src/reader.js)
 // over `orca worktree ps --json` data through a small adapter, then prints only counts beside
 // Orca's own agent states: working, waiting and just finished (done within 24 hours, not in a bot's home). It prints no workspace names, ids, paths, titles or prompts.
 //
@@ -33,7 +33,8 @@ function moduleUrl(file) {
     .replace(/from '(\.[^']+)'/g, (_, spec) => `from '${moduleUrl(path.resolve(path.dirname(file), spec))}'`)
   return `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`
 }
-const logic = await import(moduleUrl(path.join(root, 'src', 'busy-logic.js')))
+const readerModule = await import(moduleUrl(path.join(root, 'src', 'reader.js')))
+const countsModule = await import(moduleUrl(path.join(root, 'src', 'counts.js')))
 
 // The just-finished rule, written out again here so the check does not reuse the reader's own helpers.
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -168,7 +169,7 @@ async function oneRun(index) {
   const data = loadWorktreePs()
   const result = data.result ?? data
   const ad = adapter(result)
-  const reader = logic.createReader({ call: ad.call, isLocal })
+  const reader = readerModule.createReader({ call: ad.call, isLocal })
   // The first read, as the worker makes it; then the sweep runs in the background, as in the worker.
   await reader(null)
   const atStart = { workspaceList: ad.listCalls(), agentsList: ad.agentCalls() }
@@ -178,7 +179,7 @@ async function oneRun(index) {
   const settled = reader.recount(Date.now())
   const complete = reader.sweepPending() === 0
   reader.close()
-  const plugin = logic.makeState(settled, Date.now(), !complete)
+  const plugin = countsModule.makeState(settled, Date.now(), !complete)
   const orca = orcaSide(result)
   // Agreement: working and waiting on the visible workspaces (as before), the sweep's working and waiting rows,
   // and just finished over every local non-bot workspace (the rule), all three from the same rows.

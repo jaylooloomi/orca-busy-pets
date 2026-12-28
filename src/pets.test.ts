@@ -3,7 +3,9 @@
 import { readFileSync } from 'node:fs'
 import { assert, describe, hostError, mockHost, mountWorker, test } from 'orca/testing'
 import * as main from './worker'
-import { CAT_STEP_MS, TIMING, catTrack, makeState, nextCatPosition, petStarts, petsFor, statusText, trackCells } from './busy-logic.js'
+import { PET_STEP_MS, TIMING } from './timing.js'
+import { makeState } from './counts.js'
+import { petTrack, nextPetPosition, petStarts, petsFor, statusText, trackCells } from './track.js'
 import { LOCALES } from './i18n.js'
 import { DEFAULT_PET, PETS, nextPet } from './pets.js'
 import { createFleet, pane, type WorkspaceSpec } from './test-fixtures'
@@ -56,15 +58,15 @@ describe('pet table', () => {
       const emoji = PETS[id].emoji
       assert.equal(PETS[id].barStep, -1, id)
       const seen = [0]
-      for (let i = 0; i < 7; i++) seen.push(nextCatPosition(seen[seen.length - 1], id))
+      for (let i = 0; i < 7; i++) seen.push(nextPetPosition(seen[seen.length - 1], id))
       assert.deepEqual(seen, [0, 11, 10, 9, 8, 7, 6, 5], id)
       for (let p = 0; p < trackCells(1); p++) {
-        assert.equal(catTrack(p, id), '∿'.repeat(p) + emoji + '∿'.repeat(trackCells(1) - 1 - p), `${id} at ${p}`)
-        assert.equal(catTrack(p, id).length, 13, `${id}: 11 "∿" and the pet, in UTF-16 units`)
+        assert.equal(petTrack(p, id), '∿'.repeat(p) + emoji + '∿'.repeat(trackCells(1) - 1 - p), `${id} at ${p}`)
+        assert.equal(petTrack(p, id).length, 13, `${id}: 11 "∿" and the pet, in UTF-16 units`)
       }
       for (const pets of [1, 2, 3, 4, 5]) {
         for (let p = 0; p < trackCells(pets); p++) {
-          assert.equal([...catTrack(p, id, pets)].filter((c) => c === emoji).length, pets, `${id}: ${pets} pets at ${p}`)
+          assert.equal([...petTrack(p, id, pets)].filter((c) => c === emoji).length, pets, `${id}: ${pets} pets at ${p}`)
           for (const locale of LOCALES) {
             // Largest counts (9999+, capped) in every language: at most 64 UTF-16 units with every pet, tier and position.
             assert.ok(statusText(makeState({ working: 9999, waiting: 9999, done: 0, capped: true }, 1), locale, p, id).length <= 64, `${locale} ${id} at ${p}`)
@@ -78,8 +80,8 @@ describe('pet table', () => {
   test('both pets have the same track at every tier: the same cells, only the emoji differs, and the same width', () => {
     for (const pets of [1, 2, 3, 4, 5]) {
       for (let p = 0; p < trackCells(pets); p++) {
-        const orca = catTrack(p, 'orca', pets)
-        const sauropod = catTrack(p, 'sauropod', pets)
+        const orca = petTrack(p, 'orca', pets)
+        const sauropod = petTrack(p, 'sauropod', pets)
         assert.equal(orca.replaceAll(ORCA, '∿'), sauropod.replaceAll(SAUROPOD, '∿'), `${pets} pets at ${p}`)
         assert.equal(orca.length, sauropod.length, `${pets} pets at ${p}: UTF-16 width`)
       }
@@ -169,7 +171,7 @@ test('a press changes the pet only: same counts and tone, no reading published a
 })
 
 test('during a run: a press keeps the place on the track, and the new pet goes on from there at the same speed', async () => {
-  for (const [working, step] of [[1, CAT_STEP_MS.walk], [3, CAT_STEP_MS.trot], [6, CAT_STEP_MS.sprint]]) {
+  for (const [working, step] of [[1, PET_STEP_MS.walk], [3, PET_STEP_MS.trot], [6, PET_STEP_MS.sprint]]) {
     const log: { t: number; text: string }[] = []
     const s = await start({
       working,
