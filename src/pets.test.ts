@@ -11,7 +11,8 @@ const manifest = JSON.parse(readFileSync(new URL('../orca-plugin.json', import.m
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 const PRESS = 'busy.switchPet'
 const ORCA = '\u{1F40B}'
-const CAT = '\u{1F408}'
+const FISH = '\u{1F41F}'
+const BLOWFISH = '\u{1F421}'
 const A: WorkspaceSpec = { raw: 'raw-a', identityKey: 'key-a' }
 type Bar = { id: string; text: string; tone?: string; tooltip?: string }
 type PetId = keyof typeof PETS
@@ -32,22 +33,37 @@ describe('manifest', () => {
 })
 
 describe('pet table', () => {
-  test('the default is the orca, and a press goes round every pet', () => {
+  test('the default is the orca, and a press goes round every pet in table order, then back to the orca', () => {
     assert.equal(DEFAULT_PET, 'orca')
-    assert.equal(PETS.orca.emoji, ORCA)
-    assert.equal(PETS.cat.emoji, CAT)
-    assert.equal(nextPet('orca'), 'cat')
-    assert.equal(nextPet('cat'), 'orca')
+    assert.deepEqual(PET_IDS, ['orca', 'fish', 'blowfish', 'turtle', 'cat', 'dog', 'rabbit', 'horse', 'pig', 'elephant', 'sauropod', 'dragon', 'tiger', 'sheep', 'deer'])
+    assert.deepEqual(PET_IDS.map((id) => PETS[id].emoji), ['🐋', '🐟', '🐡', '🐢', '🐈', '🐕', '🐇', '🐎', '🐖', '🐘', '🦕', '🐉', '🐅', '🐑', '🦌'])
+    const order = [DEFAULT_PET]
+    for (let i = 0; i < PET_IDS.length; i++) order.push(nextPet(order[order.length - 1]))
+    assert.deepEqual(order, [...PET_IDS, 'orca'])
   })
 
-  test('every pet: one character, twelve cells, right to left, at most 64 characters in both languages', () => {
+  test('every pet is different: one code point each, no variation selector, and none is listed twice', () => {
+    const emojis = PET_IDS.map((id) => PETS[id].emoji)
+    assert.equal(new Set(emojis).size, emojis.length)
+    assert.ok(emojis.length >= 12)
+    for (const emoji of emojis) {
+      assert.equal([...emoji].length, 1, emoji)
+      assert.ok(!emoji.includes('\uFE0F'), emoji)
+    }
+  })
+
+  test('every pet: the same track ("~" in the eleven other cells), twelve cells, right to left, at most 64 characters in both languages', () => {
     for (const id of PET_IDS) {
       assert.equal([...PETS[id].emoji].length, 1, id)
+      assert.equal(PETS[id].barStep, -1, id)
       const seen = [0]
       for (let i = 0; i < 7; i++) seen.push(nextCatPosition(seen[seen.length - 1], id))
       assert.deepEqual(seen, [0, 11, 10, 9, 8, 7, 6, 5], id)
       for (let p = 0; p < TRACK_CELLS; p++) {
-        assert.equal([...catTrack(p, id)].indexOf(PETS[id].emoji), p)
+        const track = [...catTrack(p, id)]
+        assert.equal(track.length, TRACK_CELLS, `${id} at ${p}`)
+        assert.equal(track.indexOf(PETS[id].emoji), p)
+        assert.equal(catTrack(p, id).replace(PETS[id].emoji, ''), '~'.repeat(TRACK_CELLS - 1), `${id} at ${p}`)
         for (const locale of ['en', 'zh-TW']) {
           // 14 digits each is the longest the English text gets: 62 code points, 63 UTF-16 units. 15 digits make it 65 units.
           assert.ok(statusText(makeState({ working: 10 ** 14 - 1, waiting: 10 ** 14 - 1, capped: true }, 1), locale, p, id).length <= 64)
@@ -101,15 +117,15 @@ async function start(o: { working?: number; blocked?: number; system?: string; r
   }
 }
 
-test('asleep: starts as the orca; a press shows the cat at once, the next one the orca, in both languages', async () => {
+test('asleep: starts as the orca; a press shows the next pet at once, the one after it the pet after that, in both languages', async () => {
   for (const [system, counts] of [['en-US', '0 working · 1 waiting'], ['zh-TW', '0 個工作中・1 個等你']]) {
     const s = await start({ blocked: 1, system })
     try {
       assert.equal(s.text(), `${ORCA}~~~~~~~~~~~ ${counts}`)
       await s.press()
-      assert.equal(s.text(), `${CAT}··········· ${counts}`)
+      assert.equal(s.text(), `${FISH}~~~~~~~~~~~ ${counts}`)
       await s.press()
-      assert.equal(s.text(), `${ORCA}~~~~~~~~~~~ ${counts}`)
+      assert.equal(s.text(), `${BLOWFISH}~~~~~~~~~~~ ${counts}`)
     } finally {
       await s.close()
     }
@@ -124,8 +140,8 @@ test('a press changes the pet only: same counts and tone, no reading published a
     // Orca shows a command's text result as a message; a press should say nothing.
     assert.equal(await s.press(), undefined)
     // The tooltip was accepted with the first send, so the writer does not repeat it.
-    assert.deepEqual(s.bars().at(-1), { id: 'busy', text: before.bar.text.replace(ORCA + '~'.repeat(11), CAT + '·'.repeat(11)), tone: 'warning' })
-    assert.deepEqual(await s.worker.request('busy.state'), { ...before.state, pet: 'cat' })
+    assert.deepEqual(s.bars().at(-1), { id: 'busy', text: before.bar.text.replace(ORCA + '~'.repeat(11), FISH + '~'.repeat(11)), tone: 'warning' })
+    assert.deepEqual(await s.worker.request('busy.state'), { ...before.state, pet: 'fish' })
     assert.equal(s.reads(), before.reads)
     assert.equal(s.readings.length, before.readings)
     assert.equal(before.bar.tooltip, manifest.contributes.statusBarItems[0].tooltip, 'the tooltip is the same before and after the first reading')
@@ -151,12 +167,12 @@ test('during a run: a press keeps the place on the track, and the new pet goes o
       await s.worker.command(PRESS)
       await wait(step * 2 + TIMING.statusGapMs * 2)
       const after = log.slice(from)
-      assert.ok(after.every((l) => l.text.includes(CAT) && !l.text.includes(ORCA)), `${working} working: only the cat after the press`)
-      const cells = after.map((l) => [...l.text].indexOf(CAT))
+      assert.ok(after.every((l) => l.text.includes(FISH) && !l.text.includes(ORCA)), `${working} working: only the cat after the press`)
+      const cells = after.map((l) => [...l.text].indexOf(FISH))
       // At a sprint the press can share its send with the step that is due at the same moment.
       assert.ok(cells[0] === at || (step === TIMING.statusGapMs && cells[0] === at - 1), `${working} working: same place, got ${cells[0]}`)
       const steps = after.filter((_, i) => i > 0)
-      assert.deepEqual(steps.slice(0, 2).map((l) => [...l.text].indexOf(CAT)), [cells[0] - 1, cells[0] - 2], `${working} working`)
+      assert.deepEqual(steps.slice(0, 2).map((l) => [...l.text].indexOf(FISH)), [cells[0] - 1, cells[0] - 2], `${working} working`)
       const gap = steps[1].t - steps[0].t
       assert.ok(gap >= step * 0.9 && gap <= step * 1.5, `${working} working: gap ${gap} ms, expected about ${step} ms`)
     } finally {
@@ -181,7 +197,7 @@ test('loading: a press is kept, and the first reading shows the other pet', asyn
     await pressed
     for (let i = 0; i < 100 && s.readings.length === 0; i++) await wait(10)
     await wait(TIMING.statusGapMs + 30)
-    assert.equal(s.text(), `${CAT}··········· 0 working · 1 waiting`)
+    assert.equal(s.text(), `${FISH}~~~~~~~~~~~ 0 working · 1 waiting`)
   } finally {
     await s.close()
   }
@@ -204,7 +220,7 @@ test('unreadable: a press is kept, the text stays "unable to read", and the next
     await s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'blocked') as never)
     for (let i = 0; i < 250 && s.readings.at(-1)?.status !== 'ok'; i++) await wait(10)
     await wait(TIMING.statusGapMs + 30)
-    assert.equal(s.text(), `${CAT}··········· 0 working · 1 waiting`)
+    assert.equal(s.text(), `${FISH}~~~~~~~~~~~ 0 working · 1 waiting`)
   } finally {
     await s.close()
   }
@@ -213,7 +229,7 @@ test('unreadable: a press is kept, the text stays "unable to read", and the next
 test('a restarted worker is the orca again: the choice is not stored', async () => {
   const first = await start({ blocked: 1 })
   await first.press()
-  assert.ok(first.text()?.startsWith(CAT))
+  assert.ok(first.text()?.startsWith(FISH))
   await first.close()
   const second = await start({ blocked: 1 })
   try {
@@ -248,7 +264,7 @@ test('during a live call: a press waits for the answer, then one call shows the 
       release()
       await wait(30)
       assert.equal(bar.calls.length, 2, `${working} working: sent as soon as the live call ends, the gap being over`)
-      assert.ok(bar.landed[0].includes(ORCA) && bar.landed[1].includes(CAT), bar.landed.join(' | '))
+      assert.ok(bar.landed[0].includes(ORCA) && bar.landed[1].includes(FISH), bar.landed.join(' | '))
       await pressed
     } finally {
       release()
@@ -272,7 +288,7 @@ test('during a pause: a press does not shorten it, and the first call after it s
       await wait(400)
       assert.equal(bar.calls.length, 2, `pause ${pause}: one call after it`)
       assert.ok(bar.calls[1].t - bar.calls[0].t >= pause - 5, `pause ${pause}: ${bar.calls[1].t - bar.calls[0].t} ms`)
-      assert.ok(bar.landed[0].startsWith(CAT), bar.landed[0])
+      assert.ok(bar.landed[0].startsWith(FISH), bar.landed[0])
     } finally {
       await s.close()
     }
@@ -283,14 +299,15 @@ test('many quick presses: calls keep the 250 ms gap and end on the right pet', a
   const bar = firstCall((land) => land())
   const s = await start({ blocked: 1, results: bar.results })
   try {
-    for (let i = 0; i < 9; i++) {
+    const PRESSES = 23
+    for (let i = 0; i < PRESSES; i++) {
       await s.worker.command(PRESS)
       await wait(60)
     }
     await wait(300)
-    assert.ok(bar.calls.length >= 2 && bar.calls.length <= 5, `calls: ${bar.calls.length}`)
+    assert.ok(bar.calls.length >= 2, `calls: ${bar.calls.length}`)
     for (let i = 1; i < bar.calls.length; i++) assert.ok(bar.calls[i].t - bar.calls[i - 1].t >= 249, `gap ${bar.calls[i].t - bar.calls[i - 1].t} ms`)
-    assert.ok(bar.landed.at(-1)!.startsWith(CAT), 'nine presses end on the cat')
+    assert.ok(bar.landed.at(-1)!.startsWith(PETS[PET_IDS[PRESSES % PET_IDS.length]].emoji), 'a long series of fast presses ends on the right pet')
   } finally {
     await s.close()
   }
@@ -305,12 +322,12 @@ test('a timed-out call with the old pet that lands after a press does not bring 
     assert.equal(bar.landed.length, 1)
     const pressed = s.worker.command(PRESS)
     await wait(300)
-    assert.ok(bar.landed.at(-1)!.startsWith(CAT), bar.landed.at(-1))
+    assert.ok(bar.landed.at(-1)!.startsWith(FISH), bar.landed.at(-1))
     release()
     await pressed
     await wait(300)
     assert.ok(bar.landed.at(-2)!.startsWith(ORCA), 'the late call put the orca back')
-    assert.ok(bar.landed.at(-1)!.startsWith(CAT), 'and one more call put the cat back')
+    assert.ok(bar.landed.at(-1)!.startsWith(FISH), 'and one more call put the cat back')
     assert.equal(bar.calls.length, 4)
   } finally {
     release()

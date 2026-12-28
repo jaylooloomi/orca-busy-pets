@@ -1,6 +1,6 @@
 # Busy Pets
 
-A little orca (or a cat) in Orca's status bar that moves faster as more of your agents work, next to the numbers. An Orca
+A little pet (an orca at first, then fourteen other animals) in Orca's status bar that moves faster as more of your agents work, next to the numbers. An Orca
 plugin. It has no sidebar tab or panel: the status bar item is all of it.
 
 > **Status: first version, under test.** An earlier commit (4d99ed7), which still had a panel, passed a short live test in Orca 1.4.322; later commits have not run live. Not published.
@@ -8,11 +8,11 @@ plugin. It has no sidebar tab or panel: the status bar item is all of it.
 
 ## What it shows
 
-`~~~🐋~~~~~~~~ 2 working · 0 waiting`
+`~~~~~🐋~~~~~~ 5 working · 0 waiting`
 
 - How many agents are **working** on this computer, across all local workspaces.
 - How many agents are **waiting for you** (blocked, or waiting for input). Both numbers always show. Above 0, the item takes Orca's warning tone.
-- The pet, on a track of twelve cells. The orca swims over sea waves (`~`), and the cat walks on `·`. It faces left, so it moves from right to left and wraps around. It keeps its place
+- The pet, on a track of twelve cells: the pet and eleven `~` (sea waves). Every pet has the same track. It faces left, so it moves from right to left and wraps around. It keeps its place
   when the speed or the counts change. Its speed follows the working count:
 
 | Working agents | The pet |
@@ -27,9 +27,29 @@ Loading and "unable to read" show text with no pet. If the plugin cannot read ag
 
 ### Switch pet
 
-Press the status bar item: 🐋 becomes 🐈, normally within a quarter of a second, and the next press brings 🐋 back. The command palette has the same
+Press the status bar item: 🐋 becomes 🐟, normally within a quarter of a second. Each press goes to the next pet in the table below, and after the last one 🐋 comes back. The command palette has the same
 command, "Busy Pets: switch pet". The place on the track, the speed and the numbers stay, and a press reads nothing from
 Orca. A press while the item shows no pet (loading, or unable to read) counts too: the other pet shows with the next good reading.
+
+The pets, in the order a press goes through them. Every pet faces left and has the same track, so the item is the same width for each.
+
+| Pet | Name |
+|---|---|
+| 🐋 | orca (the default) |
+| 🐟 | fish |
+| 🐡 | blowfish |
+| 🐢 | turtle |
+| 🐈 | cat |
+| 🐕 | dog |
+| 🐇 | rabbit |
+| 🐎 | horse |
+| 🐖 | pig |
+| 🐘 | elephant |
+| 🦕 | sauropod |
+| 🐉 | dragon |
+| 🐅 | tiger |
+| 🐑 | sheep |
+| 🦌 | deer |
 
 **The choice is not stored.** It is kept in memory only, so after Orca or the plugin restarts it is the orca again.
 
@@ -37,7 +57,7 @@ If the count is a minimum (one workspace returned the full 50 rows that `agents.
 
 It measures how busy your agents are, not how far along they are.
 
-Not in this version: a panel, more pets, a stored choice of pet, percentages, sounds, notifications, clicking to jump to an agent,
+Not in this version: a panel, a stored choice of pet, percentages, sounds, notifications, clicking to jump to an agent,
 and agents on remote machines (SSH or a paired Orca server).
 
 ## Limits
@@ -148,8 +168,10 @@ Layout:
 
 Mostly simulated. A short live test of 4d99ed7 passed for counts, update time, motion and the status bar; see [docs/live-test.md](docs/live-test.md), section 4, for what was and was not checked.
 
-- `orca plugin test .`: 135 tests, all pass. They use a fake host with real timers.
-  - `src/pets.test.ts` (14 tests) covers the scope of this version: no panel in the manifest; an item whose press runs the
+- Width: in Edge at 11 px, with the status bar font stack (system UI and Segoe UI), all 15 pets at all 12 positions measure the same, 201.547 px, for the text with counts "5 working · 0 waiting". 🐬, 🐧 and 🦖 measured narrower than 🐋, so they are not in the table. All 15 pets face left (checked at 110 px in Edge).
+
+- `orca plugin test .`: 136 tests, all pass. They use a fake host with real timers.
+  - `src/pets.test.ts` (15 tests) covers the scope of this version: no panel in the manifest; an item whose press runs the
     one command; the orca by default; a press while asleep, during a run at each speed, while loading and while unreadable;
     a press during a live call and during a pause; quick presses keeping the 250 ms gap; counts and tone unchanged and
     nothing read by a press; the orca again after a restart; and a timed-out call with the old pet not bringing it back.
@@ -216,7 +238,7 @@ Mostly simulated. A short live test of 4d99ed7 passed for counts, update time, m
 
 # 忙碌小寵物（Busy Pets）
 
-Agent 越忙，小虎鯨（或小貓）動得越快。這是 Orca 的外掛，寵物和數字都顯示在底部的狀態列，沒有側邊分頁或面板。
+Agent 越忙，小虎鯨（或其他動物）動得越快。這是 Orca 的外掛，寵物和數字都顯示在底部的狀態列，沒有側邊分頁或面板。
 
 > **狀態：第一版，測試中。** 較早的提交 4d99ed7（當時還有面板）已在 Orca 1.4.322 通過短時間實機測試，之後的提交尚未實機執行。尚未發佈。目前只在 Windows 上驗證（見〈驗證〉）。
 
@@ -226,7 +248,7 @@ Agent 越忙，小虎鯨（或小貓）動得越快。這是 Orca 的外掛，�
 
 - 這台電腦上所有本機工作區中，**工作中**的 Agent 數量。
 - **等你**的 Agent 數量（被擋住，或在等你回覆）。兩個數字都會一直顯示；只要有 Agent 在等你，狀態列項目就會變成警示色。
-- 寵物在十二格長的軌道上移動。小虎鯨在海浪（`~`）上游，小貓走在 `·` 上。牠面向左邊，所以從右往左走，走到底會從右邊重新出現。速度或數字改變時，牠會從原來的位置繼續走。工作中的 Agent 越多，走得越快：
+- 寵物在十二格長的軌道上移動。每隻寵物都走在同樣的 `~`（海浪）軌道上。牠面向左邊，所以從右往左走，走到底會從右邊重新出現。速度或數字改變時，牠會從原來的位置繼續走。工作中的 Agent 越多，走得越快：
 
 | 工作中的 Agent | 寵物 |
 |---|---|
@@ -239,7 +261,27 @@ Agent 越忙，小虎鯨（或小貓）動得越快。這是 Orca 的外掛，�
 
 ### 換動物
 
-按一下狀態列項目，🐋 就會換成 🐈，通常不到四分之一秒；再按一次就換回來。也可以在命令面板執行「忙碌小寵物：換動物」。換動物時，位置、速度和數字都不變，也不會重新讀取資料。讀取中或無法讀取時，畫面上雖然沒有寵物，按了一樣有效，等讀到資料就會顯示另一隻。
+按一下狀態列項目，🐋 就會換成 🐟，通常不到四分之一秒；每按一次就換到下表的下一隻，最後一隻之後回到 🐋。也可以在命令面板執行「忙碌小寵物：換動物」。換動物時，位置、速度和數字都不變，也不會重新讀取資料。讀取中或無法讀取時，畫面上雖然沒有寵物，按了一樣有效，等讀到資料就會顯示另一隻。
+
+寵物依下表的順序輪流，每一隻都面向左邊，軌道一樣，所以狀態列項目的寬度都相同。
+
+| 寵物 | 名稱 |
+|---|---|
+| 🐋 | 虎鯨（預設） |
+| 🐟 | 魚 |
+| 🐡 | 河豚 |
+| 🐢 | 烏龜 |
+| 🐈 | 貓 |
+| 🐕 | 狗 |
+| 🐇 | 兔子 |
+| 🐎 | 馬 |
+| 🐖 | 豬 |
+| 🐘 | 大象 |
+| 🦕 | 蜥腳龍 |
+| 🐉 | 龍 |
+| 🐅 | 老虎 |
+| 🐑 | 綿羊 |
+| 🦌 | 鹿 |
 
 **外掛不會儲存你的選擇。** Orca 或外掛重新啟動後，會回到小虎鯨。
 
@@ -247,7 +289,7 @@ Agent 越忙，小虎鯨（或小貓）動得越快。這是 Orca 的外掛，�
 
 它表示的是忙碌程度，不是完成百分比。
 
-這一版不包含：面板、更多寵物、記住選擇的寵物、完成百分比、音效、通知、點擊跳到 Agent，以及遠端電腦（SSH 或配對的 Orca 伺服器）上的 Agent。
+這一版不包含：面板、記住選擇的寵物、完成百分比、音效、通知、點擊跳到 Agent，以及遠端電腦（SSH 或配對的 Orca 伺服器）上的 Agent。
 
 ## 限制
 
@@ -301,8 +343,10 @@ orca plugin dev request . busy.state # 查數字（需先以開發外掛載入�
 
 大多是模擬測試。4d99ed7 做過短時間的實機測試，數字、更新時間、動畫與狀態列都正常；哪些驗證過、哪些沒有，見 [docs/live-test.md](docs/live-test.md) 第 4 節。
 
-- `orca plugin test .`：共 135 項測試，全部通過。測試使用模擬的 Orca 和真實的計時器。
-  - `src/pets.test.ts`（14 項）涵蓋這一版的範圍：manifest 裡沒有面板；按一下狀態列項目會執行唯一的命令；預設是小虎鯨；睡覺、以各種速度移動、讀取中、無法讀取、等待回應和暫停期間，按了都會換；連續快按仍保持 250 毫秒的間隔；按了不會改變數字和色調，也不會讀取資料；重新啟動後回到小虎鯨；逾時的舊呼叫不會把原來的寵物帶回來。我們另外在暫存副本裡，用十四種方式故意改壞程式（manifest、預設值、按下的行為，以及送出的方式），每一種都至少讓其中一項測試失敗。
+- 寬度：在 Edge 以 11 像素、狀態列字型（系統介面字型與 Segoe UI）顯示，15 隻寵物在 12 個位置的文字（含數字「5 個工作中・0 個等你」）寬度都是 201.547 像素。🐬、🐧 和 🦖 比 🐋 窄，所以沒有放進表中。15 隻寵物都面向左邊（在 Edge 以 110 像素檢查）。
+
+- `orca plugin test .`：共 136 項測試，全部通過。測試使用模擬的 Orca 和真實的計時器。
+  - `src/pets.test.ts`（15 項）涵蓋這一版的範圍：manifest 裡沒有面板；按一下狀態列項目會執行唯一的命令；預設是小虎鯨；睡覺、以各種速度移動、讀取中、無法讀取、等待回應和暫停期間，按了都會換；連續快按仍保持 250 毫秒的間隔；按了不會改變數字和色調，也不會讀取資料；重新啟動後回到小虎鯨；逾時的舊呼叫不會把原來的寵物帶回來。我們另外在暫存副本裡，用十四種方式故意改壞程式（manifest、預設值、按下的行為，以及送出的方式），每一種都至少讓其中一項測試失敗。
   - `src/worker.test.ts` 和 `src/busy-logic.test.ts` 涵蓋狀態列的更新：移動速度；每次都送出最新內容；呼叫間隔；同時只有一個呼叫在等回應；Orca 一直不回應、一直拒絕或一直太晚回應；`retryAfterMs` 為 1 毫秒、5 秒和 10 分鐘；等待回應和暫停期間數字改變；讀取中、睡覺、無法讀取和資料過期時，寵物不動也不送出更新；以及在各個階段停用外掛。
   - 另有 15 項測試涵蓋執行途中把電腦時鐘調慢或調快一小時：呼叫間隔、暫停、重新讀取和移動速度都不受影響。狀態列可能會顯示幾秒「無法讀取」，下一次讀取後就會恢復。
   - 尚未在 Orca 裡實際驗證：真正按下去，以及狀態列實際畫出的 🐋。

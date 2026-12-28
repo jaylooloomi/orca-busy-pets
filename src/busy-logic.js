@@ -395,11 +395,10 @@ export function nextCatPosition(position, petId = DEFAULT_PET) {
   return (((position + PETS[petId].barStep) % TRACK_CELLS) + TRACK_CELLS) % TRACK_CELLS
 }
 
-/** The track: the pet in cell `position`, the pet's track character in the others. Exactly TRACK_CELLS cells, no spaces. */
+/** The track: the pet in cell `position`, "~" in the others (sea waves, the same for every pet). Exactly TRACK_CELLS cells, no spaces. */
 export function catTrack(position, petId = DEFAULT_PET) {
   const p = ((position % TRACK_CELLS) + TRACK_CELLS) % TRACK_CELLS
-  const fill = PETS[petId].track
-  return fill.repeat(p) + PETS[petId].emoji + fill.repeat(TRACK_CELLS - 1 - p)
+  return '~'.repeat(p) + PETS[petId].emoji + '~'.repeat(TRACK_CELLS - 1 - p)
 }
 
 /**
