@@ -13,7 +13,7 @@ table = json.loads(subprocess.check_output([
 ]))
 boxes = """() => {
   const result = {}
-  const selector = 'nav,.brand,select,.cta,header,h1,header p,article,.scene,.row,#pause,#swim,#ocean,.reserve,small,#bar,.tools,label,input,.ticks,section,h2,#tiers,#tiers>div,.pair,h3,ol,li,li code,details,summary,footer,footer>*'
+  const selector = 'nav,.brand,select,.cta,header,h1,header p,article,.scene,.row,#pause,#swim,#ocean,.reserve,small,#bar,.tools,label,input,.ticks,section,h2,#tiers,#tiers>div,.pair,h3,li,#install>*,details,summary,footer,footer>*'
   for (const [i,el] of [...document.querySelectorAll(selector)].entries()) {
     const {x,y,width,height} = el.getBoundingClientRect()
     result[i+el.tagName+el.id] = [x,y+scrollY,width,height]
@@ -44,6 +44,12 @@ async def check(browser, width, lang, reference=None):
     assert (await page.locator(".cta").inner_text()).strip(" ?\u2193\u00a0")
     assert await page.locator("html").get_attribute("lang") == lang
     await page.evaluate("document.querySelector('details').open=true")
+    assert await page.locator("#install > code").text_content() == (
+        "orca plugin install jaylooloomi.busy-pets --catalog community")
+    assert await page.locator("#install .active code").text_content() == "--approve <fingerprint>"
+    assert await page.locator("#source").get_attribute("href") == await page.locator("#docs").get_attribute("href")
+    assert await page.locator(".active .phrase").evaluate_all(
+        "els => els.every(el => el.getClientRects().length === 1)")
     start = await page.evaluate(boxes)
     await page.evaluate("scrollTo(0,600)")
     for value in ["de" if lang == "en" else "en", lang]:

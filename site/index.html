@@ -67,9 +67,10 @@ h2{font-size:clamp(27px,3vw,38px);letter-spacing:-.035em;margin-bottom:10px;line
 h3{margin:12px 0 5px}
 code,.ticks,#bar{font-family:"Cascadia Mono",Consolas,Menlo,monospace;font-variant-numeric:tabular-nums}
 code{overflow-wrap:anywhere}
-ol{padding-left:26px}
 li{margin:12px 0}
-li code{display:block;padding:12px;background:var(--sea);border-radius:10px;font-size:15px}
+#install>code{margin:16px 0;display:block;padding:12px;background:var(--sea);border-radius:10px;font-size:15px}
+#source{margin-top:16px}
+.phrase{white-space:nowrap}
 details{margin-top:24px}
 footer{margin:40px auto;padding:24px 0;font-size:14px}
 @media(max-width:760px){
@@ -192,14 +193,11 @@ nav{flex-direction:column}
 </div>
 </section>
 <section id="install">
-<h2 data-copy="steps">Install in three steps</h2>
-<p data-copy="requires">Open a terminal on the computer running Orca. Requires Git and Orca 1.4.260 or later. Tested on Windows only.</p>
-<ol>
-<li><b data-copy="clone">Clone the repository</b><code>git clone https://github.com/jaylooloomi/orca-busy-pets.git</code></li>
-<li><b data-copy="validate">Validate the plugin</b><code>orca plugin validate orca-busy-pets</code></li>
-<li><b data-copy="add">Install the plugin</b><code>orca plugin install ./orca-busy-pets</code></li>
-</ol>
+<h2 data-copy="setup">Install Busy Pets</h2>
+<p data-copy="terminal">Run this command in a terminal on the computer running Orca.</p>
+<code>orca plugin install jaylooloomi.busy-pets --catalog community</code>
 <p data-copy="approve">If Orca requests approval for the background worker, review the permissions below and run the command Orca prints ending in <code>--approve &lt;fingerprint&gt;</code></p>
+<a id="source" data-copy="source">Install from source on GitHub</a>
 </section>
 <section>
 <h2 data-copy="local">Local only. No network requests.</h2>
@@ -296,11 +294,9 @@ function nextPet(id) {
       "recent": "“Just done” covers the last 24 hours and excludes agents in bot home directories.",
       "swap": "Press to swap pets",
       "change": "Switch between whale and sauropod without changing position, speed or counts.",
-      "steps": "Install in three steps",
-      "requires": "Open a terminal on the computer running Orca. Requires Git and Orca 1.4.260 or later. Tested on Windows only.",
-      "clone": "Clone the repository",
-      "validate": "Validate the plugin",
-      "add": "Install the plugin",
+      "setup": "Install Busy Pets",
+      "terminal": "Run this command in a terminal on the computer running Orca.",
+      "source": "Install from source on GitHub",
       "approve": "If Orca requests approval for the background worker, review the permissions below and run the command Orca prints ending in",
       "local": "Local only. No network requests.",
       "privacy": "No disk writes, logs or agent control. Orca’s prompt lists broader access than Busy Pets uses.",
@@ -337,25 +333,23 @@ function nextPet(id) {
       "pets": "寵物數",
       "install": "安裝",
       "heading": "Agent 有多忙？<em>一眼就知道</em>",
-      "intro": "不用切換畫面，看看 Orca 狀態列裡的寵物，就知道有幾個 Agent 在忙、有沒有人在等你。",
+      "intro": "不用切換畫面，|看看 Orca 狀態列裡的寵物，|就知道|有幾個 Agent 在忙、|有沒有人在等你。",
       "demo": "互動示範 · 模擬資料",
       "hint": "滑鼠移上去看數字，點一下換寵物",
       "working": "工作中的 Agent",
       "waiting": "有人等你回覆",
-      "more": "越多 Agent 在忙，寵物就越多",
-      "speed": "沒人在忙時，寵物就休息。1～2 個工作中，每秒游一步。3～5 個，每秒兩步。6 個以上，每秒四步。",
+      "more": "越多 Agent 在忙，|寵物就越多",
+      "speed": "沒人在忙時，|寵物就休息。|1～2 個工作中，|每秒游一步。|3～5 個，|每秒兩步。|6 個以上，|每秒四步。",
       "hover": "移上去看三個數字",
       "recent": "「剛完成」只算過去 24 小時內完成的 Agent，不含 bot 家目錄裡的 Agent。",
       "swap": "點一下，鯨魚換成長頸龍",
       "change": "再點一下就換回來。位置、速度和數字都不變。",
-      "steps": "三步安裝 Busy Pets",
-      "requires": "在執行 Orca 的電腦上開啟終端機。需要 Git 和 Orca 1.4.260 以上版本，目前只在 Windows 測試過。",
-      "clone": "下載原始碼",
-      "validate": "檢查外掛",
-      "add": "安裝外掛",
+      "setup": "安裝 Busy Pets",
+      "terminal": "在執行 Orca 的電腦上，|開啟終端機|並執行以下指令。",
+      "source": "從原始碼安裝（GitHub）",
       "approve": "如果 Orca 要求核准背景程式，請先確認下方權限，再執行 Orca 顯示的完整指令。指令結尾會是",
-      "local": "只在本機讀取，不連網",
-      "privacy": "不寫入磁碟、不留紀錄，也不控制 Agent。Orca 核准畫面列出的權限比實際用途更廣。",
+      "local": "只在本機讀取，|不連網",
+      "privacy": "不寫入磁碟、|不留紀錄，|也不控制 Agent。|Orca 核准畫面列出的權限|比實際用途更廣。",
       "workspace": "列出本機工作區，只用路徑辨識 bot 家目錄，用完就丟棄。",
       "agent": "只在記憶體保留終端機編號、狀態、狀態開始時間和寵物選擇。不讀標題、任務、工作階段編號或終端機文字。",
       "limits": "計算方式與限制",
@@ -389,25 +383,23 @@ function nextPet(id) {
       "pets": "宠物数",
       "install": "安装",
       "heading": "忙不忙？<em>一眼就知道</em>",
-      "intro": "看看 Orca 状态栏里的宠物，就知道有几个智能体在工作、有没有人等你回复。不用切换屏幕。",
+      "intro": "看看 Orca 状态栏里的宠物，|就知道|有几个智能体在工作、|有没有人等你回复。|不用切换屏幕。",
       "demo": "互动演示 · 模拟数据",
       "hint": "悬停查看详情，点击切换宠物",
       "working": "工作中的智能体",
       "waiting": "有人等你回复",
-      "more": "越多智能体在忙，宠物就越多",
-      "speed": "没有任务时宠物休息。1～2 个智能体工作时每秒移动一步，3～5 个时两步，6 个以上时四步。",
+      "more": "越多智能体在忙，|宠物就越多",
+      "speed": "没有任务时|宠物休息。|1～2 个智能体工作时|每秒移动一步，|3～5 个时两步，|6 个以上时四步。",
       "hover": "悬停查看三个数字",
       "recent": "“刚完成”只统计过去 24 小时内完成的智能体，不含机器人主目录中的智能体。",
       "swap": "点击切换宠物",
       "change": "鲸鱼和长颈龙互换，位置、速度和数字不变。",
-      "steps": "三步安装",
-      "requires": "在运行 Orca 的电脑上打开终端。需要 Git 和 Orca 1.4.260 或更高版本。仅在 Windows 上测试过。",
-      "clone": "克隆仓库",
-      "validate": "验证插件",
-      "add": "安装插件",
+      "setup": "安装 Busy Pets",
+      "terminal": "在运行 Orca 的电脑上，|打开终端|并执行以下命令。",
+      "source": "从源代码安装（GitHub）",
       "approve": "如果 Orca 要求批准后台进程，请查看下方权限并执行 Orca 显示的完整命令。命令结尾为",
-      "local": "只读取本地数据，不联网",
-      "privacy": "不写入磁盘、不记录日志、不控制智能体。Orca 列出的权限比实际用途更广。",
+      "local": "只读取本地数据，|不联网",
+      "privacy": "不写入磁盘、|不记录日志、|不控制智能体。|Orca 列出的权限|比实际用途更广。",
       "workspace": "列出本地工作区。路径仅用于识别机器人主目录，用后即丢弃。",
       "agent": "只在内存中保留终端编号、状态、状态开始时间和宠物选择。不读取标题、任务、会话编号或终端文本。",
       "limits": "统计方式与限制",
@@ -452,11 +444,9 @@ function nextPet(id) {
       "recent": "„Gerade fertig“ zählt die letzten 24 Stunden ohne Agenten in den Home-Verzeichnissen von Bots.",
       "swap": "Per Klick wechseln",
       "change": "Beim Wechsel zwischen Wal und Sauropode bleiben Position, Tempo und Zahlen gleich.",
-      "steps": "In drei Schritten installieren",
-      "requires": "Öffne ein Terminal auf dem Rechner mit Orca. Du brauchst Git und Orca ab 1.4.260. Nur unter Windows getestet.",
-      "clone": "Repository klonen",
-      "validate": "Plugin prüfen",
-      "add": "Plugin installieren",
+      "setup": "Busy Pets installieren",
+      "terminal": "Führe diesen Befehl im Terminal auf dem Rechner mit Orca aus.",
+      "source": "Aus dem Quellcode installieren (GitHub)",
       "approve": "Falls Orca eine Freigabe für den Hintergrundprozess verlangt, prüfe unten die Rechte und führe den gesamten angezeigten Befehl aus. Er endet mit",
       "local": "Nur lokal, ohne Netzwerkzugriff",
       "privacy": "Keine Schreibzugriffe auf die Festplatte, Protokolle oder Steuerung von Agenten. Orca zeigt mehr Rechte an als nötig.",
@@ -504,11 +494,9 @@ function nextPet(id) {
       "recent": "Le total des tâches tout juste terminées couvre 24 h et exclut les agents des répertoires personnels des bots.",
       "swap": "Changez d’un clic",
       "change": "Passez de la baleine au sauropode en gardant la position, la vitesse et les chiffres.",
-      "steps": "Installation en trois étapes",
-      "requires": "Ouvrez un terminal sur la machine où tourne Orca. Git et Orca 1.4.260 ou ultérieur sont requis. Testé uniquement sous Windows.",
-      "clone": "Cloner le dépôt",
-      "validate": "Valider le plugin",
-      "add": "Installer le plugin",
+      "setup": "Installer Busy Pets",
+      "terminal": "Dans un terminal sur la machine où tourne Orca, exécutez cette commande.",
+      "source": "Installer à partir du code source (GitHub)",
       "approve": "Si Orca demande votre accord pour le processus en arrière-plan, vérifiez les droits ci-dessous et lancez la commande complète affichée par Orca. Elle se termine par",
       "local": "En local, sans accès réseau",
       "privacy": "Aucune écriture sur disque, aucun journal ni contrôle des agents. Orca affiche des droits plus larges que ceux utilisés.",
@@ -556,11 +544,9 @@ function nextPet(id) {
       "recent": "El recuento de agentes que acaban de terminar cubre 24 horas y excluye los de las carpetas personales de bots.",
       "swap": "Cambia con un clic",
       "change": "Alterna entre ballena y saurópodo sin cambiar posición, velocidad ni cifras.",
-      "steps": "Instala en tres pasos",
-      "requires": "Abre una terminal en el equipo que ejecuta Orca. Necesitas Git y Orca 1.4.260 o posterior. Solo se ha probado en Windows.",
-      "clone": "Clona el repositorio",
-      "validate": "Valida el complemento",
-      "add": "Instala el complemento",
+      "setup": "Instalar Busy Pets",
+      "terminal": "Ejecuta este comando en una terminal del equipo donde usas Orca.",
+      "source": "Instalar desde el código fuente (GitHub)",
       "approve": "Si Orca pide permiso para el proceso en segundo plano, revisa los permisos de abajo y ejecuta el comando completo que muestra Orca. Termina en",
       "local": "Solo datos locales, sin red",
       "privacy": "No escribe en disco, guarda registros ni controla agentes. Orca indica permisos más amplios de los que se usan.",
@@ -608,11 +594,9 @@ function nextPet(id) {
       "recent": "A contagem de agentes que acabaram de terminar cobre 24 horas e exclui os das pastas pessoais de bots.",
       "swap": "Troque com um clique",
       "change": "Alterne entre baleia e saurópode sem mudar a posição, a velocidade ou os números.",
-      "steps": "Instale em três etapas",
-      "requires": "Abra um terminal no computador que executa o Orca. É preciso ter Git e Orca 1.4.260 ou posterior. Testado apenas no Windows.",
-      "clone": "Clone o repositório",
-      "validate": "Valide o plugin",
-      "add": "Instale o plugin",
+      "setup": "Instalar Busy Pets",
+      "terminal": "Execute este comando em um terminal no computador que executa o Orca.",
+      "source": "Instalar a partir do código-fonte (GitHub)",
       "approve": "Se o Orca pedir autorização para o processo em segundo plano, confira as permissões abaixo e execute o comando completo exibido pelo Orca. Ele termina em",
       "local": "Só dados locais, sem rede",
       "privacy": "Não grava em disco, gera logs nem controla agentes. O Orca mostra permissões mais amplas do que as usadas.",
@@ -660,11 +644,9 @@ function nextPet(id) {
       "recent": "За последние 24 часа учитываются завершившие работу агенты, кроме тех, что в домашних каталогах ботов.",
       "swap": "Смена по нажатию",
       "change": "При смене кита на завропода и обратно позиция, скорость и числа сохраняются.",
-      "steps": "Установка в три шага",
-      "requires": "Откройте терминал на компьютере с Orca. Нужны Git и Orca версии 1.4.260 или новее. Проверено только в Windows.",
-      "clone": "Клонируйте репозиторий",
-      "validate": "Проверьте плагин",
-      "add": "Установите плагин",
+      "setup": "Установка Busy Pets",
+      "terminal": "Выполните эту команду в терминале на компьютере с Orca.",
+      "source": "Установка из исходного кода (GitHub)",
       "approve": "Если Orca запросит разрешение для фонового процесса, проверьте права ниже и выполните всю команду из Orca. Она заканчивается на",
       "local": "Локально, без доступа к сети",
       "privacy": "Нет записи на диск, журналов и управления агентами. Orca показывает более широкие права, чем использует плагин.",
@@ -712,11 +694,9 @@ function nextPet(id) {
       "recent": "Yeni bitirenler son 24 saati kapsar. Botların ev dizinlerindeki ajanlar sayılmaz.",
       "swap": "Tıklayarak değiştir",
       "change": "Balina ile sauropod arasında geçiş yaparken konum, hız ve sayılar aynı kalır.",
-      "steps": "Üç adımda yükle",
-      "requires": "Orca çalışan bilgisayarda bir terminal aç. Git ve Orca 1.4.260 veya üstü gerekir. Yalnızca Windows üzerinde denendi.",
-      "clone": "Depoyu klonla",
-      "validate": "Eklentiyi doğrula",
-      "add": "Eklentiyi yükle",
+      "setup": "Busy Pets’i yükle",
+      "terminal": "Orca’nın çalıştığı bilgisayarda bir terminal açıp şu komutu çalıştır.",
+      "source": "Kaynak koddan yükle (GitHub)",
       "approve": "Orca arka plan işlemi için onay isterse aşağıdaki izinleri incele ve Orca’nın gösterdiği komutu eksiksiz çalıştır. Komut şu ifadeyle biter",
       "local": "Yalnızca yerel, ağ isteği yok",
       "privacy": "Diske yazmaz, günlük tutmaz veya ajanları yönetmez. Orca kullanılanlardan daha geniş izinler gösterir.",
@@ -753,25 +733,23 @@ function nextPet(id) {
       "pets": "ペットの数",
       "install": "インストール",
       "heading": "忙しさが<em>ひと目でわかる</em>",
-      "intro": "画面を切り替えずに、Orca のステータスバーで作業中のエージェントの数と返答待ちの有無を確認できます。",
+      "intro": "画面を切り替えずに、|Orca の|ステータスバーで|作業中の|エージェントの数と|返答待ちの有無を|確認できます。",
       "demo": "体験デモ · サンプルデータ",
       "hint": "カーソルを合わせて詳細を表示 · 押して切り替え",
       "working": "作業中のエージェント",
       "waiting": "返答待ちあり",
-      "more": "エージェントが増えるとペットも増えます",
-      "speed": "作業中がゼロなら休みます。1～2 件なら毎秒 1 歩、3～5 件なら 2 歩、6 件以上なら 4 歩進みます。",
+      "more": "エージェントが増えると|ペットも増えます",
+      "speed": "作業中がゼロなら|休みます。|1～2 件なら毎秒 1 歩、|3～5 件なら 2 歩、|6 件以上なら 4 歩進みます。",
       "hover": "カーソルを合わせて 3 つの数を確認",
       "recent": "完了数は過去 24 時間分です。ボットのホームディレクトリ内のエージェントは除きます。",
       "swap": "押してペットを変更",
       "change": "クジラと竜脚類を切り替えても、位置、速さ、数は変わりません。",
-      "steps": "3 ステップでインストール",
-      "requires": "Orca が動いている端末でターミナルを開きます。Git と Orca 1.4.260 以降が必要です。Windows でのみテスト済みです。",
-      "clone": "リポジトリを複製",
-      "validate": "プラグインを検証",
-      "add": "プラグインをインストール",
+      "setup": "Busy Pets のインストール",
+      "terminal": "Orca を実行している|パソコンの|ターミナルで|次のコマンドを|実行します。",
+      "source": "ソースからインストール（GitHub）",
       "approve": "Orca がバックグラウンド処理の承認を求めたら、下の権限を確認し、Orca が表示するコマンド全体を実行します。末尾は",
-      "local": "ローカルのみ、通信なし",
-      "privacy": "ディスクへの書き込み、ログの記録、エージェントの操作はしません。Orca が示す権限は実際の用途より広いものです。",
+      "local": "ローカルのみ、|通信なし",
+      "privacy": "ディスクへの書き込み、|ログの記録、|エージェントの操作は|しません。|Orca が示す権限は|実際の用途より|広いものです。",
       "workspace": "ローカルのワークスペースを一覧にします。パスはボットのホームの識別にだけ使い、破棄します。",
       "agent": "端末 ID、状態、その開始時刻、ペットの選択をメモリに保持します。タイトル、タスク、セッション ID、端末のテキストは読みません。",
       "limits": "集計方法と制限",
@@ -805,24 +783,22 @@ function nextPet(id) {
       "pets": "동물 수",
       "install": "설치",
       "heading": "얼마나 바쁜지 <em>한눈에 확인</em>",
-      "intro": "화면을 전환하지 않고 Orca 상태 표시줄에서 작업 중인 에이전트 수와 답변을 기다리는 사람이 있는지 확인하세요.",
+      "intro": "화면을 전환하지 않고 Orca 상태 표시줄에서 작업 중인 에이전트 수와 답변을 기다리는 사람이 있는지 확인하세요.",
       "demo": "체험 데모 · 예시 데이터",
       "hint": "마우스를 올려 자세히 보기 · 눌러서 바꾸기",
       "working": "작업 중인 에이전트",
       "waiting": "답변 대기 중",
-      "more": "에이전트가 늘면 동물도 늘어요",
-      "speed": "작업이 없으면 쉬어요. 작업 중인 에이전트가 1~2개면 초당 한 걸음, 3~5개면 두 걸음, 6개 이상이면 네 걸음 움직여요.",
+      "more": "에이전트가 늘면 동물도 늘어요",
+      "speed": "작업이 없으면 쉬어요. 작업 중인 에이전트가 1~2개면 초당 한 걸음, 3~5개면 두 걸음, 6개 이상이면 네 걸음 움직여요.",
       "hover": "마우스를 올려 세 가지 수치 확인",
       "recent": "최근 완료 수는 지난 24시간을 기준으로 하며 봇 홈 디렉터리의 에이전트는 제외해요.",
       "swap": "눌러서 동물 바꾸기",
       "change": "고래와 용각류를 바꿔도 위치와 속도, 수치는 그대로예요.",
-      "steps": "세 단계로 설치하기",
-      "requires": "Orca를 실행하는 컴퓨터에서 터미널을 여세요. Git과 Orca 1.4.260 이상이 필요해요. Windows에서만 테스트했어요.",
-      "clone": "저장소 복제",
-      "validate": "플러그인 검증",
-      "add": "플러그인 설치",
+      "setup": "Busy Pets 설치",
+      "terminal": "Orca를 실행하는 컴퓨터의 터미널에서 다음 명령을 실행하세요.",
+      "source": "소스 코드로 설치하기 (GitHub)",
       "approve": "Orca가 백그라운드 작업 승인을 요청하면 아래 권한을 검토하고 Orca에 표시된 명령 전체를 실행하세요. 명령 끝부분은 다음과 같아요",
-      "local": "로컬에서만 실행, 네트워크 요청 없음",
+      "local": "로컬에서만 실행, 네트워크 요청 없음",
       "privacy": "디스크에 쓰거나 로그를 남기거나 에이전트를 제어하지 않아요. Orca가 표시하는 권한은 실제 사용 범위보다 넓어요.",
       "workspace": "로컬 작업 공간 목록을 가져와요. 경로는 봇 홈 디렉터리를 식별한 뒤 버려요.",
       "agent": "터미널 ID, 상태와 시작 시각, 동물 선택만 메모리에 보관해요. 제목, 작업, 세션 ID, 터미널 텍스트는 읽지 않아요.",
@@ -872,7 +848,11 @@ function nextPet(id) {
       const key = el.dataset.copy;
       const span = document.createElement('span');
       span.lang = lang;
-      span.innerHTML = t[key] + (key === 'approve' ? ' <code>--approve &lt;fingerprint&gt;</code>'
+      // A vertical bar marks a safe break between otherwise indivisible phrases.
+      const copy = t[key].includes('|')
+        ? t[key].split('|').map(part => `<span class="phrase">${part}</span>`).join('<wbr>')
+        : t[key];
+      span.innerHTML = copy + (key === 'approve' ? ' <code>--approve &lt;fingerprint&gt;</code>'
         : key === 'install' ? ' ↓' : key === 'docs' ? ' ↗' : '');
       if (lang === 'en') el.replaceChildren();
       el.append(span);
@@ -941,14 +921,14 @@ function nextPet(id) {
     menu.setAttribute('aria-label',t.language);
     document.title = 'Busy Pets · '+t.title;
     document.querySelector('[property="og:title"]').content = document.title;
-    document.querySelector('[name="description"]').content = t.intro;
-    document.querySelector('[property="og:description"]').content = t.intro;
+    document.querySelector('[name="description"]').content = t.intro.replaceAll('|','');
+    document.querySelector('[property="og:description"]').content = t.intro.replaceAll('|','');
     for (const el of copies) {
       for (const span of el.children) {
         span.classList.toggle('active',span.lang === menu.value);
       }
     }
-    $('docs').href = 'https://github.com/jaylooloomi/orca-busy-pets/blob/main/'+(menu.value.startsWith('zh')?'README.zh-TW.md':'README.md');
+    $('source').href = $('docs').href = 'https://github.com/jaylooloomi/orca-busy-pets/blob/main/'+(menu.value.startsWith('zh')?'README.zh-TW.md':'README.md');
     $('tiers').innerHTML = ['0–9','10–49','50–100','101–500','501+'].map((range,i) =>
       `<div aria-label="${range} ${t.working} ${range}, ${t.pets} ${i+1}" role="img"><span>${range}</span><div style="padding:0">${icon('whale').repeat(i+1)}</div></div>`
     ).join('');
