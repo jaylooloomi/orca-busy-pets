@@ -17,9 +17,9 @@
 
 | Working | Pets |
 | --- | --- |
-| 0–10 | 1　🐋 |
-| 11–50 | 2　🐋🐋 |
-| 51–100 | 3　🐋🐋🐋 |
+| 0–9 | 1　🐋 |
+| 10–49 | 2　🐋🐋 |
+| 50–100 | 3　🐋🐋🐋 |
 | 101–500 | 4　🐋🐋🐋🐋 |
 | 501+ | 5　🐋🐋🐋🐋🐋 |
 
@@ -32,7 +32,7 @@ First version, tested on Windows only. You’ll need Git and Orca 1.4.260 or lat
 ```sh
 git clone https://github.com/jaylooloomi/orca-busy-pets.git
 orca plugin validate orca-busy-pets
-orca plugin install orca-busy-pets
+orca plugin install ./orca-busy-pets
 ```
 
 If Orca requests approval for the background worker, review the permissions below and run the command Orca prints ending in `--approve <fingerprint>`. Look for the whale in the bottom bar.
@@ -102,9 +102,9 @@ Use `orca plugin dev load <folder>` for automatic reloads. Tests require Node 20
 
 | 工作中 | 寵物數 |
 | --- | --- |
-| 0–10 | 1　🐋 |
-| 11–50 | 2　🐋🐋 |
-| 51–100 | 3　🐋🐋🐋 |
+| 0–9 | 1　🐋 |
+| 10–49 | 2　🐋🐋 |
+| 50–100 | 3　🐋🐋🐋 |
 | 101–500 | 4　🐋🐋🐋🐋 |
 | 501+ | 5　🐋🐋🐋🐋🐋 |
 
@@ -117,7 +117,7 @@ Use `orca plugin dev load <folder>` for automatic reloads. Tests require Node 20
 ```sh
 git clone https://github.com/jaylooloomi/orca-busy-pets.git
 orca plugin validate orca-busy-pets
-orca plugin install orca-busy-pets
+orca plugin install ./orca-busy-pets
 ```
 
 如果 Orca 要求核准背景程式，請先確認下方的權限，再執行 Orca 顯示的命令，結尾是 `--approve <fingerprint>`。安裝後就能在底部狀態列看到鯨魚。

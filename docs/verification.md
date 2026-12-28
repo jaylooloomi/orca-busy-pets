@@ -7,7 +7,7 @@ What has been checked, how, and what has not. The user-facing summary is in the 
 
 - **Commit 4243995 (main), owner's Orca 1.4.322 on Windows:** seen live: both pets (🐋 and 🦕), press to switch, the
   three counts in the hover text, and equal counts.
-- **Not seen live yet:** two or more pets (a working count above 10), an agent that is waiting for you, and a full
+- **Not seen live yet:** two or more pets (a working count of at least 10), an agent that is waiting for you, and a full
   restart of Orca.
 - **Earlier commit 4d99ed7** (it still had a panel): a short live test in Orca 1.4.322 passed for counts, update time,
   motion and the status bar. See [live-test.md](live-test.md), section 4.
@@ -30,7 +30,7 @@ The test files and what they cover:
 - `src/sweep.test.ts`: one sweep of N workspaces, steady-state calls, a change of activity gives one read, removal, a
   failed read, an event during the sweep, bot homes, the 24-hour edge with no call.
 - `src/hover.test.ts`: late answers with idle and working agents, and a rename that sends nothing.
-- `src/busy-logic.test.ts`, `src/worker.test.ts`, `src/pets.test.ts`: the tier at each boundary (0, 1, 10, 11, 50, 51, 100,
+- `src/busy-logic.test.ts`, `src/worker.test.ts`, `src/pets.test.ts`: the tier at each boundary (0, 1, 9, 10, 49, 50, 100,
   101, 500, 501, 9999 and above), in the number and in the text; the track lengths (12, 14, 15, 16 and 20 cells) and the even
   spacing; the wrap, one full lap of each track; a tier change in the middle of a lap, with the place kept; the wave
   character and that Orca's cleaning keeps it; the bar text at five pets within 64 units in every language.
