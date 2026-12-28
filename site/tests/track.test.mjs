@@ -1,0 +1,93 @@
+// Checks the demo's track rules (site/index.html, #track-rules) against the plugin's own code (src/busy-logic.js,
+// src/pets.js). Run from the repository root: node --test site/tests/track.test.mjs
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { dirname, join } from 'node:path'
+import * as logic from '../../src/busy-logic.js'
+import { PETS as PLUGIN_PETS } from '../../src/pets.js'
+
+const here = dirname(fileURLToPath(import.meta.url))
+const html = readFileSync(join(here, '..', 'index.html'), 'utf8')
+const m = html.match(/<script id="track-rules">([\s\S]*?)<\/script>/)
+assert.ok(m, 'the page has a #track-rules script')
+const demo = new Function(`${m[1]}\nreturn { PETS, WAVE, petsFor, animationFor, stepMsFor, catTrack, nextPosition, petStarts, trackCells };`)()
+
+const sampleCounts = [0, 1, 2, 3, 5, 6, 10, 11, 25, 50, 51, 77, 100, 101, 250, 500, 501, 600]
+
+// The owner's tiers: 0-9 one pet, 10-49 two, 50-100 three, 101-500 four, over 500 five.
+test("pet tiers match the owner's table for every count", () => {
+  for (let n = 0; n <= 1000; n++) {
+    const want = n > 500 ? 5 : n > 100 ? 4 : n >= 50 ? 3 : n >= 10 ? 2 : 1
+    assert.equal(demo.petsFor(n), want, `working ${n}`)
+  }
+  assert.equal(demo.petsFor(9), 1)
+  assert.equal(demo.petsFor(10), 2)
+  assert.equal(demo.petsFor(49), 2)
+  assert.equal(demo.petsFor(50), 3)
+  assert.equal(demo.petsFor(100), 3)
+  assert.equal(demo.petsFor(101), 4)
+  assert.equal(demo.petsFor(500), 4)
+  assert.equal(demo.petsFor(501), 5)
+})
+
+// Fails until src/busy-logic.js carries the same tiers (the change is in PR 13, not yet on main).
+test('pet tiers match the plugin (src/busy-logic.js) for every count', () => {
+  for (let n = 0; n <= 1000; n++) assert.equal(demo.petsFor(n), logic.petsFor(n), `working ${n}`)
+})
+
+test('speed buckets match the plugin', () => {
+  for (const n of sampleCounts) {
+    const plugin = logic.CAT_STEP_MS[logic.animationFor(n)] ?? null
+    assert.equal(demo.stepMsFor(n), plugin, `working ${n}`)
+  }
+  assert.equal(demo.stepMsFor(0), null, 'still at 0')
+  assert.equal(demo.stepMsFor(2), 1000)
+  assert.equal(demo.stepMsFor(3), 500)
+  assert.equal(demo.stepMsFor(6), 250)
+})
+
+test('pets and wave glyph match the plugin', () => {
+  assert.equal(demo.WAVE, logic.WAVE)
+  assert.equal(demo.PETS.orca.emoji, PLUGIN_PETS.orca.emoji)
+  assert.equal(demo.PETS.sauropod.emoji, PLUGIN_PETS.sauropod.emoji)
+  assert.equal(demo.PETS.orca.barStep, PLUGIN_PETS.orca.barStep)
+  assert.equal(demo.PETS.sauropod.barStep, PLUGIN_PETS.sauropod.barStep)
+})
+
+test('track layout matches the plugin for 1 to 5 pets, every position, both pets', () => {
+  for (const pets of [1, 2, 3, 4, 5]) {
+    assert.equal(demo.trackCells(pets), logic.trackCells(pets))
+    assert.deepEqual(demo.petStarts(pets), logic.petStarts(pets))
+    const len = logic.trackCells(pets)
+    for (const pet of ['orca', 'sauropod']) {
+      for (let pos = -len; pos < 3 * len; pos++) {
+        assert.equal(demo.catTrack(pos, pet, pets), logic.catTrack(pos, pet, pets), `${pet} pets ${pets} pos ${pos}`)
+      }
+    }
+  }
+})
+
+test('stepping moves the same way as the plugin, wrapping at the track length', () => {
+  for (const pets of [1, 2, 3, 4, 5]) {
+    for (const pet of ['orca', 'sauropod']) {
+      let a = 0
+      let b = 0
+      for (let i = 0; i < 100; i++) {
+        a = demo.nextPosition(a, pet, pets)
+        b = logic.nextCatPosition(b, pet, pets)
+        assert.equal(a, b)
+      }
+    }
+  }
+})
+
+test('each pet appears once per pet slot and the track length is pets + waves', () => {
+  for (const pets of [1, 2, 3, 4, 5]) {
+    const t = demo.catTrack(0, 'orca', pets)
+    const count = [...t].filter((c) => c === demo.PETS.orca.emoji).length
+    assert.equal(count, pets)
+    assert.equal([...t].length, demo.trackCells(pets))
+  }
+})

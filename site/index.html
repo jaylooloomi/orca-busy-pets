@@ -1,0 +1,583 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Busy Pets: a pet in Orca's status bar</title>
+<meta name="description" content="Busy Pets is a third-party plugin for Orca. A pet in the status bar swims faster as more agents work, and a count shows who is waiting for you.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:,">
+<style>
+:root {
+  --paper: #f4f1ea;
+  --ink: #16232a;
+  --ink-2: #44555b;
+  --line: #d6cfbf;
+  --stage: #ebe6da;
+  --bar: #e0d9c8;
+  --bar-ink: #16232a;
+  --warn: #7a4300;
+  --sea: #0a6670;
+  --sea-ink: #ffffff;
+  --chip: #fbf9f4;
+  --focus: #0a6670;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, "Noto Sans Mono CJK TC", "Microsoft JhengHei Mono", monospace;
+  --sans: system-ui, "Segoe UI", "Helvetica Neue", Arial, "Noto Sans TC", "Microsoft JhengHei", "PingFang TC", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #101a1e;
+    --ink: #e9e6dc;
+    --ink-2: #a9b8bc;
+    --line: #2b3d43;
+    --stage: #17262b;
+    --bar: #1d2f35;
+    --bar-ink: #e9e6dc;
+    --warn: #f2bd6a;
+    --sea: #7fd0d6;
+    --sea-ink: #0d1518;
+    --chip: #14232a;
+    --focus: #7fd0d6;
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 1rem/1.6 var(--sans);
+  overflow-wrap: anywhere;
+}
+[lang="zh-Hant"] body, html[lang="zh-Hant"] body { line-height: 1.75; }
+a { color: var(--sea); text-underline-offset: 0.2em; }
+a:focus-visible, button:focus-visible, input:focus-visible, summary:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+.wrap { width: min(100% - 2rem, 58rem); margin-inline: auto; }
+.sr-only {
+  position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+.skip { position: absolute; left: 1rem; top: -4rem; background: var(--ink); color: var(--paper); padding: .5rem .75rem; border-radius: 8px; z-index: 5; }
+.skip:focus { top: 1rem; }
+
+header.top {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1rem;
+  padding: .5rem 0; border-bottom: 1px solid var(--line);
+}
+.brand { font-weight: 700; text-decoration: none; color: var(--ink); letter-spacing: -.01em; display: inline-flex; align-items: center; min-height: 2.75rem; }
+.top-right { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
+.lang { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; padding: 2px; background: var(--chip); }
+.lang button {
+  font: inherit; font-size: .875rem; border: 0; background: transparent; color: var(--ink-2);
+  padding: .25rem .75rem; border-radius: 999px; cursor: pointer; min-height: 2.75rem;
+}
+.lang button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.top-link { font-size: 1rem; display: inline-flex; align-items: center; min-height: 2.75rem; }
+
+.hero { padding: clamp(2.5rem, 7vw, 4.5rem) 0 2rem; }
+h1 {
+  font-size: clamp(2.25rem, 5.6vw, 3.5rem);
+  line-height: 1.1; letter-spacing: -.025em; font-weight: 750; margin: 0 0 1rem; max-width: 18ch;
+}
+html[lang="zh-Hant"] h1 { letter-spacing: 0; line-height: 1.3; max-width: 14em; }
+.lede { font-size: 1.125rem; color: var(--ink-2); max-width: 40rem; margin: 0; }
+
+.stage {
+  margin-top: 2.25rem;
+  background: var(--stage);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 1.25rem 1.25rem 0;
+  overflow: hidden;
+}
+.stage-head { display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; align-items: baseline; margin-bottom: 1rem; }
+.stage-head h2 { font-size: 1.25rem; margin: 0; }
+.stage-head p { margin: 0; font-size: .875rem; color: var(--ink-2); }
+.ghost { display: grid; gap: .5rem; padding-bottom: 1.25rem; }
+.ghost span { display: block; height: .5rem; border-radius: 4px; background: var(--line); opacity: .7; }
+.ghost span:nth-child(2) { width: 72%; }
+.ghost span:nth-child(3) { width: 45%; }
+
+.bar-wrap { position: relative; margin: 0 -1.25rem; }
+.bar {
+  appearance: none; display: flex; align-items: center; justify-content: center; gap: .5rem;
+  width: 100%; min-height: 2.25rem; padding: .25rem 1rem;
+  background: var(--bar); color: var(--bar-ink);
+  border: 0; border-top: 1px solid var(--line); cursor: pointer;
+  font: 400 .875rem/1.2 var(--mono); font-variant-numeric: tabular-nums;
+  white-space: nowrap; overflow: hidden;
+}
+.bar:focus-visible { outline-offset: -3px; border-radius: 0; }
+.bar:hover { filter: brightness(1.04); }
+.track { letter-spacing: 0; }
+.counts { flex: none; }
+.counts .w { color: var(--warn); }
+.bar.alert .counts .w { font-weight: 700; }
+.bar-caption { margin: .5rem 0 0; font-size: .875rem; color: var(--ink-2); min-height: 1.6em; }
+.tip {
+  display: none; position: absolute; left: 50%; bottom: calc(100% + .5rem); transform: translateX(-50%);
+  background: var(--ink); color: var(--paper); font-size: .875rem; line-height: 1.3;
+  padding: .5rem .75rem; border-radius: 4px; white-space: nowrap; max-width: calc(100% - 1rem);
+  overflow: hidden; text-overflow: ellipsis; pointer-events: none; font-variant-numeric: tabular-nums;
+}
+.bar-wrap:hover .tip, .bar:focus-visible ~ .tip { display: block; }
+
+.controls {
+  display: grid; gap: 1.25rem; padding: 1.5rem 0 1.25rem;
+  grid-template-columns: 1fr;
+}
+@media (min-width: 760px) { .controls { grid-template-columns: 1.3fr 1fr; } }
+.field-label { display: block; font-weight: 600; font-size: 1rem; margin-bottom: .5rem; }
+.hint { font-size: .875rem; color: var(--ink-2); margin: .25rem 0 0; }
+.chips { display: flex; flex-wrap: wrap; gap: .5rem; margin: 0 0 1rem; padding: 0; border: 0; }
+.chips legend { font-weight: 600; font-size: 1rem; margin-bottom: .5rem; padding: 0; }
+.chip {
+  font: inherit; font-variant-numeric: tabular-nums; font-size: 1rem; min-width: 2.75rem; min-height: 2.75rem;
+  padding: .25rem .75rem; border-radius: 999px; border: 1px solid var(--line);
+  background: var(--chip); color: var(--ink); cursor: pointer;
+}
+.chip[aria-pressed="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.range-row { display: flex; align-items: center; gap: 1rem; }
+.range-row input[type="range"] { flex: 1; accent-color: var(--sea); height: 2.75rem; margin: 0; }
+output { font-variant-numeric: tabular-nums; font-weight: 700; min-width: 3ch; text-align: right; font-size: 1.25rem; }
+.nums { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
+.nums input[type="number"] {
+  font: inherit; width: 100%; min-height: 2.75rem; padding: .5rem .75rem;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--chip); color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.readout {
+  display: grid; gap: .5rem; grid-column: 1 / -1; margin: 0; padding: 1rem 0;
+  border-top: 1px solid var(--line); font-size: 1rem; color: var(--ink-2);
+}
+.readout strong { color: var(--ink); font-weight: 600; }
+.motion-note { color: var(--warn); }
+
+section.block { padding: 2.75rem 0; border-top: 1px solid var(--line); }
+h2.h { font-size: clamp(1.5rem, 3vw, 2rem); letter-spacing: -.015em; line-height: 1.2; margin: 0 0 1rem; font-weight: 700; }
+h3 { font-size: 1.25rem; margin: 2rem 0 .5rem; }
+p, li { max-width: 44rem; }
+ul.plain { padding-left: 1.25rem; margin: 0; }
+ul.plain li { margin: .25rem 0; }
+table { border-collapse: collapse; width: 100%; max-width: 30rem; margin: .5rem 0 1rem; font-size: 1rem; }
+th, td { text-align: left; padding: .5rem 1rem .5rem 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 600; }
+td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+code, .cmd {
+  font-family: var(--mono); font-size: .9em;
+  background: var(--stage); padding: .08em .35em; border-radius: 4px;
+}
+pre.cmd-block {
+  font-family: var(--mono); font-size: .875rem; background: var(--stage); border: 1px solid var(--line);
+  border-radius: 8px; padding: .75rem 1rem; margin: .5rem 0 1rem; overflow-x: auto; max-width: 100%;
+  white-space: pre; overflow-wrap: normal;
+}
+ol.steps { padding-left: 1.25rem; margin: 0; }
+ol.steps li { margin: .5rem 0; }
+.perm { border-left: 3px solid var(--sea); padding: .25rem 0 .25rem 1rem; margin: 1rem 0; }
+.perm p { margin: .5rem 0; }
+.status { border: 1px solid var(--line); border-radius: 12px; padding: 1rem 1.25rem; background: var(--chip); max-width: 44rem; }
+.status p { margin: .5rem 0; }
+footer.site { padding: 2rem 0 3rem; border-top: 1px solid var(--line); font-size: .875rem; color: var(--ink-2); }
+footer.site p { margin: .25rem 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; }
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main" data-zh="跳到內容">Skip to content</a>
+
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="#top" id="top">Busy Pets</a>
+    <div class="top-right">
+      <div class="lang" role="group" aria-label="Language">
+        <button type="button" id="lang-en" aria-pressed="true" lang="en">EN</button>
+        <button type="button" id="lang-zh" aria-pressed="false" lang="zh-Hant">繁中</button>
+      </div>
+      <a class="top-link" href="https://github.com/jaylooloomi/orca-busy-pets" data-zh="GitHub 儲存庫">GitHub repository</a>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" aria-labelledby="hero-h">
+      <h1 id="hero-h" data-zh="不開面板，一眼看出 Agent 忙不忙">Know how busy your agents are, at a glance.</h1>
+      <p class="lede" data-zh="Busy Pets 是 Orca 的外掛。工作中的 Agent 越多，狀態列上的寵物游得越快；有 Agent 在等你，數字就在同一行。不必開面板，也不必換畫面。">Busy Pets is a plugin for Orca. A pet in the status bar swims faster as more agents work, and a count shows which ones are waiting for you. No panel to open, no screen to switch.</p>
+
+      <div class="stage" aria-labelledby="try-h">
+        <div class="stage-head">
+          <h2 id="try-h" data-zh="試一試狀態列">Try the status bar</h2>
+          <p data-zh="這是示範，不是你的資料。">This is a demo, not your data.</p>
+        </div>
+        <div class="ghost" aria-hidden="true"><span></span><span></span><span></span></div>
+
+        <div class="bar-wrap">
+          <button type="button" class="bar" id="bar-btn" aria-describedby="tip">
+            <span class="track" id="track" aria-hidden="true"></span>
+            <span class="counts" id="counts" aria-hidden="true"></span>
+          </button>
+          <span class="tip" id="tip" role="tooltip"></span>
+        </div>
+        <p class="bar-caption" id="caption" aria-hidden="true"></p>
+        <p class="sr-only" id="live" role="status" aria-live="polite"></p>
+
+        <div class="controls">
+          <fieldset class="chips" style="grid-column:1 / -1">
+            <legend data-zh="工作中的 Agent">Agents working</legend>
+            <div class="chips-row" id="chips" style="display:flex;flex-wrap:wrap;gap:.5rem"></div>
+            <div class="range-row" style="margin-top:1rem">
+              <label for="working" class="sr-only" data-zh="工作中的 Agent（滑桿）">Agents working (slider)</label>
+              <input type="range" id="working" min="0" max="600" step="1" value="6">
+              <output id="w-out" for="working">6</output>
+            </div>
+            <p class="hint" data-zh="0 時寵物不動。1 到 2 個每秒一步，3 到 5 個每 500 毫秒一步，6 個以上每 250 毫秒一步。">At 0 the pet stays still. 1 to 2 move a step a second, 3 to 5 every 500 ms, 6 or more every 250 ms.</p>
+          </fieldset>
+          <div class="nums" style="grid-column:1 / -1">
+            <div>
+              <label class="field-label" for="waiting" data-zh="等你回覆">Waiting on you</label>
+              <input type="number" id="waiting" min="0" max="99" value="0">
+            </div>
+            <div>
+              <label class="field-label" for="done" data-zh="24 小時內完成">Just done (24 h)</label>
+              <input type="number" id="done" min="0" max="999" value="18">
+            </div>
+          </div>
+          <div class="readout" aria-hidden="true">
+            <span><strong data-zh="寵物：">Pets:</strong> <span id="r-pets"></span></span>
+            <span><strong data-zh="速度：">Speed:</strong> <span id="r-speed"></span></span>
+            <span class="motion-note" id="motion-note" hidden data-zh="你的系統要求減少動態效果，所以這裡的寵物不動。點狀態列仍可換寵物。">Your system asks for less motion, so the pet here stays still. Pressing the bar still switches pets.</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="block" aria-labelledby="meaning-h">
+      <h2 class="h" id="meaning-h" data-zh="數字是什麼意思">What the numbers mean</h2>
+      <p data-zh="狀態列上有兩個數字，滑鼠移過去還會多看到一個數字。三者都是 Agent 的數量，不是進度。">The bar shows two numbers. Hovering over it shows a third. They count agents, not how far along the work is.</p>
+      <ul class="plain">
+        <li data-zh="<strong>工作中：</strong>目前正在工作的 Agent。決定寵物數目與速度。"><strong>Working:</strong> agents running right now. They set how many pets swim and how fast.</li>
+        <li data-zh="<strong>等你回覆：</strong>在等你的 Agent。它們不增加寵物；有人在等時，狀態列改用 Orca 的警示色。"><strong>Waiting on you:</strong> agents waiting for you. They add no pets. When any are waiting, the item takes Orca's warning colour.</li>
+        <li data-zh="<strong>剛完成：</strong>24 小時內完成的 Agent，不含 bot 家目錄裡的 Agent。只在滑鼠移過去時顯示。"><strong>Just done:</strong> agents finished in the last 24 hours, not counting those in a bot's home folder. Shown on hover only.</li>
+      </ul>
+
+      <h3 data-zh="寵物數目">How many pets</h3>
+      <table>
+        <thead><tr><th scope="col" data-zh="工作中的 Agent">Agents working</th><th scope="col" data-zh="寵物">Pets</th></tr></thead>
+        <tbody>
+          <tr><td class="num">0–9</td><td class="num">1</td></tr>
+          <tr><td class="num">10–49</td><td class="num">2</td></tr>
+          <tr><td class="num">50–100</td><td class="num">3</td></tr>
+          <tr><td class="num">101–500</td><td class="num">4</td></tr>
+          <tr><td class="num" data-zh="超過 500">over 500</td><td class="num">5</td></tr>
+        </tbody>
+      </table>
+
+      <h3 data-zh="速度">Speed</h3>
+      <table>
+        <thead><tr><th scope="col" data-zh="工作中的 Agent">Agents working</th><th scope="col" data-zh="寵物移動">Pet moves</th></tr></thead>
+        <tbody>
+          <tr><td class="num">0</td><td data-zh="不動">Still</td></tr>
+          <tr><td class="num">1–2</td><td data-zh="每秒一步">One step a second</td></tr>
+          <tr><td class="num">3–5</td><td data-zh="每 500 毫秒一步">One step every 500 ms</td></tr>
+          <tr><td class="num" data-zh="6 以上">6 or more</td><td data-zh="每 250 毫秒一步，最快">One step every 250 ms, the fastest</td></tr>
+        </tbody>
+      </table>
+      <p data-zh="寵物由右往左游，游到底會從另一端再出現。">The pet swims from right to left and wraps around the track.</p>
+
+      <h3 data-zh="點一下與滑鼠提示">Press and hover</h3>
+      <ul class="plain">
+        <li data-zh="<strong>點一下</strong>狀態列換寵物：鯨魚 🐋、長頸龍 🦕，輪流切換。位置、速度與數字都不變。命令面板裡也有「忙碌小寵物：換動物」。"><strong>Press</strong> the bar to switch pets: orca 🐋, then sauropod 🦕, and back. The place on the track, the speed and the counts stay. The command palette has the same command.</li>
+        <li data-zh="<strong>滑鼠移過去</strong>會看到三個數字，一律三個都顯示，零也顯示。"><strong>Hover</strong> to see all three counts, zeros included.</li>
+        <li data-zh="<strong>無法讀取</strong>時顯示「無法讀取」而不是 0：讀不到 Agent 狀態，或最後一次讀數超過 60 秒。"><strong>Unable to read</strong> replaces the numbers, and never shows 0, when the plugin cannot read agent status or its last reading is more than 60 seconds old.</li>
+      </ul>
+    </section>
+
+    <section class="block" aria-labelledby="install-h">
+      <h2 class="h" id="install-h" data-zh="今天怎麼安裝">Install today</h2>
+      <p data-zh="外掛還不在任何外掛目錄裡，要從資料夾安裝。需要 Orca 1.4.260 以上。">The plugin is not in any plugin catalogue yet, so install it from a folder. It needs Orca 1.4.260 or newer.</p>
+      <ol class="steps">
+        <li data-zh="把儲存庫複製到執行 Orca 的電腦上的一個資料夾：<code>git clone https://github.com/jaylooloomi/orca-busy-pets</code>">Clone the repository to a folder on the computer that runs Orca: <code>git clone https://github.com/jaylooloomi/orca-busy-pets</code></li>
+        <li data-zh="檢查 manifest：<pre class='cmd-block'>orca plugin validate &lt;資料夾&gt;</pre>">Check the manifest:<pre class="cmd-block">orca plugin validate &lt;folder&gt;</pre></li>
+        <li data-zh="安裝。Orca 會要你核准，因為背景程式會執行程式並讀取 Agent 狀態。如果命令說需要核准，就執行它印出的命令，結尾是 <code>--approve &lt;fingerprint&gt;</code>。<pre class='cmd-block'>orca plugin install &lt;資料夾&gt;</pre>">Install. Orca asks for your approval, because the plugin's background worker runs code and reads agent status. If the command says approval is needed, run the command it prints, which ends in <code>--approve &lt;fingerprint&gt;</code>.<pre class="cmd-block">orca plugin install &lt;folder&gt;</pre></li>
+        <li data-zh="看底部的狀態列。點一下寵物就換動物。">Look at the bottom status bar. Press the pet to switch.</li>
+      </ol>
+      <p data-zh="開發時可用 <code>orca plugin dev load &lt;資料夾&gt;</code>，檔案變更時 Orca 會重新載入。">For development, <code>orca plugin dev load &lt;folder&gt;</code> loads the folder directly, and Orca reloads it when its files change.</p>
+    </section>
+
+    <section class="block" aria-labelledby="privacy-h">
+      <h2 class="h" id="privacy-h" data-zh="權限與隱私">Permissions and privacy</h2>
+      <p data-zh="外掛要求兩項讀取權限。">Busy Pets asks for two read permissions.</p>
+      <div class="perm">
+        <p><strong data-zh="工作區（workspace:read）">Workspaces (<code>workspace:read</code>)</strong></p>
+        <p data-zh="本機工作區的清單，用來計算其中的 Agent。外掛只檢查資料夾路徑，用來判斷是不是 bot 的家目錄；路徑不儲存。">The list of local workspaces, so their agents can be counted. The plugin checks a folder path only to recognise a bot's home. The path is not kept.</p>
+      </div>
+      <div class="perm">
+        <p><strong data-zh="Agent（agent:read）">Agents (<code>agent:read</code>)</strong></p>
+        <p data-zh="每個 Agent 的狀態，以及那個狀態開始的時間。不讀標題、任務、工作階段編號或終端機文字。">Each agent's state and when that state began. Nothing else: no titles, tasks, session ids or terminal text.</p>
+      </div>
+      <ul class="plain">
+        <li data-zh="<strong>儲存：</strong>只在記憶體中，記下本機工作區裡每個 Agent 的終端機編號、狀態與開始時間，以及你選的寵物。不寫入磁碟，也不寫入記錄檔。"><strong>Kept:</strong> in memory only: each local agent's terminal id, state and start time, and the pet you chose. Nothing is written to disk or to a log.</li>
+        <li data-zh="<strong>傳出：</strong>沒有。外掛不連網，也不控制任何 Agent。"><strong>Sent out:</strong> nothing. The plugin makes no network requests and controls no agent.</li>
+      </ul>
+      <p data-zh="Orca 的核准畫面描述的權限比這寬，會列出專案、名稱、分支、路徑與終端機。外掛只讀上面列出的部分。">Orca's approval prompt describes these permissions more broadly, as reading projects, names, branches, paths and terminals. The plugin reads only what is listed here.</p>
+    </section>
+
+    <section class="block" aria-labelledby="limits-h">
+      <h2 class="h" id="limits-h" data-zh="已知限制">Honest limits</h2>
+      <ul class="plain">
+        <li data-zh="只計算本機工作區。其他電腦上的 Agent（SSH 或配對的 Orca 伺服器）不計入。">Only local workspaces are counted. Agents on other computers (SSH, or a paired Orca server) are not.</li>
+        <li data-zh="Orca 重新啟動後，從磁碟還原的 Agent 可能在它們回報前就被計入。">After Orca restarts, agents it restored from disk can be counted until they report.</li>
+        <li data-zh="關閉窗格後，那個 Agent 會計入到下一次讀取：有東西被計入時最多 5 秒，沒有時最多 30 秒。">A closed pane's agent stays counted until the next read: within 5 seconds while anything is counted, within 30 seconds when nothing is.</li>
+        <li data-zh="一個工作區最多讀 50 列。達到上限時，數字後面會加「+」，表示實際可能更多。">A workspace returns at most 50 rows. When the limit is hit, a "+" marks the count as a minimum.</li>
+        <li data-zh="文字跟隨電腦的系統語言，不跟隨 Orca 的語言設定。翻譯未經母語人士審校。">Text follows the computer's system language, not Orca's own setting. The translations have not been checked by native speakers.</li>
+        <li data-zh="寵物是文字裡的 emoji：會移動，但腳和尾巴不會動，長相由系統字型決定。">The pet is an emoji in text. It moves, but its legs and tail do not, and it looks as your system font draws it.</li>
+        <li data-zh="外掛本身不會因為「減少動態效果」而停下寵物；這個網頁的示範會。">The plugin does not stop the pet for "reduce motion"; this page's demo does.</li>
+        <li data-zh="你選的寵物不會儲存：重新啟動後會回到鯨魚。">The pet you choose is not saved: after a restart, the orca comes back.</li>
+        <li data-zh="它量的是忙碌程度，不是完成進度；沒有面板、沒有聲音、沒有通知，也不能點一下跳到某個 Agent。">It measures how busy the agents are, not how far along they are. There is no panel, sound, notification, or click to jump to an agent.</li>
+      </ul>
+    </section>
+
+    <section class="block" aria-labelledby="status-h">
+      <h2 class="h" id="status-h" data-zh="狀態與授權">Status and licence</h2>
+      <div class="status">
+        <p data-zh="<strong>第一版，測試中，尚未發布。</strong>在 Windows 上、Orca 1.4.322 測試過；尚未在其他系統上驗證。"><strong>First version, under test, not published.</strong> Tested on Windows with Orca 1.4.322. Not verified on other systems.</p>
+        <p data-zh="儲存庫還沒有授權條款，擁有者保留所有權利。">The repository has no licence yet. The owner keeps all rights until terms are chosen.</p>
+        <p data-zh="完整說明在 <a href='https://github.com/jaylooloomi/orca-busy-pets#readme'>README</a>，驗證與架構文件也在儲存庫裡。">The full notes are in the <a href="https://github.com/jaylooloomi/orca-busy-pets#readme">README</a>, and the verification and architecture notes are in the repository.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site">
+    <p><a href="https://github.com/jaylooloomi/orca-busy-pets" data-zh="在 GitHub 上看原始碼">View the source on GitHub</a></p>
+    <p data-zh="這是 Orca 的第三方外掛，不是 Orca 官方產品。">A third-party plugin for Orca. It is not an official Orca product.</p>
+  </footer>
+</div>
+
+<script id="track-rules">
+// Rules copied from src/busy-logic.js and src/pets.js. site/tests/track.test.mjs checks that they agree.
+var PETS = {
+  orca: { emoji: '\u{1F40B}', barStep: -1, en: 'orca', zh: '鯨魚' },
+  sauropod: { emoji: '\u{1F995}', barStep: -1, en: 'sauropod', zh: '長頸龍' }
+};
+var PET_ORDER = ['orca', 'sauropod'];
+var WAVE = '\u223F';
+var TRACK_WAVES = { 1: 11, 2: 12, 3: 12, 4: 12, 5: 15 };
+var CAT_STEP_MS = { walk: 1000, trot: 500, sprint: 250 };
+function petsFor(working) {
+  return working > 500 ? 5 : working > 100 ? 4 : working >= 50 ? 3 : working >= 10 ? 2 : 1;
+}
+function animationFor(working) {
+  if (!(working > 0)) return 'sleep';
+  if (working <= 2) return 'walk';
+  if (working <= 5) return 'trot';
+  return 'sprint';
+}
+function stepMsFor(working) {
+  return CAT_STEP_MS[animationFor(working)] || null;
+}
+function trackCells(pets) { return pets + TRACK_WAVES[pets]; }
+function petStarts(pets) {
+  var gap = trackCells(pets) / pets;
+  var out = [];
+  for (var i = 0; i < pets; i++) out.push(Math.round(i * gap));
+  return out;
+}
+function nextPosition(position, petId, pets) {
+  var len = trackCells(pets);
+  return (((position + PETS[petId].barStep) % len) + len) % len;
+}
+function catTrack(position, petId, pets) {
+  var len = trackCells(pets);
+  var p = ((position % len) + len) % len;
+  var starts = petStarts(pets).map(function (s) { return (s + p) % len; });
+  var out = '';
+  for (var i = 0; i < len; i++) out += starts.indexOf(i) >= 0 ? PETS[petId].emoji : WAVE;
+  return out;
+}
+function nextPet(id) {
+  return PET_ORDER[(PET_ORDER.indexOf(id) + 1) % PET_ORDER.length];
+}
+</script>
+
+<script>
+(function () {
+  'use strict';
+
+  var TXT = {
+    en: {
+      count: function (n, m) { return n + ' working · ' + m + ' waiting'; },
+      tip: function (w, n, d) { return 'Waiting on you ' + w + ' · Working ' + n + ' · Just done ' + d; },
+      summary: function (n, m) { return n + ' working, ' + m + ' waiting.'; },
+      pets: function (n) { return n + (n === 1 ? ' pet' : ' pets'); },
+      speed: { still: 'still', walk: 'one step a second', trot: 'one step every 500 ms', sprint: 'one step every 250 ms' },
+      label: function (n, m, pet) { return 'Busy Pets: ' + n + ' working, ' + m + ' waiting. Press to switch pet. Now: ' + PETS[pet].en + '.'; },
+      caption: 'Hover text: ',
+      switched: function (pet) { return 'Pet: ' + PETS[pet].en + '.'; },
+      pet: 'Pet',
+      speedName: 'Speed', petsName: 'Pets'
+    },
+    'zh-Hant': {
+      count: function (n, m) { return n + ' 個工作中・' + m + ' 個等你'; },
+      tip: function (w, n, d) { return '等我回覆 ' + w + '・進行中 ' + n + '・剛完成 ' + d; },
+      summary: function (n, m) { return n + ' 個工作中，' + m + ' 個等你。'; },
+      pets: function (n) { return n + ' 隻'; },
+      speed: { still: '靜止', walk: '每秒一步', trot: '每 500 毫秒一步', sprint: '每 250 毫秒一步' },
+      label: function (n, m, pet) { return '忙碌小寵物：' + n + ' 個工作中，' + m + ' 個等你。點一下換動物，目前是' + PETS[pet].zh + '。'; },
+      caption: '滑鼠提示：',
+      switched: function (pet) { return '寵物：' + PETS[pet].zh + '。'; },
+      pet: '寵物',
+      speedName: '速度', petsName: '寵物'
+    }
+  };
+
+  var CHIPS = [0, 2, 6, 10, 50, 101, 501];
+  var reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
+  var $ = function (id) { return document.getElementById(id); };
+  var bar = $('bar-btn'), trackEl = $('track'), countsEl = $('counts'), tipEl = $('tip');
+  var captionEl = $('caption'), liveEl = $('live'), slider = $('working'), wOut = $('w-out');
+  var waitingEl = $('waiting'), doneEl = $('done'), chipsEl = $('chips');
+  var rPets = $('r-pets'), rSpeed = $('r-speed'), motionNote = $('motion-note');
+
+  var state = { lang: 'en', working: 6, waiting: 0, done: 18, pet: 'orca', pos: 0 };
+  var timer = null;
+
+  // Static text: keep the English as written in the HTML, swap in data-zh.
+  var staticNodes = Array.prototype.slice.call(document.querySelectorAll('[data-zh]'));
+  staticNodes.forEach(function (el) { el._en = el.innerHTML; });
+
+  function clampInt(el, min, max, fallback) {
+    var v = parseInt(el.value, 10);
+    if (isNaN(v)) v = fallback;
+    v = Math.min(max, Math.max(min, v));
+    return v;
+  }
+
+  function renderBar() {
+    var t = TXT[state.lang];
+    var pets = petsFor(state.working);
+    trackEl.textContent = catTrack(state.pos, state.pet, pets);
+    countsEl.textContent = t.count(state.working, state.waiting);
+    bar.classList.toggle('alert', state.waiting > 0);
+    tipEl.textContent = t.tip(state.waiting, state.working, state.done);
+    captionEl.textContent = t.caption + t.tip(state.waiting, state.working, state.done);
+    rPets.textContent = t.pets(pets);
+    var ms = stepMsFor(state.working);
+    rSpeed.textContent = ms === null ? t.speed.still : t.speed[animationFor(state.working)];
+  }
+
+  function announce() {
+    var t = TXT[state.lang];
+    liveEl.textContent = t.summary(state.working, state.waiting);
+    bar.setAttribute('aria-label', t.label(state.working, state.waiting, state.pet));
+  }
+
+  function schedule() {
+    clearTimeout(timer);
+    timer = null;
+    motionNote.hidden = !reduce.matches;
+    if (reduce.matches || document.hidden) return;
+    var ms = stepMsFor(state.working);
+    if (ms === null) return;
+    timer = setTimeout(function step() {
+      state.pos = nextPosition(state.pos, state.pet, petsFor(state.working));
+      renderBar();
+      timer = setTimeout(step, ms);
+    }, ms);
+  }
+
+  function setWorking(v, announceNow) {
+    state.working = v;
+    slider.value = String(v);
+    wOut.textContent = String(v);
+    chipsEl.querySelectorAll('.chip').forEach(function (b) {
+      b.setAttribute('aria-pressed', String(Number(b.dataset.v) === v));
+    });
+    renderBar();
+    schedule();
+    if (announceNow) announce();
+  }
+
+  // Chips
+  CHIPS.forEach(function (v) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'chip';
+    b.dataset.v = String(v);
+    b.textContent = String(v);
+    b.setAttribute('aria-pressed', String(v === state.working));
+    b.addEventListener('click', function () { setWorking(v, true); });
+    chipsEl.appendChild(b);
+  });
+
+  slider.addEventListener('input', function () {
+    setWorking(parseInt(slider.value, 10), false);
+  });
+  slider.addEventListener('change', function () {
+    setWorking(parseInt(slider.value, 10), true);
+  });
+
+  waitingEl.addEventListener('input', function () {
+    state.waiting = clampInt(waitingEl, 0, 99, 0);
+    renderBar();
+  });
+  waitingEl.addEventListener('change', function () {
+    state.waiting = clampInt(waitingEl, 0, 99, 0);
+    waitingEl.value = String(state.waiting);
+    renderBar(); announce();
+  });
+  doneEl.addEventListener('input', function () {
+    state.done = clampInt(doneEl, 0, 999, 0);
+    renderBar();
+  });
+  doneEl.addEventListener('change', function () {
+    state.done = clampInt(doneEl, 0, 999, 0);
+    doneEl.value = String(state.done);
+    renderBar();
+  });
+
+  bar.addEventListener('click', function () {
+    state.pet = nextPet(state.pet);
+    renderBar();
+    announce();
+    liveEl.textContent = TXT[state.lang].switched(state.pet);
+  });
+
+  reduce.addEventListener && reduce.addEventListener('change', schedule);
+  document.addEventListener('visibilitychange', schedule);
+
+  // Language
+  function setLang(lang) {
+    state.lang = lang;
+    document.documentElement.lang = lang;
+    document.title = lang === 'en'
+      ? "Busy Pets: a pet in Orca's status bar"
+      : '忙碌小寵物：Orca 狀態列上的小寵物';
+    staticNodes.forEach(function (el) {
+      if (lang === 'zh-Hant') el.innerHTML = el.getAttribute('data-zh');
+      else el.innerHTML = el._en;
+    });
+    $('lang-en').setAttribute('aria-pressed', String(lang === 'en'));
+    $('lang-zh').setAttribute('aria-pressed', String(lang === 'zh-Hant'));
+    $('lang-en').lang = 'en';
+    $('lang-zh').lang = 'zh-Hant';
+    renderBar();
+    announce();
+  }
+  $('lang-en').addEventListener('click', function () { setLang('en'); });
+  $('lang-zh').addEventListener('click', function () { setLang('zh-Hant'); });
+
+  // Initial language from the browser: Traditional Chinese for Taiwan, Hong Kong and Macau, English otherwise.
+  var langs = (navigator.languages && navigator.languages.length) ? navigator.languages : [navigator.language || 'en'];
+  var zhTrad = langs.some(function (l) { return /^zh-(TW|HK|MO|Hant)/i.test(l); });
+  setLang(zhTrad ? 'zh-Hant' : 'en');
+  schedule();
+})();
+</script>
+</body>
+</html>
