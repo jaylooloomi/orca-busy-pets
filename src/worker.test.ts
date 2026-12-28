@@ -3,10 +3,11 @@
 // status bar text, end-to-end updates within 2 s (cached and previously inactive workspaces), event
 // ids that match the listed workspace (F1), the reconcile re-armed after a publish (F2), status
 // stale for 1 s (F3), the watchdog for stale readings (F4), the call budget, and cleanup: a worker
-// that leaves a timer running fails with a message, not a hang.
+// that leaves a timer running fails with a message, not a hang. The status bar cat: steps and stillness, frames
+// that change no reading, one frame in flight, failure and rate-limit pauses, late frames, position, deactivate.
 import { assert, hostError, mockHost, mountWorker, test } from 'orca/testing'
 import * as main from './worker'
-import { TIMING } from './busy-logic.js'
+import { CAT, CAT_STEP_MS, TIMING } from './busy-logic.js'
 import { chat, createFleet, pane, type WorkspaceSpec } from './test-fixtures'
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -133,7 +134,7 @@ test('counts each local workspace from its own rows, excludes remote, publishes 
     )
     const bar = lastBar(s.host)
     assert.equal(bar.id, 'busy')
-    assert.equal(bar.text, 'Busy Pets: 2 working · 1 waiting')
+    assert.equal(bar.text, '🐈····· 2 working · 1 waiting')
     assert.equal(bar.tone, 'warning')
     assert.deepEqual(s.worker.refusals, [])
   } finally {
@@ -336,6 +337,7 @@ test('a stale reading (no read for longer than staleAfterMs) shows unable to rea
   try {
     await until(s.worker, (p) => p.working === 1, 'first reading')
     await until(s.worker, (p) => p.status === 'error', 'watchdog turns the old reading into an error', 2000)
+    await wait(300) // the writer sends the error after the 250 ms gap
     assert.equal(lastBar(s.host).text, 'Busy Pets: unable to read')
   } finally {
     await s.close()
@@ -351,7 +353,7 @@ test('a capped workspace (50 rows) publishes capped counts and "50+" text', asyn
     const last = lastPayload(s.worker)!
     assert.equal(last.capped, true)
     assert.equal(last.working, 50)
-    assert.equal(lastBar(s.host).text, 'Busy Pets: 50+ working · 0+ waiting')
+    assert.equal(lastBar(s.host).text, '🐈····· 50+ working · 0+ waiting')
   } finally {
     await s.close()
   }
@@ -363,10 +365,10 @@ test('the panel locale changes the status bar text', async () => {
   const s = await start(fleet.results)
   try {
     await firstReading(s.worker)
-    assert.equal(lastBar(s.host).text, 'Busy Pets: 0 working · 1 waiting')
+    assert.equal(lastBar(s.host).text, '🐈····· 0 working · 1 waiting')
     await s.worker.request('busy.locale', { locale: 'zh-TW' })
-    await wait(20)
-    assert.equal(lastBar(s.host).text, '忙碌小寵物：0 個工作中・1 個等你')
+    await wait(300) // the writer keeps the 250 ms gap after the previous call
+    assert.equal(lastBar(s.host).text, '🐈····· 0 個工作中・1 個等你')
   } finally {
     await s.close()
   }
@@ -443,8 +445,8 @@ test('events 300 ms apart cause about one read per minimum gap, not one per even
 
 // Start language (the worker reads the computer's language itself; no storage, no permission).
 // The zh-TW text for a 'blocked' agent in one workspace: 0 working, 1 waiting.
-const ZH_BLOCKED = '忙碌小寵物：0 個工作中・1 個等你'
-const EN_BLOCKED = 'Busy Pets: 0 working · 1 waiting'
+const ZH_BLOCKED = '🐈····· 0 個工作中・1 個等你'
+const EN_BLOCKED = '🐈····· 0 working · 1 waiting'
 
 async function firstTextWithSystem(system: () => string, panelLocale?: string) {
   const fleet = createFleet([LEGACY], { 'raw-legacy': 'permission' })
@@ -455,7 +457,7 @@ async function firstTextWithSystem(system: () => string, panelLocale?: string) {
     const first = lastBar(s.host).text
     if (panelLocale !== undefined) {
       await s.worker.request('busy.locale', { locale: panelLocale })
-      await wait(20)
+      await wait(300) // the writer keeps the 250 ms gap after the previous call
       return { first, after: lastBar(s.host).text }
     }
     return { first, after: first }
@@ -495,4 +497,514 @@ test('the panel locale overrides the computer locale in both directions', async 
   const enThenZh = await firstTextWithSystem(() => 'en-US', 'zh-TW')
   assert.equal(enThenZh.first, EN_BLOCKED)
   assert.equal(enThenZh.after, ZH_BLOCKED)
+})
+
+// The status bar writer (worker.ts). Every statusBar.update carries the complete newest state: id, text with
+// the cat's position, tone, and the tooltip until one send has been accepted. Timings are overridden where a
+// test needs a long run to finish quickly; the 250 ms gap is checked at the default.
+type BarParams = { id: string; text: string; tone?: string; tooltip?: string }
+type BarCall = { t: number; params: BarParams }
+const CAT_DELAYS = Object.values(CAT_STEP_MS)
+const gaps = (times: number[]) => times.slice(1).map((t, i) => t - times[i])
+const quiet = { activeReconcileMs: 60_000, idleReconcileMs: 60_000, watchdogMs: 60_000 }
+
+// A call that never answers until releaseHung(). Deactivate waits for host calls, so each test releases them.
+const hangers: Array<() => void> = []
+const hung = () => new Promise<never>((resolve) => hangers.push(() => resolve(undefined as never)))
+const releaseHung = () => hangers.splice(0).forEach((release) => release())
+const reject = (message: string) => Promise.reject(hostError('unavailable', message))
+const rejectAfter = (retryAfterMs: number) => Promise.reject(hostError('rate_limited', 'slow down', retryAfterMs))
+const answerLater = (ms: number) => new Promise<{ ok: true }>((resolve) => setTimeout(() => resolve({ ok: true }), ms))
+
+/**
+ * Every statusBar.update the worker makes, with its time (performance.now). `behaviour(params, index)`
+ * answers a call: a value, or a promise. `maxLive` is the most calls the host has not yet answered at once.
+ */
+function barLog(behaviour?: (params: BarParams, index: number) => unknown) {
+  const log: BarCall[] = []
+  let live = 0
+  let maxLive = 0
+  const fn = (params: unknown) => {
+    const p = params as BarParams
+    const index = log.length
+    log.push({ t: performance.now(), params: p })
+    live += 1
+    maxLive = Math.max(maxLive, live)
+    const answer = behaviour ? behaviour(p, index) : { ok: true }
+    return Promise.resolve(answer).finally(() => {
+      live -= 1
+    })
+  }
+  return { log, fn, get maxLive() { return maxLive } }
+}
+
+/** Records the delay of every setTimeout made while `fn` runs (the worker's own timers included). */
+async function recordDelays<T>(fn: () => Promise<T>): Promise<{ result: T; delays: number[] }> {
+  const outer = globalThis.setTimeout
+  const delays: number[] = []
+  globalThis.setTimeout = ((handler: (...a: unknown[]) => void, ms?: number, ...args: unknown[]) => {
+    delays.push(ms ?? 0)
+    return outer(handler, ms, ...args)
+  }) as typeof setTimeout
+  try {
+    return { result: await fn(), delays }
+  } finally {
+    globalThis.setTimeout = outer
+  }
+}
+const catDelays = (delays: number[]) => delays.filter((ms) => CAT_DELAYS.includes(ms))
+const trackIndex = (text: string) => [...text].indexOf(CAT)
+const textsWithCat = (log: BarCall[]) => log.map((c) => c.params.text).filter((text) => text.includes(CAT))
+const lastAccepted = (accepted: string[]) => accepted.at(-1) ?? ''
+
+/** A fleet with `n` working pane agents in workspace A. */
+function working(n: number) {
+  const fleet = createFleet([A], { 'raw-a': 'active' })
+  fleet.setAgents('raw-a', Array.from({ length: n }, (_, i) => pane(`t${i}`, 'working')))
+  return fleet
+}
+
+test('the cat walks at its speed: walk 1000 ms, trot 500 ms, sprint 250 ms; each step is a full send', async () => {
+  const cases = [
+    { label: 'walk', working: 1, step: 1000, window: 2300, min: 2 },
+    { label: 'trot', working: 3, step: 500, window: 1200, min: 2 },
+    { label: 'sprint', working: 6, step: 250, window: 1300, min: 4 }
+  ]
+  for (const c of cases) {
+    const fleet = working(c.working)
+    const bar = barLog()
+    const s = await start({ ...fleet.results, 'statusBar.update': bar.fn }, quiet)
+    try {
+      await firstReading(s.worker)
+      await wait(c.window)
+      const times = bar.log.map((call) => call.t)
+      assert.ok(times.length >= c.min, `${c.label}: ${times.length} sends in ${c.window} ms`)
+      for (const gap of gaps(times)) {
+        assert.ok(gap >= c.step * 0.9 && gap <= c.step * 1.5, `${c.label}: gap ${gap} ms, expected about ${c.step} ms`)
+      }
+      assert.ok(bar.log.every((call) => call.params.tone !== undefined), 'every send carries the tone')
+    } finally {
+      await s.close()
+    }
+  }
+})
+
+test('readings that change nothing the bar shows send nothing: a walking cat makes about one call a second', async () => {
+  const fleet = working(1)
+  const bar = barLog()
+  // Reads every 300 ms, so about ten readings in the window; none changes the text or tone.
+  const s = await start({ ...fleet.results, 'statusBar.update': bar.fn }, { ...quiet, activeReconcileMs: 300 })
+  try {
+    await firstReading(s.worker)
+    const from = bar.log.length
+    await wait(3000)
+    const calls = bar.log.length - from
+    assert.ok(calls >= 2 && calls <= 4, `walk steps only (about 3 in 3 s), got ${calls}`)
+  } finally {
+    await s.close()
+  }
+})
+
+test('every send names the newest state; the tooltip goes only in the first accepted send', async () => {
+  const fleet = working(1)
+  const bar = barLog()
+  const s = await start({ ...fleet.results, 'statusBar.update': bar.fn }, quiet)
+  try {
+    await firstReading(s.worker)
+    fleet.setAgents('raw-a', Array.from({ length: 2 }, (_, i) => pane(`t${i}`, 'working')))
+    await s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'working') as never)
+    await until(s.worker, (p) => p.working === 2, 'the count changes')
+    await wait(300)
+    assert.ok(bar.log.length >= 2)
+    assert.ok(bar.log[0].params.tooltip !== undefined, 'the first send carries the tooltip')
+    assert.ok(bar.log.slice(1).every((call) => call.params.tooltip === undefined), 'later sends do not')
+    assert.ok(bar.log.at(-1)!.params.text.endsWith('2 working · 0 waiting'), `newest: ${bar.log.at(-1)!.params.text}`)
+  } finally {
+    await s.close()
+  }
+})
+
+test('the 250 ms gap holds in a burst of count changes and steps: no two calls less than 249 ms apart', async () => {
+  const fleet = working(1)
+  const bar = barLog()
+  const s = await start({ ...fleet.results, 'statusBar.update': bar.fn }, { ...quiet, minReadGapMs: 20 })
+  try {
+    await firstReading(s.worker)
+    for (let i = 0; i < 25; i++) {
+      fleet.setAgents('raw-a', Array.from({ length: 1 + (i % 6) }, (_, k) => pane(`t${k}`, 'working')))
+      await s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'working') as never)
+      await wait(60)
+    }
+    await wait(300)
+    const times = bar.log.map((call) => call.t)
+    assert.ok(times.length >= 4, `calls during the burst: ${times.length}`)
+    for (const gap of gaps(times)) assert.ok(gap >= 249, `gap ${gap.toFixed(1)} ms`)
+  } finally {
+    await s.close()
+  }
+})
+
+test('at most one call is live at any moment', async () => {
+  const fleet = working(1)
+  const bar = barLog(() => answerLater(60))
+  const s = await start({ ...fleet.results, 'statusBar.update': bar.fn }, { ...quiet, minReadGapMs: 20 })
+  try {
+    await firstReading(s.worker)
+    for (let i = 0; i < 12; i++) {
+      fleet.setAgents('raw-a', Array.from({ length: 1 + (i % 3) }, (_, k) => pane(`t${k}`, 'working')))
+      void s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'working') as never)
+      await wait(90)
+    }
+    await wait(400)
+    assert.ok(bar.log.length >= 2, `calls: ${bar.log.length}`)
+    assert.equal(bar.maxLive, 1, 'never two calls at the host at once')
+  } finally {
+    await s.close()
+  }
+})
+
+test('a host that never answers for a long run, then recovers: bounded calls, the newest text shown, the cat moves again', async () => {
+  const fleet = working(3)
+  let recovered = false
+  const accepted: string[] = []
+  const bar = barLog((params) => {
+    if (recovered) {
+      accepted.push(params.text)
+      return { ok: true }
+    }
+    return hung()
+  })
+  const s = await start(
+    { ...fleet.results, 'statusBar.update': bar.fn },
+    { ...quiet, hostCallTimeoutMs: 150, statusBackoffBaseMs: 100, statusBackoffMaxMs: 400, statusPauseMinMs: 100 }
+  )
+  try {
+    await firstReading(s.worker)
+    await wait(2000)
+    // Each call is given up after 150 ms and then waits at least 100 ms: at most 2000 / 250 + 1 calls.
+    const hungCalls = bar.log.length
+    assert.ok(hungCalls <= 9, `calls to a hung host in 2 s: ${hungCalls}`)
+    fleet.setAgents('raw-a', Array.from({ length: 6 }, (_, i) => pane(`t${i}`, 'working')))
+    void s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'working') as never) // not awaited: the emit waits for the hung call
+    await until(s.worker, (p) => p.working === 6, 'the count changes while the host is hung')
+    recovered = true
+    await wait(1200)
+    assert.ok(lastAccepted(accepted).endsWith('6 working · 0 waiting'), `newest text after recovery: ${lastAccepted(accepted)}`)
+    const cells = accepted.filter((t) => t.includes(CAT)).map(trackIndex)
+    assert.ok(new Set(cells).size >= 2, 'the cat moves again after recovery')
+  } finally {
+    releaseHung()
+    await s.close()
+  }
+})
+
+test('a host that always rejects: calls are bounded, retries carry the newest state, and it is shown once the host recovers', async () => {
+  const fleet = working(1)
+  let recovered = false
+  const accepted: string[] = []
+  const bar = barLog((params) => {
+    if (recovered) {
+      accepted.push(params.text)
+      return { ok: true }
+    }
+    return reject('synthetic: always rejects')
+  })
+  const s = await start({ ...fleet.results, 'statusBar.update': bar.fn }, { ...quiet, statusBackoffBaseMs: 100, statusBackoffMaxMs: 400, statusPauseMinMs: 100 })
+  try {
+    await firstReading(s.worker)
+    await wait(2000)
+    const rejected = bar.log.length
+    assert.ok(rejected >= 3 && rejected <= 10, `calls to a rejecting host in 2 s: ${rejected}`)
+    fleet.setAgents('raw-a', Array.from({ length: 2 }, (_, i) => pane(`t${i}`, 'working')))
+    await s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'working') as never)
+    await until(s.worker, (p) => p.working === 2, 'the count changes during the pauses')
+    recovered = true
+    await wait(800)
+    assert.ok(lastAccepted(accepted).endsWith('2 working · 0 waiting'), `newest accepted: ${lastAccepted(accepted)}`)
+  } finally {
+    await s.close()
+  }
+})
+
+test('retryAfterMs 1 still waits the 1000 ms minimum: calls are at least 1 s apart', async () => {
+  const fleet = working(1)
+  const bar = barLog(() => rejectAfter(1))
+  const s = await start({ ...fleet.results, 'statusBar.update': bar.fn }, quiet)
+  try {
+    await firstReading(s.worker)
+    await wait(2600)
+    const times = bar.log.map((call) => call.t)
+    assert.ok(times.length >= 2 && times.length <= 4, `calls in 2.6 s with retryAfterMs 1: ${times.length}`)
+    for (const gap of gaps(times)) assert.ok(gap >= 990, `gap ${gap.toFixed(0)} ms`)
+  } finally {
+    await s.close()
+  }
+})
+
+test('retryAfterMs 5000 is respected: the next call waits 5 s', async () => {
+  const fleet = working(1)
+  const bar = barLog(() => rejectAfter(5000))
+  const s = await start({ ...fleet.results, 'statusBar.update': bar.fn }, quiet)
+  try {
+    await firstReading(s.worker)
+    await wait(5600)
+    const times = bar.log.map((call) => call.t)
+    assert.equal(times.length, 2, `calls in 5.6 s with retryAfterMs 5000: ${times.length}`)
+    assert.ok(gaps(times)[0] >= 4900, `gap ${gaps(times)[0].toFixed(0)} ms`)
+  } finally {
+    await s.close()
+  }
+})
+
+test('retryAfterMs 10 minutes is capped: the worker waits the cap, not 10 minutes', async () => {
+  const fleet = working(1)
+  const bar = barLog(() => rejectAfter(600_000))
+  const s = await start({ ...fleet.results, 'statusBar.update': bar.fn }, { ...quiet, statusRetryAfterMaxMs: 400, statusPauseMinMs: 100 })
+  try {
+    await firstReading(s.worker)
+    await wait(1100)
+    const times = bar.log.map((call) => call.t)
+    assert.ok(times.length >= 2, `calls: ${times.length}`)
+    const gap = gaps(times)[0]
+    assert.ok(gap >= 380 && gap <= 700, `gap ${gap.toFixed(0)} ms with the cap at 400 ms`)
+  } finally {
+    await s.close()
+  }
+})
+
+test('every answer later than the timeout: no storm, bounded calls, late answers do not chain', async () => {
+  const fleet = working(3)
+  const bar = barLog(() => answerLater(300))
+  const s = await start(
+    { ...fleet.results, 'statusBar.update': bar.fn },
+    { ...quiet, minReadGapMs: 20, hostCallTimeoutMs: 100, statusBackoffBaseMs: 100, statusBackoffMaxMs: 400, statusPauseMinMs: 100 }
+  )
+  try {
+    await firstReading(s.worker)
+    for (let i = 0; i < 16; i++) {
+      fleet.setAgents('raw-a', Array.from({ length: 1 + (i % 6) }, (_, k) => pane(`t${k}`, 'working')))
+      void s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'working') as never)
+      await wait(200)
+    }
+    await wait(400)
+    // Each call is given up after 100 ms and then waits at least 100 ms: at most 3.2 s / 200 ms + 1 calls.
+    assert.ok(bar.log.length <= 17, `calls with every answer late: ${bar.log.length} in about 3.6 s`)
+  } finally {
+    await s.close()
+  }
+})
+
+test('counts changing during a live call and during a pause end on the newest state', async () => {
+  const fleet = working(1)
+  const accepted: string[] = []
+  const bar = barLog((params, index) => {
+    if (index === 0) return reject('synthetic: first call fails') // the first reading
+    if (params.text) accepted.push(params.text)
+    return answerLater(150)
+  })
+  const s = await start(
+    { ...fleet.results, 'statusBar.update': bar.fn },
+    { ...quiet, minReadGapMs: 50, statusPauseMinMs: 600, statusBackoffBaseMs: 600 }
+  )
+  try {
+    await firstReading(s.worker)
+    await wait(100) // in the pause after the failed call
+    fleet.setAgents('raw-a', Array.from({ length: 2 }, (_, i) => pane(`t${i}`, 'working')))
+    await s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'working') as never)
+    await until(s.worker, (p) => p.working === 2, 'change during the pause')
+    await wait(900) // the send after the pause is now live (150 ms)
+    fleet.setAgents('raw-a', Array.from({ length: 3 }, (_, i) => pane(`t${i}`, 'working')))
+    await s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'working') as never)
+    await until(s.worker, (p) => p.working === 3, 'change during a live call')
+    await wait(700)
+    assert.ok(lastAccepted(accepted).endsWith('3 working · 0 waiting'), `newest accepted: ${lastAccepted(accepted)}`)
+  } finally {
+    await s.close()
+  }
+})
+
+test('a language change and an error during a pause are shown once the pause ends', async () => {
+  const fleet = working(1)
+  const accepted: string[] = []
+  const bar = barLog((params, index) => {
+    if (index === 0) return reject('synthetic: first call fails')
+    accepted.push(params.text)
+    return { ok: true }
+  })
+  let failing = false
+  const s = await start(
+    {
+      ...fleet.results,
+      'agents.list': (params: unknown) => {
+        if (failing) throw hostError('unavailable', 'synthetic failure')
+        return fleet.results['agents.list'](params)
+      },
+      'statusBar.update': bar.fn
+    },
+    { ...quiet, minReadGapMs: 50, statusPauseMinMs: 500, statusBackoffBaseMs: 500 }
+  )
+  try {
+    await firstReading(s.worker)
+    await wait(100) // in the pause after the failed call
+    await s.worker.request('busy.locale', { locale: 'zh-TW' })
+    await wait(700)
+    assert.ok(lastAccepted(accepted).includes('個工作中'), `zh after the pause: ${lastAccepted(accepted)}`)
+    failing = true
+    void s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'working') as never)
+    await until(s.worker, (p) => p.status === 'error', 'the read fails')
+    await wait(400) // the error is sent at the end of the 250 ms gap
+    assert.equal(lastAccepted(accepted), '忙碌小寵物：無法讀取', `error after the pause: ${lastAccepted(accepted)}`)
+  } finally {
+    await s.close()
+  }
+})
+
+test('a loading reading (no answer yet) sends nothing and steps nothing', async () => {
+  const bar = barLog()
+  const slow = async () => {
+    // The untracked timer: a test timer left running would fail the leak check.
+    await new Promise((resolve) => realSetTimeout(resolve, 1000))
+    return { workspaces: [], truncated: true, statusTruncated: false }
+  }
+  const s = await start({ 'workspace.list': slow, 'statusBar.update': bar.fn }, quiet)
+  try {
+    const { delays } = await recordDelays(() => wait(700))
+    assert.deepEqual(catDelays(delays), [], 'no cat timer while loading')
+    assert.equal(bar.log.length, 0, 'nothing is sent while loading')
+    await wait(600)
+  } finally {
+    await s.close()
+  }
+})
+
+test('asleep: after the first send, nothing is sent and no cat timer runs, however long it lasts', async () => {
+  const fleet = createFleet([A], { 'raw-a': 'active' })
+  fleet.setAgents('raw-a', [pane('a1', 'blocked')])
+  const bar = barLog()
+  const s = await start({ ...fleet.results, 'statusBar.update': bar.fn }, quiet)
+  try {
+    await firstReading(s.worker)
+    await wait(100)
+    const sent = bar.log.length
+    const { delays } = await recordDelays(() => wait(1200))
+    assert.deepEqual(catDelays(delays), [], 'no cat timer while asleep')
+    assert.equal(bar.log.length, sent, 'no send while asleep')
+    assert.equal(bar.log.at(-1)!.params.tone, 'warning', 'the warning tone stays with someone waiting')
+  } finally {
+    await s.close()
+  }
+})
+
+test('unable to read: the error text is sent, then nothing moves and no cat timer runs', async () => {
+  const fleet = working(6)
+  const bar = barLog()
+  const s = await start({ ...fleet.results, 'agents.list': hostError('unavailable', 'synthetic failure'), 'statusBar.update': bar.fn }, quiet)
+  try {
+    await until(s.worker, (p) => p.status === 'error', 'error after a failed read')
+    await wait(100)
+    const sent = bar.log.length
+    const { delays } = await recordDelays(() => wait(1050)) // not 1000: the test's own wait would be recorded
+    assert.deepEqual(catDelays(delays), [])
+    assert.equal(bar.log.length, sent)
+    assert.equal(bar.log.at(-1)!.params.text, 'Busy Pets: unable to read')
+    assert.equal(bar.log.at(-1)!.params.tone, 'danger')
+  } finally {
+    await s.close()
+  }
+})
+
+test('a stale reading stops the cat before the watchdog has turned it into an error', async () => {
+  const fleet = working(6)
+  const bar = barLog()
+  const s = await start({ ...fleet.results, 'statusBar.update': bar.fn }, { ...quiet, staleAfterMs: 400 })
+  try {
+    await firstReading(s.worker)
+    await wait(1000)
+    const before = bar.log.length
+    const { delays } = await recordDelays(() => wait(700))
+    assert.equal(bar.log.length, before, 'no step from a stale reading')
+    assert.deepEqual(catDelays(delays), [], 'no cat timer from a stale reading')
+    assert.equal(lastPayload(s.worker)!.status, 'ok', 'the watchdog is far away: the reading itself went stale')
+  } finally {
+    await s.close()
+  }
+})
+
+test('the cat keeps its position across speed and count changes: each send is the last cell or one cell on', async () => {
+  const fleet = working(3)
+  const bar = barLog()
+  const s = await start({ ...fleet.results, 'statusBar.update': bar.fn }, quiet)
+  try {
+    await firstReading(s.worker)
+    await wait(1100)
+    fleet.setAgents('raw-a', Array.from({ length: 6 }, (_, i) => pane(`t${i}`, 'working')))
+    await s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'working') as never)
+    await until(s.worker, (p) => p.working === 6, 'speed up')
+    await wait(600)
+    fleet.setAgents('raw-a', [])
+    await s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'working') as never)
+    await until(s.worker, (p) => p.working === 0, 'stop')
+    await wait(300)
+    const cells = textsWithCat(bar.log).map(trackIndex)
+    assert.ok(cells.length >= 6, `sends with the cat: ${cells.length}`)
+    for (let i = 1; i < cells.length; i++) {
+      const prev = cells[i - 1]
+      assert.ok(cells[i] === prev || cells[i] === (prev + 5) % 6, `cell ${prev} then ${cells[i]}`)
+    }
+  } finally {
+    await s.close()
+  }
+})
+
+test('deactivate during a live call: nothing is sent afterwards', async () => {
+  const fleet = working(6)
+  const bar = barLog(() => hung())
+  const s = await start({ ...fleet.results, 'statusBar.update': bar.fn }, quiet)
+  let closed = false
+  try {
+    await firstReading(s.worker)
+    await wait(100) // the first send is live and unanswered
+    const before = bar.log.length
+    // deactivate() waits for the live call, so let that call answer shortly after it starts.
+    const release = setTimeout(releaseHung, 200)
+    try {
+      await s.close()
+    } catch (error) {
+      // The worker's own call timeout timer is still running when the call answers; that is the only expected complaint here.
+      if (!String(error).includes('timer(s) still running')) throw error
+    } finally {
+      clearTimeout(release)
+    }
+    closed = true
+    await wait(600)
+    assert.equal(bar.log.length, before, 'no send after deactivate')
+  } finally {
+    releaseHung()
+    if (!closed) await s.close().catch(() => {})
+  }
+})
+
+test('deactivate during a pause: nothing is sent when the pause ends', async () => {
+  const fleet = working(1)
+  const bar = barLog(() => reject('synthetic'))
+  const s = await start({ ...fleet.results, 'statusBar.update': bar.fn }, { ...quiet, statusPauseMinMs: 500, statusBackoffBaseMs: 500 })
+  await firstReading(s.worker)
+  await wait(100) // the first send has failed; the worker is pausing
+  const before = bar.log.length
+  await s.close()
+  await wait(800)
+  assert.equal(bar.log.length, before, 'no send after deactivate')
+})
+
+test('deactivate stops the cat: no step after it', async () => {
+  const fleet = working(6)
+  const bar = barLog()
+  const s = await start({ ...fleet.results, 'statusBar.update': bar.fn }, quiet)
+  await firstReading(s.worker)
+  await wait(300)
+  assert.ok(bar.log.length >= 1, 'the cat was moving before deactivate')
+  await s.close() // throws if any timer the worker started is still running
+  const calls = bar.log.length
+  await wait(600)
+  assert.equal(bar.log.length, calls, 'no status bar call after deactivate')
 })
