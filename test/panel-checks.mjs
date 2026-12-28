@@ -49,7 +49,11 @@ function buildPage({ theme, reduced, locale = 'en', initial, script }) {
     locale: ${JSON.stringify(locale)},
     plugin: {
       on(ev, fn) { (window.__handlers[ev] ||= []).push(fn); return { dispose() {} }; },
-      request(name) { return name === 'busy.state' ? Promise.resolve(window.__initial) : Promise.reject(new Error('unknown')); }
+      request(name, input) {
+        (window.__requests ||= []).push({ name, input });
+        if (name === 'busy.locale') return Promise.resolve({ locale: input && input.locale });
+        return name === 'busy.state' ? Promise.resolve(window.__initial) : Promise.reject(new Error('unknown'));
+      }
     }
   };
   window.__emit = (state) => (window.__handlers['busy.changed'] || []).forEach((f) => f(state));
@@ -105,6 +109,7 @@ async function waitForBrowser() {
 }
 
 async function openPage(url, width, height) {
+  if (process.env.PANEL_DEBUG) console.error('open', url)
   const target = await (await fetch(`http://127.0.0.1:${debugPort}/json/new?about:blank`, { method: 'PUT' })).json()
   const ws = new WebSocket(target.webSocketDebuggerUrl)
   await new Promise((ok, bad) => { ws.onopen = ok; ws.onerror = bad })
@@ -148,7 +153,7 @@ async function openPage(url, width, height) {
 
 // ---- checks ----
 const checks = []
-const check = (name, ok, detail = '') => checks.push({ name, ok: Boolean(ok), detail: String(detail) })
+const check = (name, ok, detail = '') => { checks.push({ name, ok: Boolean(ok), detail: String(detail) }); if (process.env.PANEL_DEBUG) console.error(ok ? 'PASS' : 'FAIL', name, ok ? '' : String(detail)) }
 
 const initial = { status: 'ok', working: 0, waiting: 0, animation: 'sleep', updatedAt: 0 }
 const speedCases = [
@@ -211,12 +216,51 @@ const reducedScript = `
   return out;
 `
 
+// Frame continuity: sample the sprite column every 10 ms across a speed change. Each visible change
+// must step by exactly one frame (mod the frame count), so a switch never skips or repeats one.
+const continuityScript = `
+  const cat = document.getElementById('cat');
+  const col = () => Math.round(-parseFloat(cat.style.backgroundPosition.split(' ')[0]) / 96);
+  const samples = [];
+  window.__emit({ status: 'ok', working: 2, waiting: 0, animation: 'walk', updatedAt: 1 });
+  await window.__wait(400);
+  for (let i = 0; i < 160; i++) {
+    if (i === 60) window.__emit({ status: 'ok', working: 6, waiting: 0, animation: 'sprint', updatedAt: 2 });
+    samples.push(col());
+    await window.__wait(10);
+  }
+  // Steps between distinct consecutive samples: each must be +1 (mod 4); a switch may not jump.
+  const steps = [];
+  for (let i = 1; i < samples.length; i++) {
+    if (samples[i] !== samples[i - 1]) steps.push((samples[i] - samples[i - 1] + 4) % 4);
+  }
+  const out = { steps, changes: steps.length, distinct: [...new Set(samples)] };
+  return out;
+`
+
+// Mirror: the "!" offset follows the head when the cat walks left (dir -1). Narrow runway, trot.
+const mirrorScript = `
+  const cat = document.getElementById('cat');
+  const bang = document.getElementById('bang');
+  window.__emit({ status: 'ok', working: 4, waiting: 1, animation: 'trot', updatedAt: 1 });
+  const offsets = {};
+  const started = Date.now();
+  while (Date.now() - started < 12000 && !(offsets.right && offsets.left)) {
+    await window.__wait(50);
+    const dir = /scaleX\\((-?1)\\)/.exec(cat.style.transform);
+    const offset = parseFloat(bang.style.left) - parseFloat(cat.style.left);
+    if (dir) offsets[dir[1] === '1' ? 'right' : 'left'] = offset;
+  }
+  return offsets;
+`
+
 const states = {
   sleep: { status: 'ok', working: 0, waiting: 0, animation: 'sleep', updatedAt: 0 },
   walk: { status: 'ok', working: 2, waiting: 0, animation: 'walk', updatedAt: 0 },
   trot: { status: 'ok', working: 4, waiting: 0, animation: 'trot', updatedAt: 0 },
   sprint: { status: 'ok', working: 7, waiting: 3, animation: 'sprint', updatedAt: 0 },
   waiting: { status: 'ok', working: 0, waiting: 2, animation: 'sleep', updatedAt: 0 },
+  capped: { status: 'ok', working: 50, waiting: 0, capped: true, animation: 'sprint', updatedAt: 0 },
   error: { status: 'error', working: 0, waiting: 0, animation: 'sleep', updatedAt: 0 }
 }
 
@@ -257,14 +301,49 @@ try {
     check('reduced motion: numbers still update', r.workingText === '4 working' && r.caption === 'Trotting', `${r.workingText} / ${r.caption}`)
   }
 
+  // 2b. Frame continuity across a speed change: no frame skipped or repeated.
+  {
+    const page = await openPage(writePage('continuity', { theme: 'light', reduced: false, initial, script: continuityScript }), 900, 400)
+    const r = await page.evaluate('window.__done')
+    await page.close()
+    check('continuity: a speed change steps exactly one frame at a time', r.changes > 10 && r.steps.every((d) => d === 1), JSON.stringify(r.steps))
+    check('continuity: all four frames of the walk and sprint rows appear', r.distinct.length === 4, JSON.stringify(r.distinct))
+  }
+
+  // 2c. Mirror: the "!" follows the head when the cat walks left (narrow runway, so it turns soon).
+  {
+    const page = await openPage(writePage('mirror', { theme: 'light', reduced: false, initial, script: mirrorScript }), 320, 400)
+    const r = await page.evaluate('window.__done')
+    await page.close()
+    // Head centre is 66 px into the 96 px cell facing right, 30 px facing left. The mark's centre
+    // is 48 px from its cell's left edge, so the offset is +18 facing right and -18 facing left.
+    check('mirror: "!" offset is +18 px facing right', r.right === 18, JSON.stringify(r))
+    check('mirror: "!" offset is -18 px facing left (mirrored)', r.left === -18, JSON.stringify(r))
+  }
+
   // 3. Locale: Traditional Chinese.
   {
     const page = await openPage(writePage('zh', { theme: 'light', reduced: false, locale: 'zh-TW', initial: states.trot }), 900, 400)
     const working = await page.evaluate("document.getElementById('working').textContent")
     const caption = await page.evaluate("document.getElementById('caption').textContent")
+    const title = await page.evaluate("document.getElementById('title').textContent")
+    const requested = await page.evaluate("JSON.stringify((window.__requests || []).filter((r) => r.name === 'busy.locale'))")
     await page.close()
     check('locale zh-TW: count in Traditional Chinese', working === '4 個工作中', working)
     check('locale zh-TW: caption in Traditional Chinese', caption === '小跑', caption)
+    check('locale zh-TW: title is 忙碌小寵物', title === '忙碌小寵物', title)
+    check('locale zh-TW: the panel sends its locale to the worker', requested === JSON.stringify([{ name: 'busy.locale', input: { locale: 'zh-TW' } }]), requested)
+  }
+
+  // 3b. Traditional Chinese screenshots for the README.
+  for (const [name, st, theme, width] of [
+    ['zh-trot-light-900', states.trot, 'light', 900],
+    ['zh-waiting-dark-320', states.waiting, 'dark', 320]
+  ]) {
+    const page = await openPage(writePage(name, { theme, reduced: false, locale: 'zh-TW', initial: st }), width, 420)
+    await new Promise((r) => setTimeout(r, 400))
+    await page.shot(SHOTS ? join(shotsDir, `panel-${name}.png`) : join(gen, `${name}.png`))
+    await page.close()
   }
 
   // 4. Renders: every state, light and dark, narrow (320) and wide (900).
@@ -278,9 +357,10 @@ try {
         const waiting = await page.evaluate("document.getElementById('waiting').textContent")
         const waitingHidden = await page.evaluate("document.getElementById('waiting').hidden")
         const overflow = await page.evaluate('document.documentElement.scrollWidth > window.innerWidth')
-        const expected = st.status === 'error' ? 'unable to read' : `${st.working} working`
+        const expected = st.status === 'error' ? 'unable to read' : `${st.working}${st.capped ? '+' : ''} working`
         check(`render ${name}: count text`, working === expected, working)
-        if (st.status === 'ok' && st.waiting > 0) check(`render ${name}: waiting chip`, waiting === `${st.waiting} waiting for you` && !waitingHidden, waiting)
+        // Both numbers always show on a readable state, "0 waiting" included.
+        if (st.status === 'ok') check(`render ${name}: waiting chip`, waiting === `${st.waiting}${st.capped ? '+' : ''} waiting for you` && !waitingHidden, waiting)
         if (st.status === 'error') check(`render ${name}: no 0 shown`, !/\b0 working\b/.test(working) && waitingHidden, working)
         check(`render ${name}: no horizontal overflow`, !overflow, '')
         if (SHOTS) await page.shot(join(shotsDir, `panel-${name}.png`))

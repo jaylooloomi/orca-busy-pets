@@ -1,9 +1,13 @@
 // Busy Pets panel. Draws the cat from the worker's counts. It never reads or shows agent titles,
 // tasks or terminal text: the worker only sends counts and a status.
-import { ANIMATIONS, BANG_ROW, TEXT, pickLocale } from '../src/busy-logic.js'
+import { ANIMATIONS, BANG_ROW, TEXT, frameAfterSwitch, pickLocale } from '../src/busy-logic.js'
 
-const SCALE = 3
-const CELL = 32 * SCALE // one sprite frame on screen, px
+const SHEET_CELL = 48 // native px per sprite frame (assets/cat-sheet.png)
+const SCALE = 2
+const CELL = SHEET_CELL * SCALE // one sprite frame on screen, px
+// Where the cat's head centre sits in its cell (native px, facing right), per animation.
+const HEAD_X = { sleep: 36, walk: 33, trot: 33, sprint: 38.4 }
+const BANG_CENTRE = 24 // the "!" bubble is centred in its cell
 
 const runway = document.getElementById('runway')
 const cat = document.getElementById('cat')
@@ -14,15 +18,16 @@ const caption = document.getElementById('caption')
 const note = document.getElementById('note')
 const titleEl = document.getElementById('title')
 
-const T = TEXT[pickLocale(typeof orca !== 'undefined' ? orca.locale : navigator.language)]
-document.documentElement.lang = pickLocale(typeof orca !== 'undefined' ? orca.locale : navigator.language) === 'zh-TW' ? 'zh-Hant' : 'en'
+const locale = pickLocale(typeof orca !== 'undefined' ? orca.locale : navigator.language)
+const T = TEXT[locale]
+document.documentElement.lang = locale === 'zh-TW' ? 'zh-Hant' : 'en'
 titleEl.textContent = T.title
 note.textContent = T.note
 
 const reducedQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
 let reduced = reducedQuery.matches
 
-let view = { status: 'loading', working: 0, waiting: 0, animation: 'sleep' }
+let view = { status: 'loading', working: 0, waiting: 0, capped: false, animation: 'sleep' }
 let anim = 'sleep'
 let frame = 0
 let frameElapsed = 0
@@ -35,13 +40,19 @@ function setSprite(row, col) {
   cat.style.backgroundPosition = `${-col * CELL}px ${-row * CELL}px`
 }
 
+// The cat is mirrored when it walks left (dir -1), so the head's x inside the cell mirrors too,
+// and the "!" follows the head on both sides.
+function headX() {
+  const h = HEAD_X[anim] * SCALE
+  return dir > 0 ? h : CELL - h
+}
+
 function setPosition() {
   const max = Math.max(0, runway.clientWidth - CELL)
   if (x > max) x = max
   cat.style.left = `${x}px`
   cat.style.transform = `scaleX(${dir})`
-  // Above the head: the head sits near the cat's right edge; the mark is 64px (2x) with its bubble centred.
-  bang.style.left = `${x + 37}px`
+  bang.style.left = `${x + headX() - (BANG_CENTRE * SCALE)}px`
 }
 
 function drawFrame() {
@@ -49,7 +60,6 @@ function drawFrame() {
 }
 
 function paintText() {
-  const ok = view.status === 'ok'
   const error = view.status === 'error'
   runway.classList.toggle('error', error)
   if (view.status === 'loading') {
@@ -61,15 +71,16 @@ function paintText() {
     workingChip.className = 'chip error'
     waitingChip.hidden = true
   } else {
-    workingChip.textContent = T.working(view.working)
+    workingChip.textContent = T.working(view.working, view.capped)
     workingChip.className = 'chip'
-    waitingChip.hidden = view.waiting === 0
-    waitingChip.textContent = T.waiting(view.waiting)
-    waitingChip.className = 'chip warn'
+    // Both numbers always show: "0 waiting" is neutral, anything above 0 is highlighted.
+    waitingChip.hidden = false
+    waitingChip.textContent = T.waiting(view.waiting, view.capped)
+    waitingChip.className = view.waiting > 0 ? 'chip warn' : 'chip'
   }
-  const showBang = ok && view.waiting > 0
+  const showBang = view.status === 'ok' && view.waiting > 0
   runway.classList.toggle('has-bang', showBang)
-  bang.style.backgroundPosition = `0px ${-BANG_ROW * 64}px`
+  bang.style.backgroundPosition = `0px ${-BANG_ROW * CELL}px`
   // On a read failure the caption says so, instead of naming a speed the cat does not have.
   caption.textContent = view.status === 'error' ? T.error : view.status === 'loading' ? T.loading : (T[anim] ?? '')
 }
@@ -80,14 +91,16 @@ function applyState(next) {
     status: next.status ?? 'loading',
     working: Number.isFinite(next.working) ? next.working : 0,
     waiting: Number.isFinite(next.waiting) ? next.waiting : 0,
+    capped: next.capped === true,
     animation: next.animation ?? 'sleep'
   }
-  // Keep the current frame index when the speed changes, so the switch does not skip a frame.
   anim = view.status === 'ok' ? view.animation : 'sleep'
   if (!ANIMATIONS[anim]) anim = 'sleep'
-  frame = frame % ANIMATIONS[anim].frames
+  // Keep the frame index across a speed change: the next frame shown continues the sequence.
+  frame = frameAfterSwitch(frame, anim)
   paintText()
   drawFrame()
+  setPosition()
   sync()
 }
 
@@ -153,6 +166,8 @@ drawFrame()
 if (typeof orca !== 'undefined') {
   // Orca sets the light/dark class on <html> itself; the CSS reads it, so theme needs no code here.
   orca.plugin.on('busy.changed', applyState)
+  // The status bar text is written by the worker, which cannot read Orca's locale: send it once.
+  orca.plugin.request('busy.locale', { locale: orca.locale }).catch(() => {})
   // The answer is the worker's handler result: the counts and status.
   orca.plugin
     .request('busy.state')

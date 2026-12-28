@@ -42,16 +42,16 @@
     .cat {
       position: absolute; bottom: 0; left: 0; width: 96px; height: 96px;
       background-image: url("../assets/cat-sheet.png");
-      background-size: 384px 480px; /* 128x160 sheet at 3x */
+      background-size: 384px 480px; /* 192x240 sheet (48px cells) at 2x */
       background-repeat: no-repeat;
       image-rendering: pixelated;
       pointer-events: none;
       transform-origin: 50% 50%;
     }
     .bang {
-      position: absolute; top: -6px; left: 0; width: 64px; height: 64px;
+      position: absolute; top: 0; left: 0; width: 96px; height: 96px;
       background-image: url("../assets/cat-sheet.png");
-      background-size: 256px 320px; /* the same sheet at 2x, so the mark stays above the head */
+      background-size: 384px 480px; /* the same sheet at 2x; the mark sits in the cell's upper half */
       background-repeat: no-repeat;
       image-rendering: pixelated;
       pointer-events: none;

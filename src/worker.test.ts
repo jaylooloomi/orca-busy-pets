@@ -118,3 +118,69 @@ test('an agent status event updates the published counts within 2 s', async () =
     await worker.deactivate()
   }
 })
+
+test('a continuous stream of events still updates within the bounded wait, not only at the 5 s reconcile', async () => {
+  const host = mockHost({
+    results: {
+      'workspace.list': { workspaces: [LOCAL_A], truncated: false },
+      'agents.list': { agents: [{ terminalId: 't1', title: null, agent: null, state: 'working', stateStartedAt: 1 }] }
+    }
+  })
+  const worker = await mountWorker(main, { host })
+  try {
+    await wait(20)
+    const before = worker.posts.length
+    const started = Date.now()
+    // An event every 60 ms for 2.4 s: the 200 ms quiet period never comes, so only the
+    // 1 s bounded wait can trigger reads. The 5 s reconcile cannot fire in this window.
+    while (Date.now() - started < 2400) {
+      await worker.emit('agent.status.changed', { workspaceId: 'ws-local-a', paneKey: 'p1', state: 'working', receivedAt: Date.now() })
+      await wait(60)
+    }
+    const posts = worker.posts.slice(before).filter((p) => p.event === 'busy.changed')
+    assert.ok(posts.length >= 2, `expected at least 2 updates during the burst, got ${posts.length}`)
+    assert.ok(Date.now() - started < 5000)
+  } finally {
+    await worker.deactivate()
+  }
+})
+
+test('a capped workspace (50 rows) publishes capped counts and "50+" text', async () => {
+  const agents = Array.from({ length: 50 }, (_, i) => ({ terminalId: `t${i}`, title: null, agent: null, state: 'working', stateStartedAt: 1 }))
+  const host = mockHost({
+    results: {
+      'workspace.list': { workspaces: [LOCAL_A], truncated: false },
+      'agents.list': { agents }
+    }
+  })
+  const worker = await mountWorker(main, { host })
+  try {
+    await wait(20)
+    const last = worker.posts.at(-1)?.payload as Payload & { capped: boolean }
+    assert.equal(last.capped, true)
+    assert.equal(last.working, 50)
+    const bar = host.callsOf('statusBar.update').at(-1) as Bar
+    assert.equal(bar.text, 'Busy Pets: 50+ working · 0+ waiting')
+  } finally {
+    await worker.deactivate()
+  }
+})
+
+test('the panel locale changes the status bar text', async () => {
+  const host = mockHost({
+    results: {
+      'workspace.list': { workspaces: [LOCAL_A], truncated: false },
+      'agents.list': { agents: [{ terminalId: 't1', title: null, agent: null, state: 'blocked', stateStartedAt: 1 }] }
+    }
+  })
+  const worker = await mountWorker(main, { host })
+  try {
+    await wait(20)
+    assert.equal((host.callsOf('statusBar.update').at(-1) as Bar).text, 'Busy Pets: 0 working · 1 waiting')
+    await worker.request('busy.locale', { locale: 'zh-TW' })
+    await wait(20)
+    assert.equal((host.callsOf('statusBar.update').at(-1) as Bar).text, '忙碌小寵物：0 個工作中・1 個等你')
+  } finally {
+    await worker.deactivate()
+  }
+})

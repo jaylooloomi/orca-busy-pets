@@ -2,23 +2,22 @@
 // approval). It only reads each local agent's `state`; titles, tasks, sessions and terminal text
 // are never kept, shown or logged. It sends no network requests and controls no agent.
 import type { OrcaWorkerApi } from 'orca/worker'
-import { countAgents, makeState, statusText } from './busy-logic.js'
+import { makeState, pickLocale, readCounts, statusText } from './busy-logic.js'
 
 const STATUS_BAR_ID = 'busy'
 /** Reconcile even without events, so a missed event is corrected within this many ms. */
 const RECONCILE_MS = 5000
-/** Events arrive in bursts; wait this long after the last one before reading. */
+/** Events arrive in bursts; wait this long after the last one before reading... */
 const DEBOUNCE_MS = 200
-
-type LocalWorkspace = { id: string }
-type Listed = { workspaces: { id: string; hostId: string | null }[]; truncated: boolean }
-type AgentList = { agents: { terminalId: string | null; state: string }[] }
+/** ...but never longer than this after the first unread event, so a steady stream still updates. */
+const MAX_WAIT_MS = 1000
 
 // Public state: counts and a status only. The panel gets this through `busy.state` and `busy.changed`.
 export type BusyState = {
   status: 'loading' | 'ok' | 'error'
   working: number
   waiting: number
+  capped: boolean
   animation: 'sleep' | 'walk' | 'trot' | 'sprint'
   updatedAt: number | null
 }
@@ -29,39 +28,29 @@ function isLocal(row: { hostId: string | null }): boolean {
 }
 
 export default function activate(orca: OrcaWorkerApi): void {
-  let state: BusyState = { status: 'loading', working: 0, waiting: 0, animation: 'sleep', updatedAt: null }
+  let state: BusyState = { status: 'loading', working: 0, waiting: 0, capped: false, animation: 'sleep', updatedAt: null }
+  // The panel reports its locale once; the status bar text follows it. The worker cannot read
+  // Orca's locale itself (OrcaWorkerApi has no locale field).
+  let locale = 'en'
   let running: Promise<void> | null = null
   let again = false
   let timer: ReturnType<typeof setTimeout> | null = null
+  let firstUnreadAt: number | null = null
   let reconcile: ReturnType<typeof setInterval> | null = null
   let stopped = false
-
-  // One read of every local workspace. Any failed read makes the whole reading "error" (never 0).
-  async function readCounts(): Promise<{ working: number; waiting: number } | null> {
-    const listed = (await orca.host.call('workspace.list')) as Listed
-    // A truncated list could hide agents, so the total would be wrong; report it as unreadable.
-    if (listed.truncated) return null
-    const local: LocalWorkspace[] = listed.workspaces.filter(isLocal)
-    const answers = await Promise.allSettled(
-      local.map((ws) => orca.host.call('agents.list', { workspaceId: ws.id }) as Promise<AgentList>)
-    )
-    const lists: { workspaceId: string; agents: AgentList['agents'] }[] = []
-    for (let i = 0; i < answers.length; i++) {
-      const answer = answers[i]
-      if (answer.status !== 'fulfilled') return null
-      lists.push({ workspaceId: local[i].id, agents: answer.value.agents })
-    }
-    return countAgents(lists)
-  }
 
   function publish(next: BusyState): void {
     state = next
     orca.panels.post('busy.changed', next)
+    pushStatusBar()
+  }
+
+  function pushStatusBar(): void {
     void orca.host
       .call('statusBar.update', {
         id: STATUS_BAR_ID,
-        text: statusText(next),
-        tone: next.status === 'ok' ? (next.waiting > 0 ? 'warning' : 'neutral') : 'danger',
+        text: statusText(state, locale),
+        tone: state.status === 'ok' ? (state.waiting > 0 ? 'warning' : 'neutral') : 'danger',
         tooltip: 'Busy Pets: how busy your agents are on this computer / 這台電腦上 Agent 的忙碌程度'
       })
       .catch(() => {
@@ -77,12 +66,10 @@ export default function activate(orca: OrcaWorkerApi): void {
     running = (async () => {
       do {
         again = false
-        let counts: { working: number; waiting: number } | null
-        try {
-          counts = await readCounts()
-        } catch {
-          counts = null
-        }
+        const counts = await readCounts(
+          (method, params) => orca.host.call(method as never, params as never) as Promise<any>,
+          isLocal
+        )
         if (stopped) return
         publish(makeState(counts, Date.now()))
       } while (again && !stopped)
@@ -92,17 +79,30 @@ export default function activate(orca: OrcaWorkerApi): void {
     return running
   }
 
-  // Bursts of events collapse into one read, shortly after the last one.
+  // Bursts of events collapse into one read. The read happens DEBOUNCE_MS after the last event,
+  // or MAX_WAIT_MS after the first unread event, whichever comes first.
   function schedule(): void {
     if (stopped) return
+    const now = Date.now()
+    if (firstUnreadAt === null) firstUnreadAt = now
     if (timer) clearTimeout(timer)
+    const wait = Math.max(0, Math.min(DEBOUNCE_MS, firstUnreadAt + MAX_WAIT_MS - now))
     timer = setTimeout(() => {
       timer = null
+      firstUnreadAt = null
       void refresh()
-    }, DEBOUNCE_MS)
+    }, wait)
   }
 
   orca.panels.handle('busy.state', async () => state)
+  orca.panels.handle('busy.locale', async (input) => {
+    const next = pickLocale((input as { locale?: string } | null)?.locale)
+    if (next !== locale) {
+      locale = next
+      pushStatusBar()
+    }
+    return { locale }
+  })
 
   const subscriptions = [
     orca.events.on('agent.status.changed', schedule),
@@ -113,7 +113,6 @@ export default function activate(orca: OrcaWorkerApi): void {
   reconcile = setInterval(() => void refresh(), RECONCILE_MS)
   void refresh()
 
-  // Store the teardown so deactivate() can reach it.
   teardown = () => {
     stopped = true
     if (timer) clearTimeout(timer)
