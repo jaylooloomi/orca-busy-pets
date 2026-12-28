@@ -20,8 +20,11 @@ The pure logic is split by purpose, and no two modules import each other:
   (`statusText`), its tone (`toneFor`) and the hover text (`tooltipText`).
 - `src/pets.js`: the pets, one table entry each (emoji and direction). A press goes through the table in order.
 - `src/i18n.js`: the words in the eleven languages (one table, the same keys in each) and the language matching, as Orca does it.
-- `src/worker.ts`: reads local agents, keeps the status bar item up to date and switches the pet. Orca runs it for as
-  long as the plugin is enabled, because the manifest has `main` and a status bar item.
+- `src/status-bar-writer.ts`: the one writer of `statusBar.update`. It reads what the bar shows through a small `view`
+  (text, tone, tooltip, the pet's cell) and makes the one host call.
+- `src/pet-animation.ts`: the pet's step timer and position. A step goes through the writer; the animation makes no host call.
+- `src/worker.ts`: connects them: the reader, the writer, the animation, the events, the pet command and `busy.state`.
+  Orca runs it for as long as the plugin is enabled, because the manifest has `main` and a status bar item.
 - `src/*.test.ts`, `src/test-fixtures.ts`: the tests (see [verification.md](verification.md)).
 - `assets/readme/*.svg`: the status bar pictures in the READMEs. See [assets.md](assets.md).
 - `tools/compare-with-orca.mjs`: a read-only comparison of the counts with Orca's own agent states. See [compare-with-orca.md](compare-with-orca.md).
