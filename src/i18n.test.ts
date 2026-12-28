@@ -1,7 +1,8 @@
 // The languages: every table entry has every key, the tag mapping follows Orca's matching, and the length
 // limits hold in every language. Synthetic data only.
 import { assert, describe, test } from 'orca/testing'
-import { TIP_MAX, catTrack, makeState, statusText, trackCells, tooltipText } from './busy-logic.js'
+import { makeState } from './counts.js'
+import { TIP_MAX, petTrack, statusText, trackCells, tooltipText } from './track.js'
 import { LOCALES, TABLE, localeFor } from './i18n.js'
 
 const KEYS = Object.keys(TABLE.en).sort()
@@ -105,7 +106,7 @@ describe('length limits in every language', () => {
       }
       // Equal width across pets: the same text length for every pet.
       assert.equal(lengths.size, 1, locale)
-      assert.equal(catTrack(0, 'sauropod').length, catTrack(0, 'orca').length)
+      assert.equal(petTrack(0, 'sauropod').length, petTrack(0, 'orca').length)
     })
 
     test(`${locale}: the hover text at 9999+ with every count capped is at most 256 units, and has all three counts in order`, () => {

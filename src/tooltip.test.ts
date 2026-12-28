@@ -1,17 +1,9 @@
 // The hover text and the three counts behind it: waiting for you, working, just finished. Synthetic data only; no
 // title, task, session or name is used anywhere here.
 import { assert, describe, test } from 'orca/testing'
-import {
-  DONE_WINDOW_MS,
-  TIP_MAX,
-  countAgents,
-  createReader,
-  isBotPath,
-  isRecentDone,
-  makeState,
-  statusText,
-  tooltipText
-} from './busy-logic.js'
+import { DONE_WINDOW_MS, countAgents, isBotPath, isRecentDone, makeState } from './counts.js'
+import { createReader } from './reader.js'
+import { TIP_MAX, statusText, tooltipText } from './track.js'
 import { LOCALES, TABLE } from './i18n.js'
 
 const NOW = Date.UTC(2026, 11, 28, 12, 0, 0)
@@ -191,7 +183,7 @@ describe('just finished: what the reader reads (no new calls)', () => {
     assert.deepEqual(counts, { working: 1, waiting: 0, done: 0, capped: false })
   })
 
-  test('a done agent in an inactive workspace is not read, so it is not counted (the known gap; see README)', async () => {
+  test('a done agent in an inactive workspace is not read, so it is not counted (the known gap; see docs/architecture.md)', async () => {
     const f = fleet([row('ws-old', '/p/old', 'inactive')], { 'ws-old': [{ terminalId: 't1', state: 'done', stateStartedAt: ago(5) }] })
     const counts = await createReader({ call: f.call as never })(null)
     assert.deepEqual(counts, { working: 0, waiting: 0, done: 0, capped: false })

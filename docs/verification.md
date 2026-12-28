@@ -30,7 +30,7 @@ The test files and what they cover:
 - `src/sweep.test.ts`: one sweep of N workspaces, steady-state calls, a change of activity gives one read, removal, a
   failed read, an event during the sweep, bot homes, the 24-hour edge with no call.
 - `src/hover.test.ts`: late answers with idle and working agents, and a rename that sends nothing.
-- `src/busy-logic.test.ts`, `src/worker.test.ts`, `src/pets.test.ts`: the tier at each boundary (0, 1, 9, 10, 49, 50, 100,
+- `src/track.test.ts`, `src/worker.test.ts`, `src/pets.test.ts`: the tier at each boundary (0, 1, 9, 10, 49, 50, 100,
   101, 500, 501, 9999 and above), in the number and in the text; the track lengths (12, 14, 15, 16 and 20 cells) and the even
   spacing; the wrap, one full lap of each track; a tier change in the middle of a lap, with the place kept; the wave
   character and that Orca's cleaning keeps it; the bar text at five pets within 64 units in every language.
@@ -38,7 +38,7 @@ The test files and what they cover:
   a press to the sauropod and back while asleep, during a run at each speed, while loading and while unreadable; a press
   during a live call and during a pause; quick presses keep the 250 ms gap; counts and tone unchanged and nothing read by
   a press; the orca again after a restart; a timed-out call does not bring the old pet back.
-- `src/worker.test.ts`, `src/busy-logic.test.ts`: the writer (step rates, every call with the newest state, the gap, one
+- `src/worker.test.ts`, `src/timing.test.ts`: the writer (step rates, every call with the newest state, the gap, one
   live call, a host that never answers, always rejects or always answers late, `retryAfterMs` of 1 ms, 5 s and 10 minutes,
   changes during a live call and during a pause, no call and no timer while loading, asleep, unreadable or stale, and
   deactivate at each stage).

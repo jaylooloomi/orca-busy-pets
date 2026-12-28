@@ -1,33 +1,20 @@
 // Busy Pets' worker. Orca runs it as a trusted worker (it reads agent state, so it needs
 // approval). It only reads each local agent's `state`; titles, tasks, sessions and terminal text
 // are never kept, shown or logged. It sends no network requests and controls no agent.
+// This file connects the parts and owns the events, the command and the reconcile timer: the reader (host reads,
+// reader.js), the status bar writer (status-bar-writer.ts), the pet's animation (pet-animation.ts). The counts and
+// the bar text are in counts.js and track.js.
 import type { OrcaWorkerApi } from 'orca/worker'
-import {
-  TIMING,
-  TIMEOUT_MESSAGE,
-  catStepMs,
-  createCoalescer,
-  createReader,
-  effectiveState,
-  isLocalRow,
-  makeState,
-  nextCatPosition,
-  petsFor,
-  nextReconcileMs,
-  statusText,
-  toneFor,
-  tooltipText,
-  withTimeout,
-  writerPauseFor
-} from './busy-logic.js'
+import { TIMING, nextReconcileMs } from './timing.js'
+import { createCoalescer, createReader, isLocalRow } from './reader.js'
+import { effectiveState, makeState } from './counts.js'
+import { statusText, toneFor, tooltipText } from './track.js'
 import { localeFor } from './i18n.js'
 import { DEFAULT_PET, nextPet } from './pets.js'
+import { createStatusBarWriter } from './status-bar-writer'
+import { createPetAnimation } from './pet-animation'
 
-const STATUS_BAR_ID = 'busy'
 const SWITCH_PET_COMMAND = 'busy.switchPet'
-
-/** One statusBar.update call the writer made, and what it showed (see shownOf). */
-type WriterCall = { shown: string; timedOut: boolean; done: boolean }
 
 // Counts and a status only. `busy.state` answers this and the pet.
 export type BusyState = {
@@ -106,28 +93,6 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
   let burst: { all: boolean; ids: Set<string> } = { all: false, ids: new Set() }
   // When the last read started. A new event read waits for the minimum gap after it (review item 2).
   let lastReadAt = -Infinity
-  // The status bar: ONE writer. Every statusBar.update carries the complete newest state, read at the moment
-  // it is sent: id, text (with the cat's position), tone, and the hover text (every call carries all of them).
-  // At most one call is live at a time, and calls are at least TIMING.statusGapMs apart. A count, error or
-  // pet change marks the state dirty and asks for a send. A cat step sends on its tick, or is skipped
-  // when a call is live or the writer is pausing (the position then stays). Within the gap it waits for its end.
-  // A failed or timed-out call stays dirty and waits a pause (busy-logic.js writerPauseFor). A call given up
-  // on is no longer live; if Orca accepts it late, it marks the state dirty only when what that call showed
-  // (the text apart from the cat's position, the tone and the hover text) differs from the newest state, so
-  // late answers do not chain.
-  let catPos = 0
-  let dirty = false
-  let live = false
-  let lastStart = -Infinity
-  let pauseUntil = 0
-  let backoffMs = TIMING.statusBackoffBaseMs
-  // The hover text the last call sent. A new reading whose hover text differs asks for a send. Every call carries
-  // the hover text of the newest state, so Orca never keeps an older one.
-  let sentTip = ''
-  let writerTimer: ReturnType<typeof setTimeout> | null = null
-  let writerDueAt = 0
-  let stepTimer: ReturnType<typeof setTimeout> | null = null
-  let stepMs: number | null = null
 
   const reader = createReader({
     call: (method, params) => orca.host.call(method as never, params as never) as Promise<any>,
@@ -144,6 +109,22 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
       if (!stopped) publish(makeState(counts, Date.now(), reader.sweepPending() > 0))
     }
   )
+  // The status bar's one writer, and the pet's animation, which moves the pet and sends its steps through the writer.
+  // The writer reads what the bar shows, and the pet's cell, through `view`.
+  const writer = createStatusBarWriter({
+    updateBar: (params) => orca.host.call('statusBar.update', params as never),
+    view: {
+      text: (position) => statusText(state, locale, position, pet),
+      tone: () => toneFor(state),
+      tooltip: () => tooltipText(state, locale),
+      position: () => animation.position()
+    }
+  })
+  const animation = createPetAnimation({
+    reading: () => state,
+    pet: () => pet,
+    writer
+  })
 
   /**
    * Recounts the just-finished agents from the rows already kept (no host call): the 24-hour window moves with the
@@ -159,167 +140,19 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
   }
 
   function publish(next: BusyState): void {
-    // Only a change the bar shows asks for a send: a reading that leaves the bar's text, tone and hover text as
-    // they are sends nothing. The hover text is compared with the one Orca shows, so a minute passing also counts.
-    const barBefore = barLine(state)
+    // The writer sends only for a change the bar shows (its text, tone or hover text), so a reading that leaves them
+    // as they are sends nothing. The text is compared at position 0; the hover text with the one Orca shows.
+    const barBefore = writer.barLine()
     state = next
     deps.onReading?.(next)
-    if (barLine(next) !== barBefore || hoverNow() !== sentTip) statusChanged()
-    syncCat()
+    writer.readingChanged(barBefore)
+    animation.sync()
     // Whatever this reading says about the speed, the next full read follows it. A reading that
     // needs faster reads (agents appeared, or the read failed) shortens a longer wait already pending
     // (review F2).
     armReconcile(nextReconcileMs(state, reader.backoffLeftMs()))
   }
 
-  /** What the bar shows apart from the cat's position: its text at position 0, and its tone. */
-  const barLine = (s: BusyState): string => `${statusText(s, locale, 0, pet)}\u0000${toneFor(s)}`
-
-  /** The hover text for the newest reading, at this moment. */
-  const hoverNow = (): string => tooltipText(state, locale)
-
-  /** What a call shows, for the late-answer check: the bar line (text at position 0, tone) and the hover text. */
-  const shownOf = (s: BusyState, tip: string): string => `${barLine(s)}\u0000${tip}`
-
-  /** The newest state changed: a count, error or pet change. Marks dirty and asks for a send. */
-  function statusChanged(): void {
-    dirty = true
-    if (!stopped) requestSend()
-  }
-
-  /** Asks for a send now, or at the end of the gap, or leaves it to the live call or the pause. */
-  function requestSend(): void {
-    if (live || performance.now() < pauseUntil) return
-    armWriter(Math.max(performance.now(), lastStart + TIMING.statusGapMs))
-  }
-
-  /** One writer timer. A new due time replaces the pending one only when it is earlier. */
-  function armWriter(at: number): void {
-    if (writerTimer !== null && writerDueAt <= at) return
-    if (writerTimer !== null) clearTimeout(writerTimer)
-    writerDueAt = at
-    writerTimer = setTimeout(writerFire, Math.max(0, at - performance.now()))
-  }
-
-  function writerFire(): void {
-    writerTimer = null
-    if (stopped || !dirty || live) return // a settle asks again when a call ends
-    const now = performance.now()
-    if (now < pauseUntil) return armWriter(pauseUntil)
-    if (now < lastStart + TIMING.statusGapMs) return armWriter(lastStart + TIMING.statusGapMs)
-    sendNow()
-  }
-
-  /** Sends the newest state. The caller has checked that no call is live and the gap and pause have passed. */
-  function sendNow(): void {
-    if (stopped || live) return
-    dirty = false
-    live = true
-    lastStart = performance.now()
-    // Every call carries the whole newest state, the hover text included. It adds no call of its own.
-    const tip = hoverNow()
-    const call: WriterCall = { shown: shownOf(state, tip), timedOut: false, done: false }
-    sentTip = tip
-    const params = {
-      id: STATUS_BAR_ID,
-      text: statusText(state, locale, catPos, pet),
-      tone: toneFor(state),
-      tooltip: tip
-    }
-    let raw: Promise<unknown>
-    try {
-      raw = Promise.resolve(orca.host.call('statusBar.update', params as never))
-    } catch (error) {
-      raw = Promise.reject(error)
-    }
-    raw.then(
-      () => answered(call, null),
-      (error) => answered(call, error ?? new Error('status bar call failed'))
-    )
-    withTimeout(raw, TIMING.hostCallTimeoutMs).catch((error) => {
-      // Given up on. The call may still answer; it no longer holds the live slot.
-      if (call.done || error?.message !== TIMEOUT_MESSAGE || stopped) return
-      call.timedOut = true
-      failed(error)
-    })
-  }
-
-  function answered(call: WriterCall, error: unknown): void {
-    call.done = true
-    if (stopped) return
-    if (call.timedOut) {
-      // Given up on, and now answered: Orca applied what it carried. One send if that differs from the newest
-      // state. That send is a new call, so the check does not repeat unless the state changes again.
-      if (error === null && call.shown !== shownOf(state, hoverNow())) {
-        dirty = true
-        requestSend()
-      }
-      return
-    }
-    live = false
-    if (error === null) {
-      backoffMs = TIMING.statusBackoffBaseMs
-      if (dirty) requestSend()
-      return
-    }
-    failed(error)
-  }
-
-  function failed(error: unknown): void {
-    live = false
-    dirty = true
-    const { pauseMs, backoffMs: next } = writerPauseFor(error, backoffMs)
-    backoffMs = next
-    pauseUntil = performance.now() + pauseMs
-    armWriter(pauseUntil)
-  }
-
-  // The cat moves only while catStepMs says so: a timer exists only then.
-  function syncCat(): void {
-    const step = stopped ? null : catStepMs(state, Date.now())
-    if (step === null) return stopCat()
-    if (stepTimer !== null && stepMs === step) return
-    armStep(step)
-  }
-
-  function armStep(ms: number): void {
-    setStepTimer(ms, ms)
-  }
-
-  /** The step timer fires after `delay`; `ms` is the cat's step, which syncCat compares. */
-  function setStepTimer(delay: number, ms: number): void {
-    if (stepTimer !== null) clearTimeout(stepTimer)
-    stepMs = ms
-    stepTimer = setTimeout(onStep, delay)
-  }
-
-  function stopCat(): void {
-    if (stepTimer !== null) clearTimeout(stepTimer)
-    stepTimer = null
-    stepMs = null
-  }
-
-  function onStep(): void {
-    stepTimer = null
-    stepMs = null
-    if (stopped) return
-    const now = performance.now()
-    const step = catStepMs(state, Date.now())
-    // Still (loading, unreadable, stale, asleep or nobody working): no step and no timer.
-    if (step === null) return
-    // A live call or a pause skips this step: the position stays and nothing queues.
-    if (live || now < pauseUntil) return armStep(step)
-    // Within the gap after the last call the step waits for the gap to end (it is not skipped).
-    const gapLeft = lastStart + TIMING.statusGapMs - now
-    if (gapLeft > 0) return setStepTimer(gapLeft, step)
-    catPos = nextCatPosition(catPos, pet, petsFor(state.working))
-    sendNow()
-    armStep(step)
-  }
-
-  // Bursts of events collapse into one read. The read happens debounce after the last event,
-  // or maxWait after the first unread event, whichever comes first. It never starts sooner than
-  // minReadGapMs after the previous read, so steady events cause about one read per gap.
   function schedule(scope: Scope): void {
     if (stopped) return
     if (scope.all) burst.all = true
@@ -367,7 +200,7 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
     // Pressing the status bar item. The writer sends the new text; nothing is read, and the pet keeps its place.
     orca.commands.register(SWITCH_PET_COMMAND, () => {
       pet = nextPet(pet)
-      statusChanged()
+      writer.changed()
     }),
     orca.events.on('agent.status.changed', (payload) => {
       const id = eventWorkspaceId(payload)
@@ -391,10 +224,8 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
   teardown = () => {
     stopped = true
     reader.close()
-    stopCat()
-    if (writerTimer !== null) clearTimeout(writerTimer)
-    writerTimer = null
-    dirty = false
+    animation.stop()
+    writer.stop()
     if (debounce) clearTimeout(debounce)
     if (reconcileTimer) clearTimeout(reconcileTimer)
     if (watchdog) clearInterval(watchdog)

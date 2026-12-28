@@ -7,21 +7,33 @@ The user-facing description is in the [README](../README.md). Measurements and t
 
 ## Layout
 
-- `src/busy-logic.js`: counting, caps, the read with one retry, speed rules and text. Shared by the worker and the tests.
+The pure logic is split by purpose, and no two modules import each other:
+
+- `src/timing.js`: the timing and limits (`TIMING`, `PET_STEP_MS`), the timeout helper, and the pauses (the writer's
+  `writerPauseFor`, the host's `retryAfterMs`, the full re-read delay `nextReconcileMs`).
+- `src/counts.js`: the counting rules and the published state: which agents are working, waiting or just finished,
+  `makeState`, the staleness rule `effectiveState`, and the speed bucket `animationFor`.
+- `src/reader.js`: the host reads and the sweep: `createReader` (one `workspace.list` and the `agents.list` calls it
+  needs, the call bounds, the retry, the sweep) and `createCoalescer` (one read at a time). The only module that asks
+  the host for workspaces or agents, apart from the status bar writer.
+- `src/track.js`: the pet tiers (`petsFor`), the "∿" track, the pet's step (`petStepMs`) and position, the bar text
+  (`statusText`), its tone (`toneFor`) and the hover text (`tooltipText`).
 - `src/pets.js`: the pets, one table entry each (emoji and direction). A press goes through the table in order.
 - `src/i18n.js`: the words in the eleven languages (one table, the same keys in each) and the language matching, as Orca does it.
-- `src/worker.ts`: reads local agents, keeps the status bar item up to date and switches the pet. Orca runs it for as
-  long as the plugin is enabled, because the manifest has `main` and a status bar item.
+- `src/status-bar-writer.ts`: the one writer of `statusBar.update`. It reads what the bar shows through a small `view`
+  (text, tone, tooltip, the pet's cell) and makes the one host call.
+- `src/pet-animation.ts`: the pet's step timer and position. A step goes through the writer; the animation makes no host call.
+- `src/worker.ts`: connects them: the reader, the writer, the animation, the events, the pet command and `busy.state`.
+  Orca runs it for as long as the plugin is enabled, because the manifest has `main` and a status bar item.
 - `src/*.test.ts`, `src/test-fixtures.ts`: the tests (see [verification.md](verification.md)).
-- `assets/` and the generators `tools/make-sprite.mjs` and `tools/make-orca-sprite.mjs`: pixel art of a cat and an orca
-  from the version that had a panel. Nothing shows them now; see [assets.md](assets.md).
+- `assets/readme/*.svg`: the status bar pictures in the READMEs. See [assets.md](assets.md).
 - `tools/compare-with-orca.mjs`: a read-only comparison of the counts with Orca's own agent states. See [compare-with-orca.md](compare-with-orca.md).
 - `docs/plan.md` (the approved scope, in Traditional Chinese), `docs/section8-findings.md` (what Orca's source says about the
   open questions), `docs/live-test.md` (steps for the live checks), `docs/assets.md` (image origin and licence status).
 
-Where the numbers come from: tier thresholds are `petsFor` in `src/busy-logic.js`; track lengths are `TRACK_WAVES`;
-speeds are `CAT_STEP_MS`; the reading and status-bar timings are `TIMING` in `src/busy-logic.js`; the pets are in
-`src/pets.js`.
+Where the numbers come from: tier thresholds are `petsFor` in `src/track.js`; track lengths are `TRACK_WAVES` (also in
+`src/track.js`); speeds are `PET_STEP_MS` in `src/timing.js`; the reading and status-bar timings are `TIMING` in
+`src/timing.js`; the pets are in `src/pets.js`.
 
 ## Commands for development
 
@@ -31,8 +43,6 @@ Needs Node 20 or newer for the tests. Nothing is installed from npm.
 orca plugin validate .               # manifest, offline
 orca plugin test .                   # unit and worker tests (node:test); runs unsandboxed, so only on code you trust
 orca plugin check .                  # Orca's check of panels and editors (there are none)
-node tools/make-sprite.mjs           # regenerate assets/cat-sheet.png (--preview also writes a 6x copy)
-node tools/make-orca-sprite.mjs      # regenerate assets/orca-sheet.png
 orca plugin dev load .               # load this folder as a development plugin; Orca reloads it on file changes
 orca plugin dev request . busy.state # print the counts and the pet from a loaded development plugin
 ```
@@ -174,10 +184,10 @@ Orca's limit of 64 (measured in [verification.md](verification.md)).
 
 - Pets: `src/pets.js`, a table. Each pet has an emoji and a direction (`barStep`, -1 for left). Both current pets
   face left, so they move left.
-- Pet count from the working count: `petsFor` in `src/busy-logic.js`. Waiting does not count.
+- Pet count from the working count: `petsFor` in `src/track.js`. Waiting does not count.
 - Track: `pets + TRACK_WAVES[pets]` cells, with `∿` (U+223F) for the rest. Pets are spaced evenly. A tier change keeps the
   place, modulo the new track length, and goes out in the same `statusBar.update` as the count that caused it.
-- Speed: `CAT_STEP_MS` (walk 1000 ms, trot 500 ms, sprint 250 ms), chosen by `animationFor`. Zero working is still.
+- Speed: `PET_STEP_MS` (walk 1000 ms, trot 500 ms, sprint 250 ms), chosen by `animationFor`. Zero working is still.
 - A reading that is loading, unreadable, stale, or asleep has no step timer at all.
 - Adding a pet means adding a table entry, and checking its width against the orca (see [verification.md](verification.md)).
   Speeds are not per pet.

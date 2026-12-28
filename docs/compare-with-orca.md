@@ -1,7 +1,7 @@
 # Read-only comparison with Orca's own agent states
 
 `tools/compare-with-orca.mjs` is a check, not part of the plugin. It runs the plugin's own reader
-(`src/busy-logic.js`, `createReader`) over `orca worktree ps --json` through a small adapter, then
+(`src/reader.js`, `createReader`, and `src/counts.js`) over `orca worktree ps --json` through a small adapter, then
 prints only counts beside Orca's own agent states. It prints no workspace names, ids, paths, titles
 or prompts. It never writes to Orca.
 

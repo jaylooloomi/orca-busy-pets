@@ -1,4 +1,4 @@
-// tools/compare-with-orca.mjs loads src/busy-logic.js itself. This runs it on its synthetic fixture (no Orca call).
+// tools/compare-with-orca.mjs loads src/reader.js and src/counts.js itself. This runs it on its synthetic fixture (no Orca call).
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { assert, test } from 'orca/testing'
