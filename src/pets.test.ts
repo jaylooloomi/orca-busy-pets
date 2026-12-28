@@ -57,9 +57,9 @@ describe('pet table', () => {
 })
 
 /** A worker on a fake Orca. No timed re-read, so every call after the first reading is the test's own. */
-async function start(o: { working?: number; blocked?: number; system?: string; results?: Record<string, unknown>; until?: string | null } = {}) {
+async function start(o: { working?: number; blocked?: number; system?: string; results?: Record<string, unknown>; until?: string | null; timing?: Partial<typeof TIMING> } = {}) {
   const saved = { ...TIMING }
-  Object.assign(TIMING, { activeReconcileMs: 60_000, idleReconcileMs: 60_000 })
+  Object.assign(TIMING, { activeReconcileMs: 60_000, idleReconcileMs: 60_000, ...o.timing })
   const fleet = createFleet([A], { 'raw-a': 'active' })
   fleet.setAgents('raw-a', [
     ...Array.from({ length: o.working ?? 0 }, (_, i) => pane(`w${i}`, 'working')),
@@ -87,7 +87,7 @@ async function start(o: { working?: number; blocked?: number; system?: string; r
     reads: () => host.callsOf('workspace.list').length + host.callsOf('agents.list').length,
     async press() {
       const result = await worker.command(PRESS)
-      await wait(10)
+      await wait(TIMING.statusGapMs + 30) // the writer keeps its gap after the previous call
       return result
     },
     async close() {
@@ -115,15 +115,15 @@ test('asleep: starts as the orca; a press shows the cat at once, the next one th
   }
 })
 
-test('a press changes the pet only: same counts, tone and tooltip, no reading published and no call to read', async () => {
+test('a press changes the pet only: same counts and tone, no reading published and no call to read', async () => {
   const s = await start({ blocked: 1 })
   try {
     const before = { bar: s.bars().at(-1)!, state: (await s.worker.request('busy.state')) as object, reads: s.reads(), readings: s.readings.length }
     assert.deepEqual({ ...before.state, updatedAt: 0 }, { status: 'ok', working: 0, waiting: 1, capped: false, animation: 'sleep', updatedAt: 0, pet: 'orca' })
     // Orca shows a command's text result as a message; a press should say nothing.
     assert.equal(await s.press(), undefined)
-    assert.deepEqual(s.bars().at(-1), { ...before.bar, text: before.bar.text.replace(ORCA, CAT) })
-    assert.equal(before.bar.tone, 'warning')
+    // The tooltip was accepted with the first send, so the writer does not repeat it.
+    assert.deepEqual(s.bars().at(-1), { id: 'busy', text: before.bar.text.replace(ORCA, CAT), tone: 'warning' })
     assert.deepEqual(await s.worker.request('busy.state'), { ...before.state, pet: 'cat' })
     assert.equal(s.reads(), before.reads)
     assert.equal(s.readings.length, before.readings)
@@ -146,13 +146,17 @@ test('during a run: a press keeps the place on the track, and the new pet goes o
       await wait(step + step / 2) // one step made, half way to the next
       const at = [...log.at(-1)!.text].indexOf(ORCA)
       assert.equal(at, TRACK_CELLS - 1, `${working} working: one step to the left`)
-      await s.press()
-      assert.equal([...log.at(-1)!.text].indexOf(CAT), at, `${working} working: same place`)
       const from = log.length
-      await wait(step * 2)
-      const cells = log.slice(from).map((l) => [...l.text].indexOf(CAT))
-      assert.deepEqual(cells.slice(0, 2), [at - 1, at - 2], `${working} working`)
-      const gap = log[from + 1].t - log[from].t
+      await s.worker.command(PRESS)
+      await wait(step * 2 + TIMING.statusGapMs * 2)
+      const after = log.slice(from)
+      assert.ok(after.every((l) => l.text.includes(CAT) && !l.text.includes(ORCA)), `${working} working: only the cat after the press`)
+      const cells = after.map((l) => [...l.text].indexOf(CAT))
+      // At a sprint the press can share its send with the step that is due at the same moment.
+      assert.ok(cells[0] === at || (step === TIMING.statusGapMs && cells[0] === at - 1), `${working} working: same place, got ${cells[0]}`)
+      const steps = after.filter((_, i) => i > 0)
+      assert.deepEqual(steps.slice(0, 2).map((l) => [...l.text].indexOf(CAT)), [cells[0] - 1, cells[0] - 2], `${working} working`)
+      const gap = steps[1].t - steps[0].t
       assert.ok(gap >= step * 0.9 && gap <= step * 1.5, `${working} working: gap ${gap} ms, expected about ${step} ms`)
     } finally {
       await s.close()
@@ -175,7 +179,7 @@ test('loading: a press is kept, and the first reading shows the other pet', asyn
     assert.equal(s.text(), 'Busy Pets: loading…')
     await pressed
     for (let i = 0; i < 100 && s.readings.length === 0; i++) await wait(10)
-    await wait(20)
+    await wait(TIMING.statusGapMs + 30)
     assert.equal(s.text(), `${CAT}····· 0 working · 1 waiting`)
   } finally {
     await s.close()
@@ -198,7 +202,7 @@ test('unreadable: a press is kept, the text stays "unable to read", and the next
     broken = false
     await s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'blocked') as never)
     for (let i = 0; i < 250 && s.readings.at(-1)?.status !== 'ok'; i++) await wait(10)
-    await wait(20)
+    await wait(TIMING.statusGapMs + 30)
     assert.equal(s.text(), `${CAT}····· 0 working · 1 waiting`)
   } finally {
     await s.close()
@@ -218,33 +222,97 @@ test('a restarted worker is the orca again: the choice is not stored', async () 
   }
 })
 
-test('a frame of the old pet that lands after a press does not bring it back', async () => {
-  let release: (() => void) | null = null
+/** A status bar whose first call answers with `first()`, and every later one at once. */
+function firstCall(first: (land: () => { ok: true }) => unknown) {
+  const calls: { t: number; text: string }[] = []
   const landed: string[] = []
-  const s = await start({
-    working: 6,
-    results: {
-      'statusBar.update': (params: unknown) => {
-        const p = params as Bar
-        const land = () => (landed.push(p.text), { ok: true })
-        if (p.tone !== undefined || release) return land()
-        return new Promise((resolve) => (release = () => resolve(land())))
-      }
+  const fn = (params: unknown) => {
+    const { text } = params as Bar
+    calls.push({ t: Date.now(), text })
+    const land = () => (landed.push(text), { ok: true as const })
+    return calls.length === 1 ? first(land) : land()
+  }
+  return { calls, landed, results: { 'statusBar.update': fn } }
+}
+
+test('during a live call: a press waits for the answer, then one call shows the other pet', async () => {
+  for (const working of [0, 6]) {
+    let release = () => {}
+    const bar = firstCall((land) => new Promise((resolve) => (release = () => resolve(land()))))
+    const s = await start({ working, blocked: 1, results: bar.results })
+    try {
+      const pressed = s.worker.command(PRESS) // the mock answers a command only once no host call is pending
+      await wait(TIMING.statusGapMs * 2)
+      assert.equal(bar.calls.length, 1, `${working} working: no second call while one is live`)
+      release()
+      await wait(30)
+      assert.equal(bar.calls.length, 2, `${working} working: sent as soon as the live call ends, the gap being over`)
+      assert.ok(bar.landed[0].includes(ORCA) && bar.landed[1].includes(CAT), bar.landed.join(' | '))
+      await pressed
+    } finally {
+      release()
+      await s.close()
     }
-  })
+  }
+})
+
+test('during a pause: a press does not shorten it, and the first call after it shows the other pet', async () => {
+  for (const [error, pause] of [
+    [hostError('unavailable', 'synthetic failure'), 1000],
+    [hostError('rate_limited', 'slow down', 1500), 1500]
+  ] as const) {
+    const bar = firstCall(() => Promise.reject(error))
+    const s = await start({ blocked: 1, results: bar.results })
+    try {
+      await wait(100)
+      await s.worker.command(PRESS)
+      await wait(pause - 300)
+      assert.equal(bar.calls.length, 1, `pause ${pause}: nothing is sent before it ends`)
+      await wait(400)
+      assert.equal(bar.calls.length, 2, `pause ${pause}: one call after it`)
+      assert.ok(bar.calls[1].t - bar.calls[0].t >= pause - 5, `pause ${pause}: ${bar.calls[1].t - bar.calls[0].t} ms`)
+      assert.ok(bar.landed[0].startsWith(CAT), bar.landed[0])
+    } finally {
+      await s.close()
+    }
+  }
+})
+
+test('many quick presses: calls keep the 250 ms gap and end on the right pet', async () => {
+  const bar = firstCall((land) => land())
+  const s = await start({ blocked: 1, results: bar.results })
   try {
-    for (let i = 0; i < 100 && !release; i++) await wait(10)
-    // The mock answers a command only once no host call is pending, so the frame lands before this settles.
-    const pressed = s.press()
-    await wait(20)
-    assert.ok(landed.at(-1)?.includes(CAT), 'the cat is up while the orca frame is still in flight')
-    release!()
-    await pressed
-    assert.ok(landed.some((text) => text.startsWith('·') && text.includes(ORCA)), 'the late orca frame landed')
-    assert.ok(landed.at(-1)?.includes(CAT), landed.at(-1))
+    for (let i = 0; i < 9; i++) {
+      await s.worker.command(PRESS)
+      await wait(60)
+    }
+    await wait(300)
+    assert.ok(bar.calls.length >= 2 && bar.calls.length <= 5, `calls: ${bar.calls.length}`)
+    for (let i = 1; i < bar.calls.length; i++) assert.ok(bar.calls[i].t - bar.calls[i - 1].t >= 249, `gap ${bar.calls[i].t - bar.calls[i - 1].t} ms`)
+    assert.ok(bar.landed.at(-1)!.startsWith(CAT), 'nine presses end on the cat')
   } finally {
-    // Never leave the frame unanswered: a failure above would then hang instead of being reported.
-    release?.()
+    await s.close()
+  }
+})
+
+test('a timed-out call with the old pet that lands after a press does not bring it back', async () => {
+  let release = () => {}
+  const bar = firstCall((land) => new Promise((resolve) => (release = () => resolve(land()))))
+  const s = await start({ blocked: 1, results: bar.results, timing: { hostCallTimeoutMs: 100, statusPauseMinMs: 100, statusBackoffBaseMs: 100 } })
+  try {
+    await wait(350) // the first call is given up, and the retry has shown the orca
+    assert.equal(bar.landed.length, 1)
+    const pressed = s.worker.command(PRESS)
+    await wait(300)
+    assert.ok(bar.landed.at(-1)!.startsWith(CAT), bar.landed.at(-1))
+    release()
+    await pressed
+    await wait(300)
+    assert.ok(bar.landed.at(-2)!.startsWith(ORCA), 'the late call put the orca back')
+    assert.ok(bar.landed.at(-1)!.startsWith(CAT), 'and one more call put the cat back')
+    assert.equal(bar.calls.length, 4)
+  } finally {
+    release()
     await s.close()
   }
 })

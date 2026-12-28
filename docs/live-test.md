@@ -33,7 +33,7 @@ Only run the `--approve` line with the fingerprint Orca printed, after the owner
 | Update within 2 s | Stop or start an agent while watching the status bar with a stopwatch. | The number changes within 2 s of the change in Orca. |
 | Two projects | Start agents in two different projects. | The total counts both projects. |
 | Default pet | Load the plugin and look at the status bar. | `🐋·····` comes first, then the counts, with no "Busy Pets:" prefix. |
-| Press, asleep | With 0 working, press the item. Press again. | 🐈 at once, then 🐋. The numbers do not change. |
+| Press, asleep | With 0 working, press the item. Press again. | 🐈 within about a quarter of a second, then 🐋. The numbers do not change. |
 | Press, during a run | Hold 1 or more working agents and press the item. | The other pet is in the same place and goes on at the same speed. |
 | Press, keyboard | Move the focus to the item with Tab, then press Enter. | The pet changes. |
 | Command palette | Run "Busy Pets: switch pet". | The pet changes. |
@@ -89,7 +89,8 @@ they are copied here, not re-run. The plugin was **not** unloaded after the test
 ## 5. Not run live yet
 
 Nothing of the status-bar-only version has run in the owner's Orca. The tests cover the text in both languages, the step
-rates (real timers, mock host), a press in every state, and the orca after a restart. Not verified:
+rates (real timers, mock host), a press in every state (also during a
+live call and a pause), and the orca after a restart. Not verified:
 
 - how the real status bar draws 🐋, 🐈 and the track;
 - a real press, by mouse and by keyboard, and the command palette;

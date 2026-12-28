@@ -4,23 +4,28 @@
 import type { OrcaWorkerApi } from 'orca/worker'
 import {
   TIMING,
+  TIMEOUT_MESSAGE,
   catStepMs,
   createCoalescer,
   createReader,
-  framePauseFor,
   isLocalRow,
   makeState,
   nextCatPosition,
   nextReconcileMs,
   pickLocale,
   statusText,
-  toneFor
+  toneFor,
+  withTimeout,
+  writerPauseFor
 } from './busy-logic.js'
 import { DEFAULT_PET, nextPet } from './pets.js'
 
 const STATUS_BAR_ID = 'busy'
-
 const SWITCH_PET_COMMAND = 'busy.switchPet'
+const TOOLTIP = 'Busy Pets: how busy your agents are on this computer. Press to switch pet. / 這台電腦上 Agent 的忙碌程度。按一下換動物。'
+
+/** One statusBar.update call the writer made, and the state version it carried. */
+type WriterCall = { version: number; timedOut: boolean; done: boolean }
 
 // Counts and a status only. `busy.state` answers this and the pet.
 export type BusyState = {
@@ -94,16 +99,27 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
   let burst: { all: boolean; ids: Set<string> } = { all: false, ids: new Set() }
   // When the last read started. A new event read waits for the minimum gap after it (review item 2).
   let lastReadAt = 0
-  // The status bar cat (busy-logic.js catStepMs). Its frames send only id and text, one at a time.
-  // barSeq counts full status bar updates, so a frame that answers after one can be replaced.
+  // The status bar: ONE writer. Every statusBar.update carries the complete newest state, read at the moment
+  // it is sent: id, text (with the cat's position), tone, and the tooltip until one send has been accepted.
+  // At most one call is live at a time, and calls are at least TIMING.statusGapMs apart. A count, error or
+  // pet change marks the state dirty and asks for a send. A cat step sends on its tick, or is skipped
+  // when a call is live or the writer is pausing (the position then stays). Within the gap it waits for its end.
+  // A failed or timed-out call stays dirty and waits a pause (busy-logic.js writerPauseFor). A call given up
+  // on is no longer live; if it answers later, it marks the state dirty only when the counts, error or
+  // pet changed since it was sent, so late answers do not chain.
   let catPos = 0
-  let barSeq = 0
-  let frameTimer: ReturnType<typeof setTimeout> | null = null
-  // The step the pending frame timer was armed for; null when it was armed for a pause.
-  let frameStep: number | null = null
-  let frameInFlight = false
-  let framePauseUntil = 0
-  let frameBackoffMs = TIMING.frameBackoffBaseMs
+  // Bumps on every count, error or pet change (not on a cat step, which is a position only).
+  let version = 0
+  let dirty = false
+  let live = false
+  let lastStart = 0
+  let pauseUntil = 0
+  let backoffMs = TIMING.statusBackoffBaseMs
+  let tooltipAccepted = false
+  let writerTimer: ReturnType<typeof setTimeout> | null = null
+  let writerDueAt = 0
+  let stepTimer: ReturnType<typeof setTimeout> | null = null
+  let stepMs: number | null = null
 
   const reader = createReader({
     call: (method, params) => orca.host.call(method as never, params as never) as Promise<any>,
@@ -120,9 +136,11 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
   )
 
   function publish(next: BusyState): void {
+    // Only a change the bar shows asks for a send: a reading that leaves the bar's text and tone as they are sends nothing.
+    const barBefore = barLine(state)
     state = next
     deps.onReading?.(next)
-    pushStatusBar()
+    if (barLine(next) !== barBefore) statusChanged()
     syncCat()
     // Whatever this reading says about the speed, the next full read follows it. A reading that
     // needs faster reads (agents appeared, or the read failed) shortens a longer wait already pending
@@ -130,80 +148,141 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
     armReconcile(nextReconcileMs(state, reader.backoffLeftMs()))
   }
 
-  function pushStatusBar(): void {
-    barSeq += 1
-    void orca.host
-      .call('statusBar.update', {
-        id: STATUS_BAR_ID,
-        text: statusText(state, locale, catPos, pet),
-        tone: toneFor(state),
-        tooltip: 'Busy Pets: how busy your agents are on this computer. Press to switch pet. / 這台電腦上 Agent 的忙碌程度。按一下換動物。'
-      })
-      .catch(() => {
-        // The status bar is optional; the next update tries again.
-      })
+  /** What the bar shows apart from the cat's position: its text at position 0, and its tone. */
+  const barLine = (s: BusyState): string => `${statusText(s, locale, 0, pet)}\u0000${toneFor(s)}`
+
+  /** The newest state changed: a count, error or pet change. Marks dirty and asks for a send. */
+  function statusChanged(): void {
+    version += 1
+    dirty = true
+    if (!stopped) requestSend()
   }
 
-  // The cat moves only while catStepMs says so: a timer exists only then. A timer already armed for the
-  // same step is kept, so a count change does not restart the stride. The position is never reset.
+  /** Asks for a send now, or at the end of the gap, or leaves it to the live call or the pause. */
+  function requestSend(): void {
+    if (live || Date.now() < pauseUntil) return
+    armWriter(Math.max(Date.now(), lastStart + TIMING.statusGapMs))
+  }
+
+  /** One writer timer. A new due time replaces the pending one only when it is earlier. */
+  function armWriter(at: number): void {
+    if (writerTimer !== null && writerDueAt <= at) return
+    if (writerTimer !== null) clearTimeout(writerTimer)
+    writerDueAt = at
+    writerTimer = setTimeout(writerFire, Math.max(0, at - Date.now()))
+  }
+
+  function writerFire(): void {
+    writerTimer = null
+    if (stopped || !dirty || live) return // a settle asks again when a call ends
+    const now = Date.now()
+    if (now < pauseUntil) return armWriter(pauseUntil)
+    if (now < lastStart + TIMING.statusGapMs) return armWriter(lastStart + TIMING.statusGapMs)
+    sendNow()
+  }
+
+  /** Sends the newest state. The caller has checked that no call is live and the gap and pause have passed. */
+  function sendNow(): void {
+    if (stopped || live) return
+    dirty = false
+    live = true
+    lastStart = Date.now()
+    const call: WriterCall = { version, timedOut: false, done: false }
+    const params = {
+      id: STATUS_BAR_ID,
+      text: statusText(state, locale, catPos, pet),
+      tone: toneFor(state),
+      ...(tooltipAccepted ? {} : { tooltip: TOOLTIP })
+    }
+    let raw: Promise<unknown>
+    try {
+      raw = Promise.resolve(orca.host.call('statusBar.update', params as never))
+    } catch (error) {
+      raw = Promise.reject(error)
+    }
+    raw.then(
+      () => answered(call, null),
+      (error) => answered(call, error ?? new Error('status bar call failed'))
+    )
+    withTimeout(raw, TIMING.hostCallTimeoutMs).catch((error) => {
+      // Given up on. The call may still answer; it no longer holds the live slot.
+      if (call.done || error?.message !== TIMEOUT_MESSAGE || stopped) return
+      call.timedOut = true
+      failed(error)
+    })
+  }
+
+  function answered(call: WriterCall, error: unknown): void {
+    call.done = true
+    if (stopped) return
+    if (call.timedOut) {
+      // A late answer: one coalesced send, only if something it showed has since changed.
+      if (call.version !== version) {
+        dirty = true
+        requestSend()
+      }
+      return
+    }
+    live = false
+    if (error === null) {
+      tooltipAccepted = true
+      backoffMs = TIMING.statusBackoffBaseMs
+      if (dirty) requestSend()
+      return
+    }
+    failed(error)
+  }
+
+  function failed(error: unknown): void {
+    live = false
+    dirty = true
+    const { pauseMs, backoffMs: next } = writerPauseFor(error, backoffMs)
+    backoffMs = next
+    pauseUntil = Date.now() + pauseMs
+    armWriter(pauseUntil)
+  }
+
+  // The cat moves only while catStepMs says so: a timer exists only then.
   function syncCat(): void {
     const step = stopped ? null : catStepMs(state, Date.now())
-    if (step === null) return stopFrames()
-    if (frameTimer !== null && frameStep === step) return
-    armFrame(step, step)
+    if (step === null) return stopCat()
+    if (stepTimer !== null && stepMs === step) return
+    armStep(step)
   }
 
-  function armFrame(delay: number, forStep: number | null): void {
-    if (frameTimer !== null) clearTimeout(frameTimer)
-    frameStep = forStep
-    frameTimer = setTimeout(onFrame, delay)
+  function armStep(ms: number): void {
+    setStepTimer(ms, ms)
   }
 
-  function stopFrames(): void {
-    if (frameTimer !== null) clearTimeout(frameTimer)
-    frameTimer = null
-    frameStep = null
+  /** The step timer fires after `delay`; `ms` is the cat's step, which syncCat compares. */
+  function setStepTimer(delay: number, ms: number): void {
+    if (stepTimer !== null) clearTimeout(stepTimer)
+    stepMs = ms
+    stepTimer = setTimeout(onStep, delay)
   }
 
-  function onFrame(): void {
-    frameTimer = null
-    frameStep = null
+  function stopCat(): void {
+    if (stepTimer !== null) clearTimeout(stepTimer)
+    stepTimer = null
+    stepMs = null
+  }
+
+  function onStep(): void {
+    stepTimer = null
+    stepMs = null
     if (stopped) return
     const now = Date.now()
     const step = catStepMs(state, now)
-    // Still (loading, unreadable, stale, asleep or nobody working): no frame and no timer.
+    // Still (loading, unreadable, stale, asleep or nobody working): no step and no timer.
     if (step === null) return
-    if (now < framePauseUntil) return armFrame(framePauseUntil - now, null)
-    // The last frame has not answered yet: skip this one, never two in flight.
-    if (frameInFlight) return armFrame(step, step)
-    sendFrame()
-    armFrame(step, step)
-  }
-
-  function sendFrame(): void {
+    // A live call or a pause skips this step: the position stays and nothing queues.
+    if (live || now < pauseUntil) return armStep(step)
+    // Within the gap after the last call the step waits for the gap to end (it is not skipped).
+    const gapLeft = lastStart + TIMING.statusGapMs - now
+    if (gapLeft > 0) return setStepTimer(gapLeft, step)
     catPos = nextCatPosition(catPos, pet)
-    const text = statusText(state, locale, catPos, pet)
-    const seq = barSeq
-    frameInFlight = true
-    void orca.host
-      .call('statusBar.update', { id: STATUS_BAR_ID, text })
-      .then(
-        () => {
-          frameBackoffMs = TIMING.frameBackoffBaseMs
-        },
-        (error) => {
-          // Rate limited or failed: pause (retryAfterMs when given), then carry on later.
-          const { pauseMs, backoffMs } = framePauseFor(error, frameBackoffMs)
-          framePauseUntil = Date.now() + pauseMs
-          frameBackoffMs = backoffMs
-        }
-      )
-      .finally(() => {
-        frameInFlight = false
-        // A full update went out while this frame was in flight: the frame may have landed after it,
-        // so the bar gets the current text again. Newer counts and errors always win.
-        if (!stopped && barSeq !== seq) pushStatusBar()
-      })
+    sendNow()
+    armStep(step)
   }
 
   // Bursts of events collapse into one read. The read happens debounce after the last event,
@@ -253,10 +332,10 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
   orca.panels.handle('busy.state', async () => ({ ...state, pet }))
 
   const subscriptions = [
-    // Pressing the status bar item. The text changes at once; nothing is read, and the pet keeps its place.
+    // Pressing the status bar item. The writer sends the new text; nothing is read, and the pet keeps its place.
     orca.commands.register(SWITCH_PET_COMMAND, () => {
       pet = nextPet(pet)
-      pushStatusBar()
+      statusChanged()
     }),
     orca.events.on('agent.status.changed', (payload) => {
       const id = eventWorkspaceId(payload)
@@ -278,7 +357,10 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
 
   teardown = () => {
     stopped = true
-    stopFrames()
+    stopCat()
+    if (writerTimer !== null) clearTimeout(writerTimer)
+    writerTimer = null
+    dirty = false
     if (debounce) clearTimeout(debounce)
     if (reconcileTimer) clearTimeout(reconcileTimer)
     if (watchdog) clearInterval(watchdog)

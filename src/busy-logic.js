@@ -40,10 +40,15 @@ export const TIMING = {
   backoffMaxMs: 30000,
   maxInFlight: 8,
   abandonAfterMs: 30000,
-  // Status bar cat: after a failed frame, no frame until the pause ends. The pause is retryAfterMs when
-  // the host gives one; otherwise it starts at frameBackoffBaseMs and doubles up to frameBackoffMaxMs.
-  frameBackoffBaseMs: 2000,
-  frameBackoffMaxMs: 30000
+  // The status bar writer (worker.ts): one call at a time, at least statusGapMs between calls. A failed or
+  // timed-out call waits a pause of max(retryAfterMs or the backoff, statusPauseMinMs); the backoff starts at
+  // statusBackoffBaseMs, doubles on each failure up to statusBackoffMaxMs, and is reset by a success.
+  // retryAfterMs is capped at statusRetryAfterMaxMs.
+  statusGapMs: 250,
+  statusPauseMinMs: 1000,
+  statusBackoffBaseMs: 1000,
+  statusBackoffMaxMs: 30000,
+  statusRetryAfterMaxMs: 60000
 }
 
 /** The message of the error `withTimeout` rejects with. */
@@ -417,14 +422,16 @@ export function retryAfterMsOf(error) {
 }
 
 /**
- * How a failed cat frame pauses. `retryAfterMs` is respected when present; otherwise the pause is the
- * current backoff, which then doubles up to TIMING.frameBackoffMaxMs. Returns the pause and the backoff
- * to use next time.
+ * The pause after a failed or timed-out status bar call, and the backoff for the next one (see TIMING.status*).
+ * `retryAfterMs` is used when the host gives it (capped), never shorter than statusPauseMinMs.
  */
-export function framePauseFor(error, backoffMs) {
+export function writerPauseFor(error, backoffMs) {
   const retry = retryAfterMsOf(error)
-  if (retry !== null) return { pauseMs: retry, backoffMs: TIMING.frameBackoffBaseMs }
-  return { pauseMs: backoffMs, backoffMs: Math.min(backoffMs * 2, TIMING.frameBackoffMaxMs) }
+  const wait = retry !== null ? Math.min(retry, TIMING.statusRetryAfterMaxMs) : backoffMs
+  return {
+    pauseMs: Math.max(wait, TIMING.statusPauseMinMs),
+    backoffMs: Math.min(backoffMs * 2, TIMING.statusBackoffMaxMs)
+  }
 }
 
 /** Status bar tone for a state. */
