@@ -42,13 +42,13 @@ Only run the `--approve` line with the fingerprint Orca printed, after the owner
 | Steps | Hold 1–2 working agents for 20 s, then 3–5, then 6 or more, with a stopwatch or a count of the moves. | About 1, 2 and 4 steps a second, at most 4 a second, right to left. Record the observed rate; the timer is not exact. |
 | Still | Hold 0 working but 1 or more waiting. | The pet is still and the item keeps its warning tone. |
 | Light and dark | Switch Orca's theme. | The text and both pets are readable in both. |
-| Language | Compare the text with the system language. | It follows the system, also when Orca's own language differs (README "Limits"). |
+| Language | Compare the text with the system language. | It follows the system, also when Orca's own language differs (architecture.md, "Limits of Orca's plugin API"). |
 | Reduced motion | Turn on "Reduce motion" in Windows. | Known limit: the pet keeps moving, because the worker cannot read this setting. Record what you see. |
 | Read failure, stale reading, backoff | Not forced live. Do not stop the plugin or make Orca slow in the owner's Orca. | "unable to read" shows, never 0. Covered by tests; recorded as not verified live. |
-| Limit: restored agents (README "Limits") | Quit Orca with agents working, start it again, and watch the status bar for 2 minutes. Compare with the sidebar after each minute. | Not a fail if the count runs high until each agent reports. Record how long it lasts and what the sidebar showed. |
-| Limit: closed pane (README "Limits") | Close one working agent's pane. Start a stopwatch. | The count drops within 5 s while anything is counted. If it takes longer, record it; it is a limit, not a fail. |
+| Limit: restored agents (architecture.md, "Limits of Orca's plugin API") | Quit Orca with agents working, start it again, and watch the status bar for 2 minutes. Compare with the sidebar after each minute. | Not a fail if the count runs high until each agent reports. Record how long it lasts and what the sidebar showed. |
+| Limit: closed pane (architecture.md, "Limits of Orca's plugin API") | Close one working agent's pane. Start a stopwatch. | The count drops within 5 s while anything is counted. If it takes longer, record it; it is a limit, not a fail. |
 | Git worktree with an identity (review F1) | Start one agent in a git worktree (not a folder). Watch the count with a stopwatch. | The count changes within 2 s. Orca's event names the raw workspace id, while the list uses `identity:<key>`; this checks that the plugin maps one to the other. |
-| Limit: worker stopped (README "Limits") | Not run. Stopping or disabling the plugin is a change to the owner's Orca. | What Orca does to the text when a plugin stops is not verified. |
+| Limit: worker stopped (architecture.md, "Limits of Orca's plugin API") | Not run. Stopping or disabling the plugin is a change to the owner's Orca. | What Orca does to the text when a plugin stops is not verified. |
 | Counts beside Orca's states (read-only, no load needed) | Run `node tools/compare-with-orca.mjs --runs 3` while agents are working. It reads `orca worktree ps --json` and prints only counts. | Plugin working and waiting match the visible workspaces' agent states in each run. Chat agents with no terminal are included. |
 
 ## 3. Unload
