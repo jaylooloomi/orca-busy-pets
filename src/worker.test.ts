@@ -7,7 +7,7 @@
 // gap, one live call, failures and pauses, late answers, position, deactivate.
 import { assert, hostError, mockHost, mountWorker, test } from 'orca/testing'
 import * as main from './worker'
-import { CAT_STEP_MS, TIMING } from './busy-logic.js'
+import { CAT_STEP_MS, TIMING, TRACK_CELLS } from './busy-logic.js'
 import { DEFAULT_PET, PETS } from './pets.js'
 import { chat, createFleet, pane, type WorkspaceSpec } from './test-fixtures'
 
@@ -141,7 +141,7 @@ test('counts each local workspace from its own rows, excludes remote, publishes 
     )
     const bar = lastBar(s.host)
     assert.equal(bar.id, 'busy')
-    assert.equal(bar.text, '🐋····· 2 working · 1 waiting')
+    assert.equal(bar.text, '🐋~~~~~~~~~~~ 2 working · 1 waiting')
     assert.equal(bar.tone, 'warning')
     assert.deepEqual(s.worker.refusals, [])
   } finally {
@@ -360,7 +360,7 @@ test('a capped workspace (50 rows) publishes capped counts and "50+" text', asyn
     const last = lastPayload(s.worker)!
     assert.equal(last.capped, true)
     assert.equal(last.working, 50)
-    assert.equal(lastBar(s.host).text, '🐋····· 50+ working · 0+ waiting')
+    assert.equal(lastBar(s.host).text, '🐋~~~~~~~~~~~ 50+ working · 0+ waiting')
   } finally {
     await s.close()
   }
@@ -437,8 +437,8 @@ test('events 300 ms apart cause about one read per minimum gap, not one per even
 
 // Start language (the worker reads the computer's language itself; no storage, no permission).
 // The zh-TW text for a 'blocked' agent in one workspace: 0 working, 1 waiting.
-const ZH_BLOCKED = '🐋····· 0 個工作中・1 個等你'
-const EN_BLOCKED = '🐋····· 0 working · 1 waiting'
+const ZH_BLOCKED = '🐋~~~~~~~~~~~ 0 個工作中・1 個等你'
+const EN_BLOCKED = '🐋~~~~~~~~~~~ 0 working · 1 waiting'
 
 async function firstTextWithSystem(system: () => string) {
   const fleet = createFleet([LEGACY], { 'raw-legacy': 'permission' })
@@ -922,7 +922,7 @@ test('the cat keeps its position across speed and count changes: each send is th
     assert.ok(cells.length >= 6, `sends with the cat: ${cells.length}`)
     for (let i = 1; i < cells.length; i++) {
       const prev = cells[i - 1]
-      assert.ok(cells[i] === prev || cells[i] === (prev + 5) % 6, `cell ${prev} then ${cells[i]}`)
+      assert.ok(cells[i] === prev || cells[i] === (prev + TRACK_CELLS - 1) % TRACK_CELLS, `cell ${prev} then ${cells[i]}`)
     }
   } finally {
     await s.close()

@@ -176,7 +176,7 @@ describe('published state', () => {
   test('an ok reading carries the speed bucket', () => {
     const state = makeState({ working: 6, waiting: 1, capped: false }, 2)
     assert.deepEqual(state, { status: 'ok', working: 6, waiting: 1, capped: false, animation: 'sprint', updatedAt: 2 })
-    assert.equal(statusText(state), '🐋····· 6 working · 1 waiting')
+    assert.equal(statusText(state), '🐋~~~~~~~~~~~ 6 working · 1 waiting')
   })
 
   test('locale: Traditional Chinese for zh tags, English otherwise', () => {
@@ -391,7 +391,7 @@ describe('cap and minimum totals', () => {
     const agents = Array.from({ length: 50 }, (_, i) => ({ terminalId: `t${i}`, state: 'working' }))
     const counts = countAgents([{ workspaceId: 'ws-a', agents }])
     assert.deepEqual(counts, { working: 50, waiting: 0, capped: true })
-    assert.equal(statusText(makeState(counts, 1)), '🐋····· 50+ working · 0+ waiting')
+    assert.equal(statusText(makeState(counts, 1)), '🐋~~~~~~~~~~~ 50+ working · 0+ waiting')
   })
 
   test('49 rows is not capped', () => {
@@ -768,7 +768,7 @@ describe('coalescing: a request during a read is not lost (review M3)', () => {
 describe('status text locale', () => {
   test('Traditional Chinese text for zh-TW', () => {
     const state = makeState({ working: 2, waiting: 0, capped: false }, 1)
-    assert.equal(statusText(state, 'zh-TW'), '🐋····· 2 個工作中・0 個等你')
+    assert.equal(statusText(state, 'zh-TW'), '🐋~~~~~~~~~~~ 2 個工作中・0 個等你')
     assert.equal(statusText(makeState(null, 1), 'zh-TW'), '忙碌小寵物：無法讀取')
   })
 })
@@ -777,13 +777,13 @@ describe('status bar cat: text', () => {
   const cats = (text: string) => [...text].filter((c) => c === PET).length
   const ok = (working: number, waiting: number, capped = false) => makeState({ working, waiting, capped }, 1)
 
-  test('the track is six cells: one pet (U+1F40B by default, one code point, no variation selector) and "·" in the rest', () => {
+  test('the track is twelve cells: one pet (U+1F40B by default, one code point, no variation selector) and "~" in the rest', () => {
     assert.equal(PET.codePointAt(0), 0x1f40b)
     assert.equal([...PET].length, 1)
-    assert.equal(TRACK_CELLS, 6)
+    assert.equal(TRACK_CELLS, 12)
     for (let p = 0; p < TRACK_CELLS; p++) {
       const track = catTrack(p)
-      assert.equal([...track].length, 6, `cells at ${p}`)
+      assert.equal([...track].length, 12, `cells at ${p}`)
       assert.equal(cats(track), 1)
       assert.equal([...track][p], PET)
       assert.equal(track.includes('\uFE0F'), false)
@@ -792,10 +792,10 @@ describe('status bar cat: text', () => {
   })
 
   test('ok text in both languages, at the start and in the middle of the track', () => {
-    assert.equal(statusText(ok(2, 0)), '🐋····· 2 working · 0 waiting')
-    assert.equal(statusText(ok(2, 0), 'zh-TW'), '🐋····· 2 個工作中・0 個等你')
-    assert.equal(statusText(ok(0, 1), 'zh-TW', 3), '···🐋·· 0 個工作中・1 個等你')
-    assert.equal(statusText(ok(0, 1), 'en', 5), '·····🐋 0 working · 1 waiting')
+    assert.equal(statusText(ok(2, 0)), '🐋~~~~~~~~~~~ 2 working · 0 waiting')
+    assert.equal(statusText(ok(2, 0), 'zh-TW'), '🐋~~~~~~~~~~~ 2 個工作中・0 個等你')
+    assert.equal(statusText(ok(0, 1), 'zh-TW', 3), '~~~🐋~~~~~~~~ 0 個工作中・1 個等你')
+    assert.equal(statusText(ok(0, 1), 'en', 11), '~~~~~~~~~~~🐋 0 working · 1 waiting')
   })
 
   test('every state in both languages is at most 64 characters, even with large capped counts', () => {
@@ -808,7 +808,8 @@ describe('status bar cat: text', () => {
       sprint: ok(6, 0),
       waiting: ok(0, 2),
       capped: ok(50, 50, true),
-      huge: ok(10 ** 15, 10 ** 15, true)
+      // 14 digits each: the longest English text, 62 code points (63 UTF-16 units). 15 digits make it 65 units.
+      huge: ok(10 ** 14 - 1, 10 ** 14 - 1, true)
     }
     for (const locale of ['en', 'zh-TW']) {
       for (const [name, state] of Object.entries(states)) {
@@ -859,7 +860,7 @@ describe('status bar cat: speed and stillness', () => {
   test('the cat moves right to left and wraps from the first cell to the last', () => {
     const seen = [0]
     for (let i = 0; i < 7; i++) seen.push(nextCatPosition(seen[seen.length - 1]))
-    assert.deepEqual(seen, [0, 5, 4, 3, 2, 1, 0, 5])
+    assert.deepEqual(seen, [0, 11, 10, 9, 8, 7, 6, 5])
   })
 })
 

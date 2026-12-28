@@ -8,11 +8,11 @@ plugin. It has no sidebar tab or panel: the status bar item is all of it.
 
 ## What it shows
 
-`🐋····· 2 working · 0 waiting`
+`~~~🐋~~~~~~~~ 2 working · 0 waiting`
 
 - How many agents are **working** on this computer, across all local workspaces.
 - How many agents are **waiting for you** (blocked, or waiting for input). Both numbers always show. Above 0, the item takes Orca's warning tone.
-- The pet, on a track of six cells. It faces left, so it moves from right to left and wraps around. It keeps its place
+- The pet, on a track of twelve cells. The orca swims over sea waves (`~`), and the cat walks on `·`. It faces left, so it moves from right to left and wraps around. It keeps its place
   when the speed or the counts change. Its speed follows the working count:
 
 | Working agents | The pet |
@@ -222,11 +222,11 @@ Agent 越忙，小虎鯨（或小貓）動得越快。這是 Orca 的外掛，�
 
 ## 顯示什麼
 
-`🐋····· 2 個工作中・0 個等你`
+`~~~🐋~~~~~~~~ 2 個工作中・0 個等你`
 
 - 這台電腦上所有本機工作區中，**工作中**的 Agent 數量。
 - **等你**的 Agent 數量（被擋住，或在等你回覆）。兩個數字都會一直顯示；只要有 Agent 在等你，狀態列項目就會變成警示色。
-- 寵物在六格長的軌道上移動。牠面向左邊，所以從右往左走，走到底會從右邊重新出現。速度或數字改變時，牠會從原來的位置繼續走。工作中的 Agent 越多，走得越快：
+- 寵物在十二格長的軌道上移動。小虎鯨在海浪（`~`）上游，小貓走在 `·` 上。牠面向左邊，所以從右往左走，走到底會從右邊重新出現。速度或數字改變時，牠會從原來的位置繼續走。工作中的 Agent 越多，走得越快：
 
 | 工作中的 Agent | 寵物 |
 |---|---|
