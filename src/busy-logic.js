@@ -589,12 +589,12 @@ export function createCoalescer(read, publish) {
 
 /**
  * How many pets swim on the track for a working count. Waiting does not count. Zero working is one pet, still.
- * The tiers are the owner's: 1 to 10, 11 to 50, 51 to 100, 101 to 500, and above 500 (5).
+ * The tiers are the owner's: 0 to 9, 10 to 49, 50 to 100, 101 to 500, and above 500 (5).
  * @param {number} working
  * @returns {1 | 2 | 3 | 4 | 5}
  */
 export function petsFor(working) {
-  return working > 500 ? 5 : working > 100 ? 4 : working > 50 ? 3 : working > 10 ? 2 : 1
+  return working > 500 ? 5 : working > 100 ? 4 : working >= 50 ? 3 : working >= 10 ? 2 : 1
 }
 
 /**

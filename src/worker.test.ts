@@ -362,7 +362,7 @@ test('a capped workspace (50 rows) publishes capped counts and "50+" text', asyn
     const last = lastPayload(s.worker)!
     assert.equal(last.capped, true)
     assert.equal(last.working, 50)
-    assert.equal(lastBar(s.host).text, '🐋∿∿∿∿∿∿🐋∿∿∿∿∿∿ 50+ working · 0+ waiting')
+    assert.equal(lastBar(s.host).text, '🐋∿∿∿∿🐋∿∿∿∿🐋∿∿∿∿ 50+ working · 0+ waiting')
   } finally {
     await s.close()
   }
@@ -955,27 +955,27 @@ test('the cat keeps its position across speed and count changes: each send is th
 
 const petsIn = (text: string) => [...text].filter((c) => c === PET).length
 
-test('the pets change tier in the same send as the count that caused it: 6 working is one pet, 11 two, and 10 one again', async () => {
+test('the pets change tier in the same send as the count that caused it: 6 working is one pet, 10 two, and 9 one again', async () => {
   const fleet = working(6)
   const bar = barLog()
   const s = await start({ ...fleet.results, 'statusBar.update': bar.fn }, quiet)
   try {
     await firstReading(s.worker)
     await wait(300)
-    fleet.setAgents('raw-a', Array.from({ length: 11 }, (_, i) => pane(`t${i}`, 'working')))
-    await s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'working') as never)
-    await until(s.worker, (p) => p.working === 11, 'up to 11')
-    await wait(400)
-    const up = bar.log.findIndex((c) => c.params.text.includes(' 11 working'))
-    assert.ok(up >= 0, 'a send shows 11 working')
-    assert.equal(petsIn(bar.log[up].params.text), petsFor(11), 'the same send has the two pets of its tier')
-    assert.equal(bar.log[up].params.text.length, catTrack(0, DEFAULT_PET, 2).length + ' 11 working · 0 waiting'.length)
     fleet.setAgents('raw-a', Array.from({ length: 10 }, (_, i) => pane(`t${i}`, 'working')))
     await s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'working') as never)
-    await until(s.worker, (p) => p.working === 10, 'down to 10')
+    await until(s.worker, (p) => p.working === 10, 'up to 10')
     await wait(400)
-    const down = bar.log.findIndex((c, i) => i > up && c.params.text.includes(' 10 working'))
-    assert.ok(down > up, 'a send shows 10 working after the change')
+    const up = bar.log.findIndex((c) => c.params.text.includes(' 10 working'))
+    assert.ok(up >= 0, 'a send shows 10 working')
+    assert.equal(petsIn(bar.log[up].params.text), petsFor(10), 'the same send has the two pets of its tier')
+    assert.equal(bar.log[up].params.text.length, catTrack(0, DEFAULT_PET, 2).length + ' 10 working · 0 waiting'.length)
+    fleet.setAgents('raw-a', Array.from({ length: 9 }, (_, i) => pane(`t${i}`, 'working')))
+    await s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'working') as never)
+    await until(s.worker, (p) => p.working === 9, 'down to 9')
+    await wait(400)
+    const down = bar.log.findIndex((c, i) => i > up && c.params.text.includes(' 9 working'))
+    assert.ok(down > up, 'a send shows 9 working after the change')
     assert.equal(petsIn(bar.log[down].params.text), 1, 'the same send has one pet again')
     // No send mixes a count with another tier: every send's pets are the tier of the count it shows.
     for (const c of bar.log) {

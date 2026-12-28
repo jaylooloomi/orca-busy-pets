@@ -388,7 +388,7 @@ describe('cap and minimum totals', () => {
     const agents = Array.from({ length: 50 }, (_, i) => ({ terminalId: `t${i}`, state: 'working' }))
     const counts = countAgents([{ workspaceId: 'ws-a', agents }])
     assert.deepEqual(counts, { working: 50, waiting: 0, done: 0, capped: true })
-    assert.equal(statusText(makeState(counts, 1)), '🐋∿∿∿∿∿∿🐋∿∿∿∿∿∿ 50+ working · 0+ waiting', '50 is the top of the two-pet tier')
+    assert.equal(statusText(makeState(counts, 1)), '🐋∿∿∿∿🐋∿∿∿∿🐋∿∿∿∿ 50+ working · 0+ waiting', '50 starts the three-pet tier')
   })
 
   test('49 rows is not capped', () => {
@@ -815,9 +815,9 @@ describe('status bar cat: text', () => {
     assert.equal(catTrack(0, DEFAULT_PET, 1), `${PET}${WAVE.repeat(11)}`)
   })
 
-  test('the tiers by working count: 1 to 10 is one pet, 11 to 50 two, 51 to 100 three, 101 to 500 four, over 500 five', () => {
+  test('the tiers by working count: 0 to 9 is one pet, 10 to 49 two, 50 to 100 three, 101 to 500 four, over 500 five', () => {
     const pairs: [number, number][] = [
-      [0, 1], [1, 1], [9, 1], [10, 1], [11, 2], [49, 2], [50, 2], [51, 3], [99, 3], [100, 3],
+      [0, 1], [1, 1], [9, 1], [10, 2], [11, 2], [49, 2], [50, 3], [51, 3], [99, 3], [100, 3],
       [101, 4], [499, 4], [500, 4], [501, 5], [9998, 5], [9999, 5], [10 ** 6, 5]
     ]
     for (const [working, pets] of pairs) assert.equal(petsFor(working), pets, `working ${working}`)
