@@ -26,7 +26,7 @@ nav,footer,.row,.tools{justify-content:space-between}
 nav{padding:20px 0;font-size:15px}
 .brand{font-size:23px;letter-spacing:-1px;gap:9px}
 svg{width:46px;height:40px;vertical-align:middle}
-nav button{padding:7px}
+
 .cta{background:var(--button);color:white;padding:9px 19px;text-decoration:none;border-radius:30px}
 header{text-align:center;margin:45px auto 34px}
 h1,h2,h3,p{margin:0}
@@ -34,8 +34,7 @@ h1{font-size:clamp(34px,5vw,72px);line-height:1.15;letter-spacing:-.052em;text-w
 :lang(zh-Hant) h1{letter-spacing:-.035em}
 em{font-style:normal;color:var(--blue)}
 p{color:var(--muted);text-wrap:pretty}
-header p span{display:inline-block}
-header p span:first-child{display:block}
+
 header p{margin:18px auto 0;max-width:680px;font-size:20px;text-wrap:balance}
 article{border:1px solid var(--line);border-radius:26px;box-shadow:0 12px 32px #073e5a0c}
 .scene{background:var(--sea);border-radius:25px 25px 0 0;padding:18px 3% 24px;text-align:center}
@@ -82,7 +81,7 @@ nav .row{gap:5px}
 .cta{padding:7px 12px}
 header{margin:34px auto 26px}
 header p{font-size:17px}
-header p span{display:block}
+
 h1 em{display:block}
 .scene{padding:14px 10px 18px}
 .row,small{font-size:13px}
@@ -96,6 +95,46 @@ section{margin-top:44px}
 #tiers div{display:flex;align-items:center;justify-content:space-between;margin:4px 0;padding:3px 14px}
 #tiers svg{width:34px}
 footer{flex-wrap:wrap}
+}
+
+[data-copy],.reserve{display:grid;align-items:center}
+[data-copy]>span,.reserve>*{grid-area:1/1}
+[data-copy]>span:not(.active),.reserve>[aria-hidden]{visibility:hidden}
+span[lang]{word-break:normal;line-break:auto}
+span:lang(ko){word-break:keep-all}
+span:lang(ja),span:lang(zh){line-break:strict}
+select{width:140px;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:8px;cursor:pointer}
+.cta{text-align:center}
+#pause{flex:none;width:8em;text-align:right}
+.scene .row{text-align:left}
+#ocean{aspect-ratio:324/52}
+#work{max-width:100%}
+.ticks span{width:26px}
+#counts,.reserve,#bar{font-variant-numeric:tabular-nums}
+#track{width:260px;line-height:26px}
+#bar{display:flex;justify-content:center;align-items:center}
+.tools{display:grid;grid-template-columns:1fr 1fr}
+.tools>label{justify-content:space-between}
+input[role=switch]{flex:none}
+#tiers>div>div{display:flex;justify-content:center}
+#sample{align-self:center}
+.pair .reserve{font-size:15px;font-weight:bold;min-height:40px}
+summary[data-copy]{display:list-item}
+summary[data-copy]>span:not(.active){display:none}
+footer{display:grid;grid-template-columns:auto 1fr auto;text-align:center}
+@media(max-width:760px){
+.tools,footer{grid-template-columns:100%}
+#bar{flex-direction:column}
+#tiers>div>div{width:55%;justify-content:end}
+}
+@media(max-width:440px){
+nav{gap:4px}
+.brand svg{display:none}
+select{padding:6px 2px;width:102px}
+.cta{padding:7px}
+}
+@media(max-width:370px){
+nav{flex-direction:column}
 }
 </style>
 <body>
@@ -116,73 +155,73 @@ footer{flex-wrap:wrap}
 </g></defs></svg>
 <nav>
 <strong class="brand"><svg viewBox="-22 -20 48 40" aria-hidden="true"><use href="#whale"/></svg>Busy Pets</strong>
-<div class="row"><button id="language" data-zh="EN">繁中</button><a class="cta" href="#install" data-zh="安裝 ↓">Install ↓</a></div>
+<div class="row"><select id="language" aria-label="Language"></select><a class="cta" href="#install" data-copy="install">Install ↓</a></div>
 </nav>
 <main>
 <header>
-<h1 data-zh="Agent 有多忙？<em>一眼就知道</em>">Busy agents. <em>One glance.</em></h1>
-<p data-zh="<span>同時跑很多 Agent，不用切換畫面。</span><span>看看 Orca 底部的寵物，</span><span>就知道有幾個在忙、有沒有人在等你。</span>">See how many agents are working and whether anyone needs you, right in Orca’s status bar. No switching screens.</p>
+<h1 data-copy="heading">Busy agents. <em>One glance.</em></h1>
+<p data-copy="intro">See how many agents are working and whether anyone needs you, right in Orca’s status bar. No switching screens.</p>
 </header>
 <article>
 <div class="scene">
-<div class="row"><span data-zh="互動示範 · 模擬資料">Interactive demo · Sample data</span><button id="pause"></button></div>
+<div class="row"><span data-copy="demo">Interactive demo · Sample data</span><button id="pause"></button></div>
 <button id="swim"><svg id="ocean" aria-hidden="true"></svg><span id="counts"></span></button>
-<small data-zh="滑鼠移上去看數字，點一下換寵物">Hover for details · Press to switch pets</small>
+<small data-copy="hint">Hover for details · Press to switch pets</small>
 </div>
 <button id="bar"><span id="track"></span><span id="actual"></span></button>
 <div class="tools">
 <div class="scale">
-<label for="work" data-zh="工作中的 Agent">Working agents</label>
+<label for="work" data-copy="working">Working agents</label>
 <input type="range" id="work" min="0" max="7" value="4">
 <div class="ticks" aria-hidden="true"></div>
 </div>
-<label><span data-zh="有人等你回覆">Someone’s waiting for you</span><input type="checkbox" role="switch" id="wait"></label>
+<label><span data-copy="waiting">Someone’s waiting for you</span><input type="checkbox" role="switch" id="wait"></label>
 </div>
 </article>
 <section>
-<h2 data-zh="越多 Agent 在忙，寵物就越多">More agents, more pets</h2>
-<p data-zh="沒人在忙時，寵物就休息。1～2 個工作中，每秒游一步。3～5 個，每秒兩步。6 個以上，每秒四步。">Pets rest at zero. With 1–2 agents working they move once a second, twice with 3–5 and four times with 6 or more.</p>
+<h2 data-copy="more">More agents, more pets</h2>
+<p data-copy="speed">Pets rest at zero. With 1–2 agents working they move once a second, twice with 3–5 and four times with 6 or more.</p>
 <div id="tiers"></div>
 <div class="pair">
-<div><strong id="sample" style="display:block;line-height:40px;font-size:15px"></strong>
-<h3 data-zh="移上去看三個數字">Hover for three counts</h3>
-<p data-zh="「剛完成」只算過去 24 小時內完成的 Agent，不含 bot 家目錄裡的 Agent。">“Just done” covers the last 24 hours and excludes agents in bot home directories.</p></div>
+<div><strong id="sample" style="font-size:15px"></strong>
+<h3 data-copy="hover">Hover for three counts</h3>
+<p data-copy="recent">“Just done” covers the last 24 hours and excludes agents in bot home directories.</p></div>
 <div><div id="both" aria-hidden="true"></div>
-<h3 data-zh="點一下，鯨魚換成長頸龍">Press to swap pets</h3>
-<p data-zh="再點一下就換回來。位置、速度和數字都不變。">Switch between whale and sauropod without changing position, speed or counts.</p></div>
+<h3 data-copy="swap">Press to swap pets</h3>
+<p data-copy="change">Switch between whale and sauropod without changing position, speed or counts.</p></div>
 </div>
 </section>
 <section id="install">
-<h2 data-zh="三步安裝 Busy Pets">Install in three steps</h2>
-<p data-zh="在執行 Orca 的電腦上開啟終端機。需要 Git 和 Orca 1.4.260 以上版本，目前只在 Windows 測試過。">Open a terminal on the computer running Orca. Requires Git and Orca 1.4.260 or later. Tested on Windows only.</p>
+<h2 data-copy="steps">Install in three steps</h2>
+<p data-copy="requires">Open a terminal on the computer running Orca. Requires Git and Orca 1.4.260 or later. Tested on Windows only.</p>
 <ol>
-<li><b data-zh="下載原始碼">Clone the repository</b><code>git clone https://github.com/jaylooloomi/orca-busy-pets.git</code></li>
-<li><b data-zh="檢查外掛">Validate the plugin</b><code>orca plugin validate orca-busy-pets</code></li>
-<li><b data-zh="安裝外掛">Install the plugin</b><code>orca plugin install ./orca-busy-pets</code></li>
+<li><b data-copy="clone">Clone the repository</b><code>git clone https://github.com/jaylooloomi/orca-busy-pets.git</code></li>
+<li><b data-copy="validate">Validate the plugin</b><code>orca plugin validate orca-busy-pets</code></li>
+<li><b data-copy="add">Install the plugin</b><code>orca plugin install ./orca-busy-pets</code></li>
 </ol>
-<p><span data-zh="如果 Orca 要求核准背景程式，請先確認下方權限，再執行 Orca 顯示的完整指令。指令結尾會是">If Orca requests approval for the background worker, review the permissions below and run the command Orca prints ending in</span> <code>--approve &lt;fingerprint&gt;</code></p>
+<p data-copy="approve">If Orca requests approval for the background worker, review the permissions below and run the command Orca prints ending in <code>--approve &lt;fingerprint&gt;</code></p>
 </section>
 <section>
-<h2 data-zh="只在本機讀取，不連網">Local only. No network requests.</h2>
-<p data-zh="不寫入磁碟、不留紀錄，也不控制 Agent。Orca 核准畫面列出的權限比實際用途更廣。">No disk writes, logs or agent control. Orca’s prompt lists broader access than Busy Pets uses.</p>
+<h2 data-copy="local">Local only. No network requests.</h2>
+<p data-copy="privacy">No disk writes, logs or agent control. Orca’s prompt lists broader access than Busy Pets uses.</p>
 <div class="pair">
-<div><h3>workspace:read</h3><p data-zh="列出本機工作區，只用路徑辨識 bot 家目錄，用完就丟棄。">Lists local workspaces. Paths identify bot homes and are discarded.</p></div>
-<div><h3>agent:read</h3><p data-zh="只在記憶體保留終端機編號、狀態、狀態開始時間和寵物選擇。不讀標題、任務、工作階段編號或終端機文字。">Keeps terminal IDs, states, state start times and pet choice in memory. Skips titles, tasks, session IDs and terminal text.</p></div>
+<div><h3>workspace:read</h3><p data-copy="workspace">Lists local workspaces. Paths identify bot homes and are discarded.</p></div>
+<div><h3>agent:read</h3><p data-copy="agent">Keeps terminal IDs, states, state start times and pet choice in memory. Skips titles, tasks, session IDs and terminal text.</p></div>
 </div>
-<details><summary data-zh="計算方式與限制">Counting and limitations</summary><ul class="plain">
-        <li data-zh="只計算本機工作區。其他電腦上的 Agent（SSH 或配對的 Orca 伺服器）不計入。">Only local workspaces are counted. Agents on other computers (SSH, or a paired Orca server) are not.</li>
-        <li data-zh="Orca 重新啟動後，從磁碟還原的 Agent 可能在它們回報前就被計入。">After Orca restarts, agents it restored from disk can be counted until they report.</li>
-        <li data-zh="關閉窗格後，那個 Agent 會計入到下一次讀取：有東西被計入時最多 5 秒，沒有時最多 30 秒。">A closed pane's agent stays counted until the next read: within 5 seconds while anything is counted, within 30 seconds when nothing is.</li>
-        <li data-zh="一個工作區最多讀 50 列。達到上限時，數字後面會加「+」，表示實際可能更多。">A workspace returns at most 50 rows. When the limit is hit, a "+" marks the count as a minimum.</li>
-        <li data-zh="文字跟隨電腦的系統語言，不跟隨 Orca 的語言設定。翻譯未經母語人士審校。">Text follows the computer's system language, not Orca's own setting. The translations have not been checked by native speakers.</li>
-        <li data-zh="寵物是文字裡的 emoji：會移動，但腳和尾巴不會動，長相由系統字型決定。">The pet is an emoji in text. It moves, but its legs and tail do not, and it looks as your system font draws it.</li>
-        <li data-zh="外掛本身不會因為「減少動態效果」而停下寵物；這個網頁的示範會。">The plugin does not stop the pet for "reduce motion"; this page's demo does.</li>
-        <li data-zh="你選的寵物不會儲存：重新啟動後會回到鯨魚。">The pet you choose is not saved: after a restart, the orca comes back.</li>
-        <li data-zh="它量的是忙碌程度，不是完成進度；沒有面板、沒有聲音、沒有通知，也不能點一下跳到某個 Agent。">It measures how busy the agents are, not how far along they are. There is no panel, sound, notification, or click to jump to an agent.</li>
+<details><summary data-copy="limits">Counting and limitations</summary><ul class="plain">
+        <li data-copy="remote">Only local workspaces are counted. Agents on other computers (SSH, or a paired Orca server) are not.</li>
+        <li data-copy="restart">After Orca restarts, agents it restored from disk can be counted until they report.</li>
+        <li data-copy="pane">A closed pane's agent stays counted until the next read: within 5 seconds while anything is counted, within 30 seconds when nothing is.</li>
+        <li data-copy="cap">A workspace returns at most 50 rows. When the limit is hit, a "+" marks the count as a minimum.</li>
+        <li data-copy="system">Text follows the computer's system language, not Orca's own setting. The translations have not been checked by native speakers.</li>
+        <li data-copy="emoji">The pet is an emoji in text. It moves, but its legs and tail do not, and it looks as your system font draws it.</li>
+        <li data-copy="motion">The plugin does not stop the pet for "reduce motion"; this page's demo does.</li>
+        <li data-copy="reset">The pet you choose is not saved: after a restart, the orca comes back.</li>
+        <li data-copy="progress">It measures how busy the agents are, not how far along they are. There is no panel, sound, notification, or click to jump to an agent.</li>
       </ul></details>
 </section>
 </main>
-<footer><strong data-zh="第一版 · 尚無授權條款">First version · No license yet</strong><span data-zh="第三方外掛，非 Orca 官方產品。">Independent plugin. Not an official Orca product.</span><a id="docs" data-zh="GitHub 說明文件 ↗">GitHub README ↗</a></footer>
+<footer><strong data-copy="license">MIT License</strong><span data-copy="independent">Independent plugin. Not an official Orca product.</span><a id="docs" data-copy="docs">GitHub README ↗</a></footer>
 <script id="track-rules">
 // Rules copied from src/track.js, src/timing.js, src/counts.js and src/pets.js. site/tests/track.test.mjs checks that they agree.
 var PETS = {
@@ -233,28 +272,627 @@ function nextPet(id) {
 (function () {
   'use strict';
 
-  var TXT = {
-    en: {
-      count: function (n, m) { return n + ' working · ' + m + ' waiting'; },
-      tip: function (w, n, d) { return 'Waiting on you ' + w + ' · Working ' + n + ' · Just done ' + d; },
-      pets: function (n) { return n + (n === 1 ? ' pet' : ' pets'); },
-      label: function (n, m, pet) { return 'Busy Pets: ' + n + ' working, ' + m + ' waiting. Press to switch pet. Now: ' + PETS[pet].en + '.'; },
+  const TXT = {
+    "en": {
+      "name": "English",
+      "language": "Language",
+      "title": "Status bar pets for Orca",
+      "play": "Play",
+      "pause": "Pause",
+      "orca": "Whale",
+      "sauropod": "Sauropod",
+      "switch": "Switch pets",
+      "pets": "Pets",
+      "install": "Install",
+      "heading": "Busy agents. <em>One glance.</em>",
+      "intro": "See how many agents are working and whether anyone needs you, right in Orca’s status bar. No switching screens.",
+      "demo": "Interactive demo · Sample data",
+      "hint": "Hover for details · Press to switch pets",
+      "working": "Working agents",
+      "waiting": "Someone’s waiting for you",
+      "more": "More agents, more pets",
+      "speed": "Pets rest at zero. With 1–2 agents working they move once a second, twice with 3–5 and four times with 6 or more.",
+      "hover": "Hover for three counts",
+      "recent": "“Just done” covers the last 24 hours and excludes agents in bot home directories.",
+      "swap": "Press to swap pets",
+      "change": "Switch between whale and sauropod without changing position, speed or counts.",
+      "steps": "Install in three steps",
+      "requires": "Open a terminal on the computer running Orca. Requires Git and Orca 1.4.260 or later. Tested on Windows only.",
+      "clone": "Clone the repository",
+      "validate": "Validate the plugin",
+      "add": "Install the plugin",
+      "approve": "If Orca requests approval for the background worker, review the permissions below and run the command Orca prints ending in",
+      "local": "Local only. No network requests.",
+      "privacy": "No disk writes, logs or agent control. Orca’s prompt lists broader access than Busy Pets uses.",
+      "workspace": "Lists local workspaces. Paths identify bot homes and are discarded.",
+      "agent": "Keeps terminal IDs, states, state start times and pet choice in memory. Skips titles, tasks, session IDs and terminal text.",
+      "limits": "Counting and limitations",
+      "remote": "Only local workspaces are counted. Agents on other computers (SSH, or a paired Orca server) are not.",
+      "restart": "After Orca restarts, agents it restored from disk can be counted until they report.",
+      "pane": "A closed pane's agent stays counted until the next read: within 5 seconds while anything is counted, within 30 seconds when nothing is.",
+      "cap": "A workspace returns at most 50 rows. When the limit is hit, a \"+\" marks the count as a minimum.",
+      "system": "Text follows the computer's system language, not Orca's own setting. The translations have not been checked by native speakers.",
+      "emoji": "The pet is an emoji in text. It moves, but its legs and tail do not, and it looks as your system font draws it.",
+      "motion": "The plugin does not stop the pet for \"reduce motion\"; this page's demo does.",
+      "reset": "The pet you choose is not saved: after a restart, the orca comes back.",
+      "progress": "It measures how busy the agents are, not how far along they are. There is no panel, sound, notification, or click to jump to an agent.",
+      "license": "MIT License",
+      "independent": "Independent plugin. Not an official Orca product.",
+      "docs": "GitHub README",
+      "count": "{n} working · {m} waiting",
+      "tipWait": "Waiting on you {n}",
+      "tipWork": "Working {n}",
+      "tipDone": "Just done {n}",
+      "tipSep": " · "
     },
-    'zh-Hant': {
-      count: function (n, m) { return n + ' 個工作中・' + m + ' 個等你'; },
-      tip: function (w, n, d) { return '等我回覆 ' + w + '・進行中 ' + n + '・剛完成 ' + d; },
-      pets: function (n) { return n + ' 隻'; },
-      label: function (n, m, pet) { return '忙碌小寵物：' + n + ' 個工作中，' + m + ' 個等你。點一下換動物，目前是' + PETS[pet].zh + '。'; },
+    "zh-Hant": {
+      "name": "繁體中文",
+      "language": "語言",
+      "title": "Orca 狀態列寵物",
+      "play": "播放",
+      "pause": "暫停",
+      "orca": "鯨魚",
+      "sauropod": "長頸龍",
+      "switch": "切換寵物",
+      "pets": "寵物數",
+      "install": "安裝",
+      "heading": "Agent 有多忙？<em>一眼就知道</em>",
+      "intro": "不用切換畫面，看看 Orca 狀態列裡的寵物，就知道有幾個 Agent 在忙、有沒有人在等你。",
+      "demo": "互動示範 · 模擬資料",
+      "hint": "滑鼠移上去看數字，點一下換寵物",
+      "working": "工作中的 Agent",
+      "waiting": "有人等你回覆",
+      "more": "越多 Agent 在忙，寵物就越多",
+      "speed": "沒人在忙時，寵物就休息。1～2 個工作中，每秒游一步。3～5 個，每秒兩步。6 個以上，每秒四步。",
+      "hover": "移上去看三個數字",
+      "recent": "「剛完成」只算過去 24 小時內完成的 Agent，不含 bot 家目錄裡的 Agent。",
+      "swap": "點一下，鯨魚換成長頸龍",
+      "change": "再點一下就換回來。位置、速度和數字都不變。",
+      "steps": "三步安裝 Busy Pets",
+      "requires": "在執行 Orca 的電腦上開啟終端機。需要 Git 和 Orca 1.4.260 以上版本，目前只在 Windows 測試過。",
+      "clone": "下載原始碼",
+      "validate": "檢查外掛",
+      "add": "安裝外掛",
+      "approve": "如果 Orca 要求核准背景程式，請先確認下方權限，再執行 Orca 顯示的完整指令。指令結尾會是",
+      "local": "只在本機讀取，不連網",
+      "privacy": "不寫入磁碟、不留紀錄，也不控制 Agent。Orca 核准畫面列出的權限比實際用途更廣。",
+      "workspace": "列出本機工作區，只用路徑辨識 bot 家目錄，用完就丟棄。",
+      "agent": "只在記憶體保留終端機編號、狀態、狀態開始時間和寵物選擇。不讀標題、任務、工作階段編號或終端機文字。",
+      "limits": "計算方式與限制",
+      "remote": "只計算本機工作區。其他電腦上的 Agent（SSH 或配對的 Orca 伺服器）不計入。",
+      "restart": "Orca 重新啟動後，從磁碟還原的 Agent 可能在它們回報前就被計入。",
+      "pane": "關閉窗格後，那個 Agent 會計入到下一次讀取：有東西被計入時最多 5 秒，沒有時最多 30 秒。",
+      "cap": "一個工作區最多讀 50 列。達到上限時，數字後面會加「+」，表示實際可能更多。",
+      "system": "文字跟隨電腦的系統語言，不跟隨 Orca 的語言設定。翻譯未經母語人士審校。",
+      "emoji": "寵物是文字裡的 emoji：會移動，但腳和尾巴不會動，長相由系統字型決定。",
+      "motion": "外掛本身不會因為「減少動態效果」而停下寵物；這個網頁的示範會。",
+      "reset": "你選的寵物不會儲存：重新啟動後會回到鯨魚。",
+      "progress": "它量的是忙碌程度，不是完成進度；沒有面板、沒有聲音、沒有通知，也不能點一下跳到某個 Agent。",
+      "license": "MIT 授權條款",
+      "independent": "第三方外掛，非 Orca 官方產品。",
+      "docs": "GitHub 說明文件",
+      "count": "{n} 個工作中・{m} 個等你",
+      "tipWait": "等我回覆 {n}",
+      "tipWork": "進行中 {n}",
+      "tipDone": "剛完成 {n}",
+      "tipSep": "・"
+    },
+    "zh-Hans": {
+      "name": "简体中文",
+      "language": "语言",
+      "title": "Orca 状态栏宠物",
+      "play": "播放",
+      "pause": "暂停",
+      "orca": "鲸鱼",
+      "sauropod": "长颈龙",
+      "switch": "切换宠物",
+      "pets": "宠物数",
+      "install": "安装",
+      "heading": "忙不忙？<em>一眼就知道</em>",
+      "intro": "看看 Orca 状态栏里的宠物，就知道有几个智能体在工作、有没有人等你回复。不用切换屏幕。",
+      "demo": "互动演示 · 模拟数据",
+      "hint": "悬停查看详情，点击切换宠物",
+      "working": "工作中的智能体",
+      "waiting": "有人等你回复",
+      "more": "越多智能体在忙，宠物就越多",
+      "speed": "没有任务时宠物休息。1～2 个智能体工作时每秒移动一步，3～5 个时两步，6 个以上时四步。",
+      "hover": "悬停查看三个数字",
+      "recent": "“刚完成”只统计过去 24 小时内完成的智能体，不含机器人主目录中的智能体。",
+      "swap": "点击切换宠物",
+      "change": "鲸鱼和长颈龙互换，位置、速度和数字不变。",
+      "steps": "三步安装",
+      "requires": "在运行 Orca 的电脑上打开终端。需要 Git 和 Orca 1.4.260 或更高版本。仅在 Windows 上测试过。",
+      "clone": "克隆仓库",
+      "validate": "验证插件",
+      "add": "安装插件",
+      "approve": "如果 Orca 要求批准后台进程，请查看下方权限并执行 Orca 显示的完整命令。命令结尾为",
+      "local": "只读取本地数据，不联网",
+      "privacy": "不写入磁盘、不记录日志、不控制智能体。Orca 列出的权限比实际用途更广。",
+      "workspace": "列出本地工作区。路径仅用于识别机器人主目录，用后即丢弃。",
+      "agent": "只在内存中保留终端编号、状态、状态开始时间和宠物选择。不读取标题、任务、会话编号或终端文本。",
+      "limits": "统计方式与限制",
+      "remote": "只统计本地工作区，不含通过 SSH 或配对的 Orca 服务器连接的其他电脑上的智能体。",
+      "restart": "Orca 重启后，从磁盘恢复的智能体可能在上报前就被计入。",
+      "pane": "关闭窗格后，下次读取才会移除该智能体。有计数时最多等 5 秒，否则最多 30 秒。",
+      "cap": "每个工作区最多读取 50 行。达到上限时，“+”表示实际数量可能更多。",
+      "system": "插件跟随系统语言，不跟随 Orca 设置。翻译未经母语人士审校。",
+      "emoji": "宠物是表情符号，外观取决于系统字体。它会移动，但腿和尾巴不会动。",
+      "motion": "开启“减少动态效果”会暂停网页演示，插件仍会播放。",
+      "reset": "宠物选择不会保存，重启后会恢复成鲸鱼。",
+      "progress": "显示忙碌程度，不显示进度。没有面板、声音、通知，也不能点击跳转到智能体。",
+      "license": "MIT 许可证",
+      "independent": "第三方插件，非 Orca 官方产品。",
+      "docs": "GitHub 说明",
+      "count": "{n} 个工作中・{m} 个等你",
+      "tipWait": "等我回复 {n}",
+      "tipWork": "进行中 {n}",
+      "tipDone": "刚完成 {n}",
+      "tipSep": "・"
+    },
+    "de": {
+      "name": "Deutsch",
+      "language": "Sprache",
+      "title": "Tiere für die Orca-Statusleiste",
+      "play": "Abspielen",
+      "pause": "Pause",
+      "orca": "Wal",
+      "sauropod": "Sauropode",
+      "switch": "Tier wechseln",
+      "pets": "Tiere",
+      "install": "Installieren",
+      "heading": "Viel los? <em>Ein Blick genügt.</em>",
+      "intro": "Die Orca-Statusleiste zeigt, wie viele Agenten arbeiten und ob jemand auf dich wartet. Du kannst im selben Fenster bleiben.",
+      "demo": "Interaktive Demo · Beispieldaten",
+      "hint": "Maus darüber für Details · Klicken zum Wechseln",
+      "working": "Aktive Agenten",
+      "waiting": "Jemand wartet auf dich",
+      "more": "Mehr Agenten, mehr Tiere",
+      "speed": "Bei null ruhen die Tiere. Bei 1–2 aktiven Agenten gehen sie einen Schritt pro Sekunde, bei 3–5 zwei und ab 6 vier.",
+      "hover": "Drei Zahlen per Mauszeiger",
+      "recent": "„Gerade fertig“ zählt die letzten 24 Stunden ohne Agenten in den Home-Verzeichnissen von Bots.",
+      "swap": "Per Klick wechseln",
+      "change": "Beim Wechsel zwischen Wal und Sauropode bleiben Position, Tempo und Zahlen gleich.",
+      "steps": "In drei Schritten installieren",
+      "requires": "Öffne ein Terminal auf dem Rechner mit Orca. Du brauchst Git und Orca ab 1.4.260. Nur unter Windows getestet.",
+      "clone": "Repository klonen",
+      "validate": "Plugin prüfen",
+      "add": "Plugin installieren",
+      "approve": "Falls Orca eine Freigabe für den Hintergrundprozess verlangt, prüfe unten die Rechte und führe den gesamten angezeigten Befehl aus. Er endet mit",
+      "local": "Nur lokal, ohne Netzwerkzugriff",
+      "privacy": "Keine Schreibzugriffe auf die Festplatte, Protokolle oder Steuerung von Agenten. Orca zeigt mehr Rechte an als nötig.",
+      "workspace": "Listet lokale Arbeitsbereiche auf. Pfade dienen nur zum Erkennen von Bot-Home-Verzeichnissen und werden dann verworfen.",
+      "agent": "Hält Terminal-IDs, Zustände, deren Startzeiten und Tierwahl im Speicher. Liest keine Titel, Aufgaben, Sitzungs-IDs oder Terminaltexte.",
+      "limits": "Zählweise und Grenzen",
+      "remote": "Nur lokale Arbeitsbereiche zählen. Andere Rechner über SSH oder gekoppelte Orca-Server sind ausgenommen.",
+      "restart": "Nach einem Neustart von Orca können wiederhergestellte Agenten schon vor ihrer ersten Meldung zählen.",
+      "pane": "Nach dem Schließen eines Bereichs zählt der Agent bis zur nächsten Abfrage weiter. Bei positiven Zahlen dauert das bis zu 5 Sekunden, sonst bis zu 30.",
+      "cap": "Pro Arbeitsbereich gibt es maximal 50 Zeilen. Dann zeigt „+“ einen Mindestwert an.",
+      "system": "Das Plugin folgt der Systemsprache statt der Orca-Einstellung. Niemand hat die Texte in seiner Muttersprache geprüft.",
+      "emoji": "Das Tier ist ein Emoji in der Systemschrift. Es bewegt sich mit starren Beinen und starrem Schwanz.",
+      "motion": "Bei reduzierter Bewegung pausiert die Demo, das Plugin läuft weiter.",
+      "reset": "Die Wahl wird nicht gespeichert. Nach dem Neustart ist der Wal zurück.",
+      "progress": "Die Tiere zeigen Auslastung statt Fortschritt. Es gibt kein Panel, keine Töne, keine Meldungen und keinen Klick zum Agenten.",
+      "license": "MIT-Lizenz",
+      "independent": "Unabhängiges Plugin. Kein offizielles Orca-Produkt.",
+      "docs": "GitHub-README",
+      "count": "{n} in Arbeit · {m} wartend",
+      "tipWait": "Wartet auf dich {n}",
+      "tipWork": "In Arbeit {n}",
+      "tipDone": "Gerade erledigt {n}",
+      "tipSep": " · "
+    },
+    "fr": {
+      "name": "Français",
+      "language": "Langue",
+      "title": "Des animaux dans la barre d’état d’Orca",
+      "play": "Lire",
+      "pause": "Pause",
+      "orca": "Baleine",
+      "sauropod": "Sauropode",
+      "switch": "Changer d’animal",
+      "pets": "Animaux",
+      "install": "Installer",
+      "heading": "L’activité <em>en un coup d’œil</em>",
+      "intro": "Sans changer d’écran, voyez dans la barre d’état d’Orca combien d’agents travaillent et si quelqu’un vous attend.",
+      "demo": "Démo interactive · Données fictives",
+      "hint": "Survolez pour les détails · Cliquez pour changer",
+      "working": "Agents actifs",
+      "waiting": "On vous attend",
+      "more": "Plus d’agents, plus d’animaux",
+      "speed": "À zéro, les animaux se reposent. Ils avancent d’un pas par seconde pour 1 à 2 agents actifs, de deux pour 3 à 5 et de quatre dès 6.",
+      "hover": "Trois chiffres au survol",
+      "recent": "Le total des tâches tout juste terminées couvre 24 h et exclut les agents des répertoires personnels des bots.",
+      "swap": "Changez d’un clic",
+      "change": "Passez de la baleine au sauropode en gardant la position, la vitesse et les chiffres.",
+      "steps": "Installation en trois étapes",
+      "requires": "Ouvrez un terminal sur la machine où tourne Orca. Git et Orca 1.4.260 ou ultérieur sont requis. Testé uniquement sous Windows.",
+      "clone": "Cloner le dépôt",
+      "validate": "Valider le plugin",
+      "add": "Installer le plugin",
+      "approve": "Si Orca demande votre accord pour le processus en arrière-plan, vérifiez les droits ci-dessous et lancez la commande complète affichée par Orca. Elle se termine par",
+      "local": "En local, sans accès réseau",
+      "privacy": "Aucune écriture sur disque, aucun journal ni contrôle des agents. Orca affiche des droits plus larges que ceux utilisés.",
+      "workspace": "Liste les espaces locaux. Les chemins servent à repérer les dossiers personnels des bots puis sont écartés.",
+      "agent": "Garde en mémoire les identifiants des terminaux, les états, leur heure de début et l’animal choisi. Ignore titres, tâches, identifiants de session et texte du terminal.",
+      "limits": "Calcul et limites",
+      "remote": "Seuls les espaces locaux comptent. Les autres machines via SSH ou un serveur Orca associé sont exclues.",
+      "restart": "Au redémarrage d’Orca, les agents restaurés depuis le disque peuvent compter avant de se manifester.",
+      "pane": "Après fermeture du volet, l’agent compte jusqu’au prochain relevé, sous 5 s si un compteur est positif, sinon sous 30 s.",
+      "cap": "Chaque espace renvoie au plus 50 lignes. À cette limite, « + » indique un minimum.",
+      "system": "Le plugin suit la langue du système plutôt que celle d’Orca. Les traductions n’ont pas été relues par des locuteurs natifs.",
+      "emoji": "L’animal est un emoji dessiné par la police système. Il avance sans bouger les pattes ni la queue.",
+      "motion": "La réduction des animations arrête la démo mais laisse le plugin en mouvement.",
+      "reset": "Le choix est perdu au redémarrage. La baleine revient.",
+      "progress": "On voit la charge de travail et non la progression. Aucun panneau, son, avis ou accès direct à un agent par clic.",
+      "license": "Licence MIT",
+      "independent": "Plugin indépendant, sans affiliation officielle à Orca.",
+      "docs": "README sur GitHub",
+      "count": "{n} en cours · {m} en attente",
+      "tipWait": "Vous attend {n}",
+      "tipWork": "En cours {n}",
+      "tipDone": "Terminé récemment {n}",
+      "tipSep": " · "
+    },
+    "es": {
+      "name": "Español",
+      "language": "Idioma",
+      "title": "Mascotas en la barra de estado de Orca",
+      "play": "Reproducir",
+      "pause": "Pausa",
+      "orca": "Ballena",
+      "sauropod": "Saurópodo",
+      "switch": "Cambiar mascota",
+      "pets": "Mascotas",
+      "install": "Instalar",
+      "heading": "La actividad <em>de un vistazo</em>",
+      "intro": "Mira en la barra de estado de Orca cuántos agentes trabajan y si alguien te espera, sin cambiar de pantalla.",
+      "demo": "Demo interactiva · Datos de ejemplo",
+      "hint": "Pasa el cursor para ver detalles · Pulsa para cambiar",
+      "working": "Agentes activos",
+      "waiting": "Alguien te espera",
+      "more": "Más agentes, más mascotas",
+      "speed": "Con cero, descansan. Con 1 o 2 agentes activos dan un paso por segundo, con 3 a 5 dan dos y con 6 o más dan cuatro.",
+      "hover": "Tres cifras al pasar el cursor",
+      "recent": "El recuento de agentes que acaban de terminar cubre 24 horas y excluye los de las carpetas personales de bots.",
+      "swap": "Cambia con un clic",
+      "change": "Alterna entre ballena y saurópodo sin cambiar posición, velocidad ni cifras.",
+      "steps": "Instala en tres pasos",
+      "requires": "Abre una terminal en el equipo que ejecuta Orca. Necesitas Git y Orca 1.4.260 o posterior. Solo se ha probado en Windows.",
+      "clone": "Clona el repositorio",
+      "validate": "Valida el complemento",
+      "add": "Instala el complemento",
+      "approve": "Si Orca pide permiso para el proceso en segundo plano, revisa los permisos de abajo y ejecuta el comando completo que muestra Orca. Termina en",
+      "local": "Solo datos locales, sin red",
+      "privacy": "No escribe en disco, guarda registros ni controla agentes. Orca indica permisos más amplios de los que se usan.",
+      "workspace": "Enumera espacios locales. Las rutas sirven para identificar carpetas personales de bots y luego se descartan.",
+      "agent": "Mantiene en memoria los ID de terminal, estados, horas de inicio de cada estado y mascota elegida. Omite títulos, tareas, ID de sesión y texto de terminal.",
+      "limits": "Recuento y límites",
+      "remote": "Solo cuentan los espacios locales. Se excluyen otros equipos conectados por SSH o mediante un servidor Orca vinculado.",
+      "restart": "Al reiniciar Orca, los agentes restaurados del disco pueden contar antes de informar de su estado.",
+      "pane": "Al cerrar un panel, su agente cuenta hasta la siguiente lectura, en un máximo de 5 s si hay algún recuento positivo o 30 s si todos están a cero.",
+      "cap": "Cada espacio devuelve hasta 50 filas. Al llegar al límite, «+» indica un mínimo.",
+      "system": "El complemento sigue el idioma del sistema en vez del de Orca. Ningún hablante nativo ha revisado las traducciones.",
+      "emoji": "La mascota es un emoji de la fuente del sistema. Se desplaza sin mover las patas ni la cola.",
+      "motion": "Reducir el movimiento detiene la demo, pero la mascota del complemento sigue en marcha.",
+      "reset": "La elección no se guarda. Al reiniciar vuelve la ballena.",
+      "progress": "Muestra la carga de trabajo, no el progreso. No hay panel, sonidos, avisos ni acceso directo a un agente con un clic.",
+      "license": "Licencia MIT",
+      "independent": "Complemento independiente. No es un producto oficial de Orca.",
+      "docs": "README en GitHub",
+      "count": "{n} en curso · {m} esperando",
+      "tipWait": "Esperándote {n}",
+      "tipWork": "Trabajando {n}",
+      "tipDone": "Recién completado {n}",
+      "tipSep": " · "
+    },
+    "pt": {
+      "name": "Português",
+      "language": "Idioma",
+      "title": "Bichinhos na barra de status do Orca",
+      "play": "Reproduzir",
+      "pause": "Pausar",
+      "orca": "Baleia",
+      "sauropod": "Saurópode",
+      "switch": "Trocar de bichinho",
+      "pets": "Bichinhos",
+      "install": "Instalar",
+      "heading": "Atividade <em>num relance</em>",
+      "intro": "Veja na barra de status do Orca quantos agentes estão trabalhando e se alguém espera por você, sem trocar de tela.",
+      "demo": "Demo interativa · Dados fictícios",
+      "hint": "Passe o cursor para ver detalhes · Clique para trocar",
+      "working": "Agentes ativos",
+      "waiting": "Alguém espera por você",
+      "more": "Mais agentes, mais bichinhos",
+      "speed": "Com zero, descansam. Com 1 ou 2 agentes ativos dão um passo por segundo, com 3 a 5 dão dois e com 6 ou mais dão quatro.",
+      "hover": "Três números ao passar o cursor",
+      "recent": "A contagem de agentes que acabaram de terminar cobre 24 horas e exclui os das pastas pessoais de bots.",
+      "swap": "Troque com um clique",
+      "change": "Alterne entre baleia e saurópode sem mudar a posição, a velocidade ou os números.",
+      "steps": "Instale em três etapas",
+      "requires": "Abra um terminal no computador que executa o Orca. É preciso ter Git e Orca 1.4.260 ou posterior. Testado apenas no Windows.",
+      "clone": "Clone o repositório",
+      "validate": "Valide o plugin",
+      "add": "Instale o plugin",
+      "approve": "Se o Orca pedir autorização para o processo em segundo plano, confira as permissões abaixo e execute o comando completo exibido pelo Orca. Ele termina em",
+      "local": "Só dados locais, sem rede",
+      "privacy": "Não grava em disco, gera logs nem controla agentes. O Orca mostra permissões mais amplas do que as usadas.",
+      "workspace": "Lista espaços locais. Os caminhos identificam pastas pessoais de bots e depois são descartados.",
+      "agent": "Mantém na memória IDs de terminal, estados, início de cada estado e bichinho escolhido. Ignora títulos, tarefas, IDs de sessão e texto do terminal.",
+      "limits": "Contagem e limites",
+      "remote": "Só entram espaços locais. Outros computadores via SSH ou servidor Orca pareado ficam de fora.",
+      "restart": "Ao reiniciar o Orca, agentes restaurados do disco podem entrar na conta antes de enviar o estado.",
+      "pane": "Após fechar o painel, o agente conta até a próxima leitura, em até 5 s se alguma contagem for positiva ou até 30 s se todas forem zero.",
+      "cap": "Cada espaço retorna até 50 linhas. Nesse limite, “+” indica um mínimo.",
+      "system": "O plugin segue o idioma do sistema em vez do idioma do Orca. As traduções não foram revisadas por falantes nativos.",
+      "emoji": "O bichinho é um emoji da fonte do sistema. Ele se desloca sem mexer as patas nem a cauda.",
+      "motion": "Reduzir o movimento pausa a demo, mas o bichinho do plugin continua andando.",
+      "reset": "A escolha não fica salva. A baleia volta ao reiniciar.",
+      "progress": "Mostra a carga de trabalho em vez do progresso. Não há painel, som, aviso ou atalho para abrir um agente com um clique.",
+      "license": "Licença MIT",
+      "independent": "Plugin independente. Não é um produto oficial do Orca.",
+      "docs": "README no GitHub",
+      "count": "{n} em curso · {m} aguardando",
+      "tipWait": "Aguardando você {n}",
+      "tipWork": "Trabalhando {n}",
+      "tipDone": "Concluído recentemente {n}",
+      "tipSep": " · "
+    },
+    "ru": {
+      "name": "Русский",
+      "language": "Язык",
+      "title": "Питомцы в строке состояния Orca",
+      "play": "Запустить",
+      "pause": "Пауза",
+      "orca": "Кит",
+      "sauropod": "Завропод",
+      "switch": "Сменить питомца",
+      "pets": "Питомцы",
+      "install": "Установить",
+      "heading": "Кто занят? <em>Видно сразу.</em>",
+      "intro": "В строке состояния Orca видно, сколько агентов работают и ждёт ли кто-то вашего ответа. Переключать окна не нужно.",
+      "demo": "Демо · Пример данных",
+      "hint": "Наведите курсор для деталей · Нажмите для смены",
+      "working": "Работают",
+      "waiting": "Ждут вашего ответа",
+      "more": "Больше агентов, больше питомцев",
+      "speed": "При нуле питомцы отдыхают. Когда работают 1–2 агента, питомцы делают один шаг в секунду, при 3–5 — два, от 6 — четыре.",
+      "hover": "Три числа при наведении",
+      "recent": "За последние 24 часа учитываются завершившие работу агенты, кроме тех, что в домашних каталогах ботов.",
+      "swap": "Смена по нажатию",
+      "change": "При смене кита на завропода и обратно позиция, скорость и числа сохраняются.",
+      "steps": "Установка в три шага",
+      "requires": "Откройте терминал на компьютере с Orca. Нужны Git и Orca версии 1.4.260 или новее. Проверено только в Windows.",
+      "clone": "Клонируйте репозиторий",
+      "validate": "Проверьте плагин",
+      "add": "Установите плагин",
+      "approve": "Если Orca запросит разрешение для фонового процесса, проверьте права ниже и выполните всю команду из Orca. Она заканчивается на",
+      "local": "Локально, без доступа к сети",
+      "privacy": "Нет записи на диск, журналов и управления агентами. Orca показывает более широкие права, чем использует плагин.",
+      "workspace": "Получает список локальных рабочих областей. Пути нужны для поиска домашних каталогов ботов и затем отбрасываются.",
+      "agent": "Хранит в памяти ID терминалов, состояния, время их начала и выбор питомца. Пропускает заголовки, задачи, ID сеансов и текст терминала.",
+      "limits": "Подсчёт и ограничения",
+      "remote": "Учитываются только локальные области. Другие компьютеры через SSH или связанный сервер Orca исключены.",
+      "restart": "После перезапуска Orca агенты, восстановленные с диска, могут учитываться ещё до первой отправки состояния.",
+      "pane": "После закрытия панели агент учитывается до следующего опроса. При ненулевых показателях это до 5 секунд, при нулевых до 30.",
+      "cap": "На область приходится до 50 строк. При достижении предела «+» указывает нижнюю границу.",
+      "system": "Язык плагина задан системой, а не настройками Orca. Носители языка переводы не проверяли.",
+      "emoji": "Питомец — эмодзи системного шрифта. Он движется, но лапы и хвост неподвижны.",
+      "motion": "При уменьшении движения демо останавливается, а плагин продолжает анимацию.",
+      "reset": "Выбор не сохраняется. После перезапуска вернётся кит.",
+      "progress": "Показана занятость, а не ход выполнения. Нет панели, звука, уведомлений и перехода к агенту по щелчку.",
+      "license": "Лицензия MIT",
+      "independent": "Независимый плагин. Не является официальным продуктом Orca.",
+      "docs": "README на GitHub",
+      "count": "{n} в работе · {m} в ожидании",
+      "tipWait": "Ждёт вас {n}",
+      "tipWork": "Работает {n}",
+      "tipDone": "Недавно готово {n}",
+      "tipSep": " · "
+    },
+    "tr": {
+      "name": "Türkçe",
+      "language": "Dil",
+      "title": "Orca durum çubuğunda evcil hayvanlar",
+      "play": "Oynat",
+      "pause": "Duraklat",
+      "orca": "Balina",
+      "sauropod": "Sauropod",
+      "switch": "Hayvanı değiştir",
+      "pets": "Hayvanlar",
+      "install": "Yükle",
+      "heading": "Kim çalışıyor? <em>Bir bakışta gör.</em>",
+      "intro": "Ekran değiştirmeden Orca durum çubuğunda kaç ajanın çalıştığını ve yanıt bekleyen olup olmadığını gör.",
+      "demo": "Etkileşimli demo · Örnek veriler",
+      "hint": "Ayrıntılar için üzerine gel · Değiştirmek için tıkla",
+      "working": "Çalışan ajanlar",
+      "waiting": "Yanıt bekleyen var",
+      "more": "Daha çok ajan, daha çok hayvan",
+      "speed": "Sıfırda dinlenirler. 1–2 ajan çalışırken saniyede bir, 3–5 ajanla iki, 6 veya daha fazla ajanla dört adım atarlar.",
+      "hover": "Üzerine gelince üç sayı görünür",
+      "recent": "Yeni bitirenler son 24 saati kapsar. Botların ev dizinlerindeki ajanlar sayılmaz.",
+      "swap": "Tıklayarak değiştir",
+      "change": "Balina ile sauropod arasında geçiş yaparken konum, hız ve sayılar aynı kalır.",
+      "steps": "Üç adımda yükle",
+      "requires": "Orca çalışan bilgisayarda bir terminal aç. Git ve Orca 1.4.260 veya üstü gerekir. Yalnızca Windows üzerinde denendi.",
+      "clone": "Depoyu klonla",
+      "validate": "Eklentiyi doğrula",
+      "add": "Eklentiyi yükle",
+      "approve": "Orca arka plan işlemi için onay isterse aşağıdaki izinleri incele ve Orca’nın gösterdiği komutu eksiksiz çalıştır. Komut şu ifadeyle biter",
+      "local": "Yalnızca yerel, ağ isteği yok",
+      "privacy": "Diske yazmaz, günlük tutmaz veya ajanları yönetmez. Orca kullanılanlardan daha geniş izinler gösterir.",
+      "workspace": "Yerel çalışma alanlarını listeler. Yollar yalnızca botların ev dizinlerini belirlemek için kullanılır ve sonra atılır.",
+      "agent": "Terminal kimliklerini, durumları, başlangıç zamanlarını ve hayvan seçimini bellekte tutar. Başlıkları, görevleri, oturum kimliklerini ve terminal metnini okumaz.",
+      "limits": "Sayım ve sınırlar",
+      "remote": "Yalnızca yerel alanlar sayılır. SSH veya eşleştirilmiş Orca sunucusu üzerinden bağlanan diğer bilgisayarlar sayılmaz.",
+      "restart": "Orca yeniden başladığında diskten geri yüklenen ajanlar durum bildirmeden önce sayılabilir.",
+      "pane": "Bölme kapanınca ajan sonraki okumaya kadar sayılır. Herhangi bir sayı pozitifse en çok 5, hepsi sıfırsa en çok 30 saniye sürer.",
+      "cap": "Her çalışma alanı en çok 50 satır döndürür. Bu sınırda “+” alt sınırı gösterir.",
+      "system": "Eklenti Orca ayarı yerine sistem dilini kullanır. Çeviriler ana dili o dil olan kişilerce incelenmedi.",
+      "emoji": "Hayvan sistem yazı tipinde bir emojidir. İlerlerken bacakları ve kuyruğu sabit kalır.",
+      "motion": "Hareketi azaltma ayarı demoyu durdurur. Eklentide hareket sürer.",
+      "reset": "Seçim kaydedilmez. Yeniden başlatınca balina geri gelir.",
+      "progress": "İş yükünü gösterir, ilerlemeyi ölçmez. Panel, ses, bildirim veya tıklayarak ajana geçiş yoktur.",
+      "license": "MIT Lisansı",
+      "independent": "Bağımsız eklenti. Resmî Orca ürünü değildir.",
+      "docs": "GitHub README",
+      "count": "{n} çalışıyor · {m} bekliyor",
+      "tipWait": "Sizi bekliyor {n}",
+      "tipWork": "Çalışıyor {n}",
+      "tipDone": "Yeni tamamlandı {n}",
+      "tipSep": " · "
+    },
+    "ja": {
+      "name": "日本語",
+      "language": "言語",
+      "title": "Orca のステータスバーで動くペット",
+      "play": "再生",
+      "pause": "一時停止",
+      "orca": "クジラ",
+      "sauropod": "竜脚類",
+      "switch": "ペットを切り替え",
+      "pets": "ペットの数",
+      "install": "インストール",
+      "heading": "忙しさが<em>ひと目でわかる</em>",
+      "intro": "画面を切り替えずに、Orca のステータスバーで作業中のエージェントの数と返答待ちの有無を確認できます。",
+      "demo": "体験デモ · サンプルデータ",
+      "hint": "カーソルを合わせて詳細を表示 · 押して切り替え",
+      "working": "作業中のエージェント",
+      "waiting": "返答待ちあり",
+      "more": "エージェントが増えるとペットも増えます",
+      "speed": "作業中がゼロなら休みます。1～2 件なら毎秒 1 歩、3～5 件なら 2 歩、6 件以上なら 4 歩進みます。",
+      "hover": "カーソルを合わせて 3 つの数を確認",
+      "recent": "完了数は過去 24 時間分です。ボットのホームディレクトリ内のエージェントは除きます。",
+      "swap": "押してペットを変更",
+      "change": "クジラと竜脚類を切り替えても、位置、速さ、数は変わりません。",
+      "steps": "3 ステップでインストール",
+      "requires": "Orca が動いている端末でターミナルを開きます。Git と Orca 1.4.260 以降が必要です。Windows でのみテスト済みです。",
+      "clone": "リポジトリを複製",
+      "validate": "プラグインを検証",
+      "add": "プラグインをインストール",
+      "approve": "Orca がバックグラウンド処理の承認を求めたら、下の権限を確認し、Orca が表示するコマンド全体を実行します。末尾は",
+      "local": "ローカルのみ、通信なし",
+      "privacy": "ディスクへの書き込み、ログの記録、エージェントの操作はしません。Orca が示す権限は実際の用途より広いものです。",
+      "workspace": "ローカルのワークスペースを一覧にします。パスはボットのホームの識別にだけ使い、破棄します。",
+      "agent": "端末 ID、状態、その開始時刻、ペットの選択をメモリに保持します。タイトル、タスク、セッション ID、端末のテキストは読みません。",
+      "limits": "集計方法と制限",
+      "remote": "対象はローカルのみです。SSH やペアリングした Orca サーバー経由の別の端末は除きます。",
+      "restart": "Orca の再起動後、ディスクから復元したエージェントは状態を報告する前から数に入ることがあります。",
+      "pane": "ペインを閉じても次の読み取りまで数に入ります。いずれかの数が正なら最長 5 秒、すべてゼロなら最長 30 秒です。",
+      "cap": "各ワークスペースは最大 50 行です。上限に達すると「+」で下限を示します。",
+      "system": "プラグインは Orca の設定よりシステム言語を優先します。翻訳は母語話者による確認を受けていません。",
+      "emoji": "ペットはシステムフォントの絵文字です。移動しても脚や尾は動きません。",
+      "motion": "視差効果を減らす設定でデモは止まりますが、プラグインでは動き続けます。",
+      "reset": "選択は保存されず、再起動するとクジラに戻ります。",
+      "progress": "忙しさを示し、進捗は測りません。パネル、音、通知、クリックでエージェントに移動する機能はありません。",
+      "license": "MIT ライセンス",
+      "independent": "非公式の独立したプラグインです。",
+      "docs": "GitHub の README",
+      "count": "{n} 件作業中・{m} 件入力待ち",
+      "tipWait": "対応待ち {n}",
+      "tipWork": "作業中 {n}",
+      "tipDone": "最近完了 {n}",
+      "tipSep": "・"
+    },
+    "ko": {
+      "name": "한국어",
+      "language": "언어",
+      "title": "Orca 상태 표시줄의 반려동물",
+      "play": "재생",
+      "pause": "일시 정지",
+      "orca": "고래",
+      "sauropod": "용각류",
+      "switch": "동물 바꾸기",
+      "pets": "동물 수",
+      "install": "설치",
+      "heading": "얼마나 바쁜지 <em>한눈에 확인</em>",
+      "intro": "화면을 전환하지 않고 Orca 상태 표시줄에서 작업 중인 에이전트 수와 답변을 기다리는 사람이 있는지 확인하세요.",
+      "demo": "체험 데모 · 예시 데이터",
+      "hint": "마우스를 올려 자세히 보기 · 눌러서 바꾸기",
+      "working": "작업 중인 에이전트",
+      "waiting": "답변 대기 중",
+      "more": "에이전트가 늘면 동물도 늘어요",
+      "speed": "작업이 없으면 쉬어요. 작업 중인 에이전트가 1~2개면 초당 한 걸음, 3~5개면 두 걸음, 6개 이상이면 네 걸음 움직여요.",
+      "hover": "마우스를 올려 세 가지 수치 확인",
+      "recent": "최근 완료 수는 지난 24시간을 기준으로 하며 봇 홈 디렉터리의 에이전트는 제외해요.",
+      "swap": "눌러서 동물 바꾸기",
+      "change": "고래와 용각류를 바꿔도 위치와 속도, 수치는 그대로예요.",
+      "steps": "세 단계로 설치하기",
+      "requires": "Orca를 실행하는 컴퓨터에서 터미널을 여세요. Git과 Orca 1.4.260 이상이 필요해요. Windows에서만 테스트했어요.",
+      "clone": "저장소 복제",
+      "validate": "플러그인 검증",
+      "add": "플러그인 설치",
+      "approve": "Orca가 백그라운드 작업 승인을 요청하면 아래 권한을 검토하고 Orca에 표시된 명령 전체를 실행하세요. 명령 끝부분은 다음과 같아요",
+      "local": "로컬에서만 실행, 네트워크 요청 없음",
+      "privacy": "디스크에 쓰거나 로그를 남기거나 에이전트를 제어하지 않아요. Orca가 표시하는 권한은 실제 사용 범위보다 넓어요.",
+      "workspace": "로컬 작업 공간 목록을 가져와요. 경로는 봇 홈 디렉터리를 식별한 뒤 버려요.",
+      "agent": "터미널 ID, 상태와 시작 시각, 동물 선택만 메모리에 보관해요. 제목, 작업, 세션 ID, 터미널 텍스트는 읽지 않아요.",
+      "limits": "집계 방식과 한계",
+      "remote": "로컬 작업 공간만 집계해요. SSH나 페어링된 Orca 서버로 연결한 다른 컴퓨터는 제외해요.",
+      "restart": "Orca를 다시 시작하면 디스크에서 복원한 에이전트가 상태를 보고하기 전에 집계될 수 있어요.",
+      "pane": "창을 닫아도 다음 조회까지 집계돼요. 수치가 하나라도 양수이면 최대 5초, 모두 0이면 최대 30초 걸려요.",
+      "cap": "작업 공간마다 최대 50행을 읽어요. 한도에 도달하면 “+”로 최솟값을 표시해요.",
+      "system": "플러그인은 Orca 설정 대신 시스템 언어를 따라요. 번역은 원어민 검토를 받지 않았어요.",
+      "emoji": "동물은 시스템 글꼴의 이모지예요. 이동할 때 다리와 꼬리는 움직이지 않아요.",
+      "motion": "동작 줄이기를 설정하면 데모는 멈추지만 플러그인의 동물은 계속 움직여요.",
+      "reset": "선택은 저장되지 않아요. 다시 시작하면 고래가 돌아와요.",
+      "progress": "진행률 대신 얼마나 바쁜지 보여 줘요. 패널, 소리, 알림이나 클릭으로 에이전트로 이동하는 기능은 없어요.",
+      "license": "MIT 라이선스",
+      "independent": "Orca 공식 제품이 아닌 독립 플러그인입니다.",
+      "docs": "GitHub README",
+      "count": "{n} 작업 중 · {m} 대기 중",
+      "tipWait": "사용자 대기 중 {n}",
+      "tipWork": "작업 중 {n}",
+      "tipDone": "방금 완료 {n}",
+      "tipSep": " · "
     }
   };
-
-
   const $ = id => document.getElementById(id);
   const stops = [0,2,4,6,23,50,101,501];
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-  const translations = [...document.querySelectorAll('[data-zh]')];
-  translations.forEach(el => el.dataset.en = el.innerHTML);
-  let zh = /^zh-(TW|HK|MO|Hant)/i.test(navigator.language);
+  const menu = $('language');
+  const url = new URL(location.href);
+  const requested = url.searchParams.get('lang') || navigator.language;
+  let initial = 'en';
+  try {
+    const locale = new Intl.Locale(requested);
+    initial = locale.language === 'zh'
+      ? 'zh-' + locale.maximize().script : locale.language;
+  } catch { /* Invalid language tag */ }
+  const count = (t,n,w) => t.count.replace('{n}',n).replace('{m}',w);
+  const tip = (t,n,w) => [t.tipWait.replace('{n}',w), t.tipWork.replace('{n}',n),
+    t.tipDone.replace('{n}',18)].join(t.tipSep);
+
+  // Share one grid cell so the longest translation reserves room even on resize.
+  const copies = [...document.querySelectorAll('[data-copy]')];
+  for (const [lang,t] of Object.entries(TXT)) {
+    const option = new Option(t.name,lang);
+    option.lang = lang;
+    menu.add(option);
+    for (const el of copies) {
+      const key = el.dataset.copy;
+      const span = document.createElement('span');
+      span.lang = lang;
+      span.innerHTML = t[key] + (key === 'approve' ? ' <code>--approve &lt;fingerprint&gt;</code>'
+        : key === 'install' ? ' ↓' : key === 'docs' ? ' ↗' : '');
+      if (lang === 'en') el.replaceChildren();
+      el.append(span);
+    }
+  }
+  menu.value = Object.hasOwn(TXT,initial) ? initial : 'en';
+  // Reserve three tabular digits for the largest slider value.
+  for (const el of [$('counts'),$('sample'),$('actual')]) {
+    const grid = document.createElement('span');
+    grid.className = 'reserve';
+    el.replaceWith(grid);
+    grid.append(el);
+    for (const [lang,t] of Object.entries(TXT)) {
+      const span = document.createElement('span');
+      span.lang = lang;
+      span.setAttribute('aria-hidden','true');
+      span.textContent = (el.id === 'sample' ? tip : count)(t,501,1);
+      grid.append(span);
+    }
+  }
   let pet = 'orca', pos = 3, paused = reduced.matches, timer;
   const icon = id => `<svg aria-hidden="true" viewBox="-22 -20 48 40"><use href="#${id}"/></svg>`;
   $('both').innerHTML = icon('whale') + ' ⇄ ' + icon('dino');
@@ -282,14 +920,14 @@ function nextPet(id) {
     const n = stops[$('work').value], w = Number($('wait').checked);
     const t = TXT[document.documentElement.lang];
     $('work').setAttribute('aria-valuetext',n);
-    $('counts').textContent = $('actual').textContent = t.count(n,w);
+    $('counts').textContent = $('actual').textContent = count(t,n,w);
     document.querySelector('article').classList.toggle('alert',!!w);
     for (const btn of [$('swim'),$('bar')]) {
-      btn.dataset.tip = t.tip(w,n,18);
-      btn.setAttribute('aria-label', t.label(n,w,pet)+' '+btn.dataset.tip);
+      btn.dataset.tip = tip(t,n,w);
+      btn.setAttribute('aria-label', t.switch + ' · ' + t[pet] + '.'+' '+btn.dataset.tip);
     }
-    $('sample').textContent = t.tip(w,n,18);
-    $('pause').textContent = paused ? (zh?'▶ 播放':'▶ Play') : (zh?'Ⅱ 暫停':'Ⅱ Pause');
+    $('sample').textContent = tip(t,n,w);
+    $('pause').textContent = paused ? '▶ '+t.play : 'Ⅱ '+t.pause;
     clearInterval(timer);
     draw();
     if (!paused && n && !document.hidden) timer = setInterval(() => {
@@ -298,16 +936,30 @@ function nextPet(id) {
     },stepMsFor(n));
   }
   function translate() {
-    document.documentElement.lang = zh ? 'zh-Hant' : 'en';
-    document.title = zh ? 'Busy Pets · Orca 狀態列寵物' : 'Busy Pets · Status bar pets for Orca';
-    translations.forEach(el => el.innerHTML = zh ? el.dataset.zh : el.dataset.en);
-    $('docs').href = 'https://github.com/jaylooloomi/orca-busy-pets/blob/main/'+(zh?'README.zh-TW.md':'README.md');
+    const t = TXT[menu.value];
+    document.documentElement.lang = menu.value;
+    menu.setAttribute('aria-label',t.language);
+    document.title = 'Busy Pets · '+t.title;
+    document.querySelector('[property="og:title"]').content = document.title;
+    document.querySelector('[name="description"]').content = t.intro;
+    document.querySelector('[property="og:description"]').content = t.intro;
+    for (const el of copies) {
+      for (const span of el.children) {
+        span.classList.toggle('active',span.lang === menu.value);
+      }
+    }
+    $('docs').href = 'https://github.com/jaylooloomi/orca-busy-pets/blob/main/'+(menu.value.startsWith('zh')?'README.zh-TW.md':'README.md');
     $('tiers').innerHTML = ['0–9','10–49','50–100','101–500','501+'].map((range,i) =>
-      `<div aria-label="${range} ${zh?'個工作中':'working'}, ${TXT[document.documentElement.lang].pets(i+1)}" role="img"><span>${range}</span><div style="padding:0">${icon('whale').repeat(i+1)}</div></div>`
+      `<div aria-label="${range} ${t.working} ${range}, ${t.pets} ${i+1}" role="img"><span>${range}</span><div style="padding:0">${icon('whale').repeat(i+1)}</div></div>`
     ).join('');
     update();
   }
-  $('language').onclick = () => { zh = !zh; translate(); };
+  menu.onchange = () => {
+    const current = new URL(location.href);
+    current.searchParams.set('lang',menu.value);
+    history.replaceState(null,'',current);
+    translate();
+  };
   $('swim').onclick = $('bar').onclick = () => { pet = nextPet(pet); update(); };
   $('pause').onclick = () => { paused = !paused; update(); };
   $('wait').onchange = $('work').oninput = update;
