@@ -1,0 +1,81 @@
+{
+  "id": "synthetic",
+  "ok": true,
+  "result": {
+    "worktrees": [
+      {
+        "worktreeId": "folder:synthetic-chat-working",
+        "hostId": "local",
+        "workspaceKind": "folder-workspace",
+        "status": "working",
+        "unread": false,
+        "liveTerminalCount": 0,
+        "hasAttachedPty": false,
+        "agents": [
+          { "paneKey": "synthetic-pane-1", "orcaSessionId": "synthetic-session-1", "state": "working", "agentType": "claude", "stateStartedAt": 1 }
+        ]
+      },
+      {
+        "worktreeId": "git:synthetic-chat-blocked",
+        "identity": { "key": "synthetic-identity-chat-blocked" },
+        "hostId": "local",
+        "workspaceKind": "git",
+        "status": "permission",
+        "unread": false,
+        "liveTerminalCount": 0,
+        "hasAttachedPty": false,
+        "agents": [
+          { "paneKey": "synthetic-pane-2", "orcaSessionId": "synthetic-session-2", "state": "blocked", "agentType": "codex", "stateStartedAt": 2 }
+        ]
+      },
+      {
+        "worktreeId": "git:synthetic-terminal-active",
+        "hostId": "local",
+        "workspaceKind": "git",
+        "status": "active",
+        "unread": false,
+        "liveTerminalCount": 1,
+        "hasAttachedPty": true,
+        "agents": [
+          { "paneKey": "synthetic-pane-3", "state": "done", "agentType": "claude", "stateStartedAt": 3 }
+        ]
+      },
+      {
+        "worktreeId": "git:synthetic-finished-chat",
+        "hostId": "local",
+        "workspaceKind": "git",
+        "status": "inactive",
+        "unread": false,
+        "liveTerminalCount": 0,
+        "hasAttachedPty": false,
+        "agents": [
+          { "paneKey": "synthetic-pane-4", "orcaSessionId": "synthetic-session-4", "state": "done", "agentType": "claude", "stateStartedAt": 4 }
+        ]
+      },
+      {
+        "worktreeId": "git:synthetic-remote",
+        "hostId": "ssh:synthetic-host",
+        "workspaceKind": "git",
+        "status": "working",
+        "unread": false,
+        "liveTerminalCount": 1,
+        "hasAttachedPty": true,
+        "agents": [
+          { "paneKey": "synthetic-pane-5", "state": "working", "agentType": "claude", "stateStartedAt": 5 }
+        ]
+      },
+      {
+        "worktreeId": "folder:synthetic-bot-home",
+        "hostId": "local",
+        "workspaceKind": "folder-workspace",
+        "status": "inactive",
+        "unread": false,
+        "liveTerminalCount": 0,
+        "hasAttachedPty": false,
+        "agents": []
+      }
+    ],
+    "totalCount": 6,
+    "truncated": false
+  }
+}

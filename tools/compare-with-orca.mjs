@@ -1,0 +1,168 @@
+// Read-only comparison (not part of the plugin). Runs the plugin's own reader (src/busy-logic.js)
+// over `orca worktree ps --json` data through a small adapter, then prints only counts beside
+// Orca's own agent states. It prints no workspace names, ids, paths, titles or prompts.
+//
+// Usage:
+//   node tools/compare-with-orca.mjs                 run `orca worktree ps --json` now (read-only)
+//   node tools/compare-with-orca.mjs --input <file>  read a saved `worktree ps --json` output
+//   node tools/compare-with-orca.mjs --runs 5 --gap-ms 10000   repeat, printing one line per run
+//
+// What the adapter does and does not prove: see docs/compare-with-orca.md.
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { spawnSync } from 'node:child_process'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const root = path.resolve(here, '..')
+
+const args = process.argv.slice(2)
+const opt = (name, fallback) => {
+  const i = args.indexOf(name)
+  return i >= 0 && args[i + 1] !== undefined ? args[i + 1] : fallback
+}
+const inputFile = opt('--input', null)
+const runs = Number(opt('--runs', '1'))
+const gapMs = Number(opt('--gap-ms', '10000'))
+
+// Load the plugin's own pure logic from source. It has no imports, so a data URL is enough.
+const logicSource = fs.readFileSync(path.join(root, 'src', 'busy-logic.js'), 'utf8')
+const logic = await import(`data:text/javascript;base64,${Buffer.from(logicSource).toString('base64')}`)
+
+function loadWorktreePs() {
+  if (inputFile) return JSON.parse(fs.readFileSync(inputFile, 'utf8'))
+  const run = spawnSync('orca', ['worktree', 'ps', '--json'], { encoding: 'utf8', shell: true, timeout: 120000 })
+  if (run.status !== 0) {
+    throw new Error(`orca worktree ps --json exited ${run.status}: ${(run.stderr || '').trim().slice(0, 300)}`)
+  }
+  return JSON.parse(run.stdout)
+}
+
+/** A folder workspace row (worktree ps: `folder-workspace`, or a `folder:` id). */
+function isFolderRow(row) {
+  return row.workspaceKind === 'folder-workspace' || row.worktreeId.startsWith('folder:')
+}
+
+/**
+ * The id `workspace.list` gives a row (stablyai/orca plugin-host-api-workspace-methods.ts pluginWorkspaceId):
+ * `identity:<key>` for a non-folder row that has an identity key, else the raw id. Agent events name the
+ * raw id, so the plugin must map them; the adapter answers with the listed id, as Orca does.
+ */
+function listedIdOf(row) {
+  const key = row.identity?.key
+  return key && !row.worktreeId.startsWith('folder:') ? `identity:${key}` : row.worktreeId
+}
+
+/** Adapter: worktree.ps rows as the plugin's host calls answer them. Chat agents have no terminal id. */
+function adapter(result) {
+  const rows = result.worktrees
+  const byId = new Map(rows.map((row) => [listedIdOf(row), row]))
+  let agentCalls = 0
+  const call = async (method, params) => {
+    if (method === 'workspace.list') {
+      return {
+        workspaces: rows.map((row) => ({
+          id: listedIdOf(row),
+          // Folder rows: workspace.list reports executionHostId ?? null, so null (worktree ps fills in "local",
+          // which would hide the difference; the adapter cannot verify the host of a folder).
+          hostId: isFolderRow(row) ? null : (row.hostId ?? null),
+          status: {
+            state: row.status,
+            unread: row.unread === true,
+            terminalCount: row.liveTerminalCount ?? 0,
+            lastActivityAt: row.lastOutputAt ?? null
+          }
+        })),
+        truncated: result.truncated === true,
+        statusTruncated: false
+      }
+    }
+    if (method === 'agents.list') {
+      agentCalls += 1
+      const row = byId.get(params.workspaceId)
+      const agents = (row?.agents ?? []).slice(0, 50).map((agent) => ({
+        // A terminal agent is keyed by its pane; a chat agent has no terminal.
+        terminalId: agent.orcaSessionId ? null : (agent.paneKey ?? null),
+        title: null,
+        agent: null,
+        state: agent.state,
+        stateStartedAt: agent.stateStartedAt ?? 0
+      }))
+      return { agents }
+    }
+    throw new Error(`adapter: unexpected host method ${method}`)
+  }
+  return { call, agentCalls: () => agentCalls }
+}
+
+const isLocal = (row) => row.hostId === null || row.hostId === 'local'
+
+function orcaSide(result) {
+  const rows = result.worktrees.filter(isLocal)
+  const agentStates = {}
+  const workspaceStatus = {}
+  // Agents the plugin can see: those in workspaces Orca does not report as inactive.
+  let workingVisible = 0
+  let waitingVisible = 0
+  // Agents the gate skips on purpose: working or waiting rows in an "inactive" workspace.
+  let hiddenByGate = 0
+  for (const row of rows) {
+    workspaceStatus[row.status] = (workspaceStatus[row.status] ?? 0) + 1
+    for (const agent of row.agents ?? []) {
+      agentStates[agent.state] = (agentStates[agent.state] ?? 0) + 1
+      const working = agent.state === 'working'
+      const waiting = agent.state === 'blocked' || agent.state === 'waiting'
+      if (row.status === 'inactive') {
+        if (working || waiting) hiddenByGate += 1
+      } else {
+        if (working) workingVisible += 1
+        if (waiting) waitingVisible += 1
+      }
+    }
+  }
+  return {
+    localWorkspaces: rows.length,
+    remoteWorkspacesExcluded: result.worktrees.length - rows.length,
+    agentStates,
+    workingVisible,
+    waitingVisible,
+    workspaceStatus,
+    hiddenByGate
+  }
+}
+
+async function oneRun(index) {
+  const data = loadWorktreePs()
+  const result = data.result ?? data
+  const ad = adapter(result)
+  const counts = await logic.createReader({ call: ad.call, isLocal })(null)
+  const plugin = logic.makeState(counts, Date.now())
+  const orca = orcaSide(result)
+  // Agreement is checked against what the plugin is able to see (non-inactive workspaces).
+  const agree = plugin.status === 'ok' && plugin.working === orca.workingVisible && plugin.waiting === orca.waitingVisible
+  return {
+    run: index,
+    plugin: { status: plugin.status, working: plugin.working, waiting: plugin.waiting, capped: plugin.capped, agentsListCalls: ad.agentCalls() },
+    orca: {
+      localWorkspaces: orca.localWorkspaces,
+      remoteExcluded: orca.remoteWorkspacesExcluded,
+      workingInVisibleWorkspaces: orca.workingVisible,
+      waitingInVisibleWorkspaces: orca.waitingVisible,
+      doneAgents: orca.agentStates.done ?? 0,
+      workspaceStatus: orca.workspaceStatus,
+      workingOrWaitingHiddenByGate: orca.hiddenByGate
+    },
+    agree
+  }
+}
+
+const results = []
+for (let i = 1; i <= runs; i++) {
+  const r = await oneRun(i)
+  results.push(r)
+  console.log(JSON.stringify(r))
+  if (i < runs) await new Promise((resolve) => setTimeout(resolve, gapMs))
+}
+const allAgree = results.every((r) => r.agree)
+console.log(`agree on working and waiting in ${results.filter((r) => r.agree).length}/${results.length} runs`)
+process.exitCode = allAgree ? 0 : 1

@@ -1,0 +1,41 @@
+{
+  "manifestVersion": 2,
+  "id": "busy-pets",
+  "name": "Busy Pets",
+  "version": "0.1.0",
+  "description": "A cat in the sidebar that runs faster as more agents work. / 側邊面板的小貓，Agent 越忙跑越快。",
+  "engines": {
+    "orca": ">=1.4.260"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "busy-pets",
+        "title": "Busy Pets",
+        "icon": "activity",
+        "entry": "panel/index.html"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "busy",
+        "text": "Busy Pets",
+        "icon": "bot",
+        "tone": "neutral",
+        "tooltip": "Busy Pets: how busy your agents are on this computer / 這台電腦上 Agent 的忙碌程度"
+      }
+    ],
+    "events": [
+      { "on": "agent.status.changed" },
+      { "on": "workspace.created" },
+      { "on": "workspace.removed" }
+    ]
+  },
+  "capabilities": [
+    { "kind": "workspace:read" },
+    { "kind": "agent:read" }
+  ]
+}

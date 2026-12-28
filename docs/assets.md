@@ -1,0 +1,11 @@
+# 圖片來源與授權 / Asset origin and licence
+
+| 檔案 File | 內容 Content | 來源 Origin | 授權 Licence |
+|---|---|---|---|
+| `assets/cat-sheet.png` | 小貓的連續圖（睡覺 2 格、散步／小跑／衝刺各 4 格、「！」標記 1 格）。4 欄 × 5 列，每格 48×48 像素。 Cat sprite sheet: sleep (2 frames), walk, trot and sprint (4 each), and the "!" mark (1). 4 columns × 5 rows, 48×48 px per frame. | 原創。由 `tools/make-sprite.mjs` 以程式直接畫出每一個像素（形狀由幾何圖形組成），沒有使用任何第三方圖片、字型或 AI 生成的素材。 Original. Every pixel is drawn in code by `tools/make-sprite.mjs`. No third-party images, fonts or generated artwork were used. | 尚未決定。本專案目前沒有 LICENSE 檔，權利由專案擁有者保留，授權條款需由擁有者確認後再補上。 Not yet chosen. The repository has no LICENSE file yet; the owner holds the rights and must choose the terms before any redistribution. |
+
+不使用 Nyan Cat 或其他外掛的圖（計畫書第 5 節）。
+No Nyan Cat or other plugin artwork is used (plan section 5).
+
+重新產生圖片：`node tools/make-sprite.mjs`（不需要安裝套件）。
+To regenerate: `node tools/make-sprite.mjs` (no packages needed).
