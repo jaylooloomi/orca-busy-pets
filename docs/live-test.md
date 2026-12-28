@@ -32,13 +32,13 @@ Only run the `--approve` line with the fingerprint Orca printed, after the owner
 | Count matches Orca | Start one agent that works. Compare the status bar with the agents in Orca's own sidebar. Repeat with one blocked agent (needs input). | Working and waiting counts match Orca's sidebar, and `busy.state` gives the same numbers. |
 | Update within 2 s | Stop or start an agent while watching the status bar with a stopwatch. | The number changes within 2 s of the change in Orca. |
 | Two projects | Start agents in two different projects. | The total counts both projects. |
-| Default pet | Load the plugin and look at the status bar. | `🐋·····` comes first, then the counts, with no "Busy Pets:" prefix. |
-| Press, asleep | With 0 working, press the item. Press again. | 🐈 within about a quarter of a second, then 🐋. The numbers do not change. |
+| Default pet | Load the plugin and look at the status bar. | `🐋~~~~~~~~~~~` comes first, then the counts, with no "Busy Pets:" prefix. |
+| Press, asleep | With 0 working, press the item. Press again. | 🦕 within about a quarter of a second, then 🐋. The numbers do not change. |
 | Press, during a run | Hold 1 or more working agents and press the item. | The other pet is in the same place and goes on at the same speed. |
 | Press, keyboard | Move the focus to the item with Tab, then press Enter. | The pet changes. |
 | Command palette | Run "Busy Pets: switch pet". | The pet changes. |
 | Tooltip | Point at the item. | It names the plugin and says that a press switches the pet, in both languages. |
-| Restart | Switch to the cat. Restart Orca, or `orca plugin restart <plugin-key>` (owner's OK needed). | 🐋 again: the choice is kept in memory only. |
+| Restart | Switch to the sauropod. Restart Orca, or `orca plugin restart <plugin-key>` (owner's OK needed). | 🐋 again: the choice is kept in memory only. |
 | Steps | Hold 1–2 working agents for 20 s, then 3–5, then 6 or more, with a stopwatch or a count of the moves. | About 1, 2 and 4 steps a second, at most 4 a second, right to left. Record the observed rate; the timer is not exact. |
 | Still | Hold 0 working but 1 or more waiting. | The pet is still and the item keeps its warning tone. |
 | Light and dark | Switch Orca's theme. | The text and both pets are readable in both. |
@@ -92,7 +92,7 @@ Nothing of the status-bar-only version has run in the owner's Orca. The tests co
 rates (real timers, mock host), a press in every state (also during a
 live call and a pause), and the orca after a restart. Not verified:
 
-- how the real status bar draws 🐋, 🐈 and the track;
+- how the real status bar draws 🐋, 🦕 and the track;
 - a real press, by mouse and by keyboard, and the command palette;
 - the real step rate under Orca's load;
 - what Orca does to the status bar text when the plugin stops.

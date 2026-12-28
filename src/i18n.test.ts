@@ -111,9 +111,9 @@ describe('plural forms', () => {
 describe('length limits in every language', () => {
   const big = { working: 9999, waiting: 9999 }
   for (const locale of LOCALES) {
-    test(`${locale}: status bar text at 9999+ with every pet and position is at most 64 UTF-16 units, and the same width across pets of one kind`, () => {
-      const pets = ['orca', 'fish', 'cat', 'deer', 'sheep']
-      const lengthsByKind: Record<string, Set<number>> = { sea: new Set(), land: new Set() }
+    test(`${locale}: status bar text at 9999+ with every pet and position is at most 64 UTF-16 units, and the same width for every pet`, () => {
+      const pets = ['orca', 'sauropod']
+      const lengths = new Set<number>()
       for (const pet of pets) {
         for (let p = 0; p < 12; p++) {
           for (const capped of [true, false]) {
@@ -121,15 +121,11 @@ describe('length limits in every language', () => {
             assert.ok(text.length <= 64, `${locale} ${pet} ${p} capped=${capped}: ${text.length}`)
           }
         }
+        lengths.add(statusText(makeState({ working: 5, waiting: 0, capped: false }, 1), locale, 0, pet).length)
       }
-      // Equal width across pets within each language: the same text length for every pet of one kind.
-      for (const pet of pets) {
-        const kind = pet === 'orca' || pet === 'fish' ? 'sea' : 'land'
-        lengthsByKind[kind].add(statusText(makeState({ working: 5, waiting: 0, capped: false }, 1), locale, 0, pet).length)
-      }
-      assert.equal(lengthsByKind.sea.size, 1, `${locale} sea`)
-      assert.equal(lengthsByKind.land.size, 1, `${locale} land`)
-      assert.ok(catTrack(0, 'cat').length === 25 && catTrack(0, 'orca').length === 13)
+      // Equal width across pets: the same text length for every pet.
+      assert.equal(lengths.size, 1, locale)
+      assert.equal(catTrack(0, 'sauropod').length, catTrack(0, 'orca').length)
     })
 
     test(`${locale}: hover text is at most 256 UTF-16 units with 60 agents, long names and emoji names`, () => {

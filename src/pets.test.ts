@@ -12,8 +12,7 @@ const manifest = JSON.parse(readFileSync(new URL('../orca-plugin.json', import.m
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 const PRESS = 'busy.switchPet'
 const ORCA = '\u{1F40B}'
-const FISH = '\u{1F41F}'
-const BLOWFISH = '\u{1F421}'
+const SAUROPOD = '\u{1F995}'
 const A: WorkspaceSpec = { raw: 'raw-a', identityKey: 'key-a' }
 type Bar = { id: string; text: string; tone?: string; tooltip?: string }
 type PetId = keyof typeof PETS
@@ -34,10 +33,10 @@ describe('manifest', () => {
 })
 
 describe('pet table', () => {
-  test('the default is the orca, and a press goes round every pet in table order, then back to the orca', () => {
+  test('the default is the orca, and a press goes to the sauropod and back to the orca', () => {
     assert.equal(DEFAULT_PET, 'orca')
-    assert.deepEqual(PET_IDS, ['orca', 'fish', 'blowfish', 'turtle', 'cat', 'dog', 'rabbit', 'horse', 'pig', 'elephant', 'sauropod', 'dragon', 'tiger', 'sheep', 'deer'])
-    assert.deepEqual(PET_IDS.map((id) => PETS[id].emoji), ['🐋', '🐟', '🐡', '🐢', '🐈', '🐕', '🐇', '🐎', '🐖', '🐘', '🦕', '🐉', '🐅', '🐑', '🦌'])
+    assert.deepEqual(PET_IDS, ['orca', 'sauropod'])
+    assert.deepEqual(PET_IDS.map((id) => PETS[id].emoji), ['🐋', '🦕'])
     const order = [DEFAULT_PET]
     for (let i = 0; i < PET_IDS.length; i++) order.push(nextPet(order[order.length - 1]))
     assert.deepEqual(order, [...PET_IDS, 'orca'])
@@ -46,52 +45,30 @@ describe('pet table', () => {
   test('every pet is different: one code point each, no variation selector, and none is listed twice', () => {
     const emojis = PET_IDS.map((id) => PETS[id].emoji)
     assert.equal(new Set(emojis).size, emojis.length)
-    assert.ok(emojis.length >= 12)
     for (const emoji of emojis) {
       assert.equal([...emoji].length, 1, emoji)
       assert.ok(!emoji.includes('\uFE0F'), emoji)
     }
   })
 
-  test('sea pets swim on "~" (eleven, the pet in one of twelve cells); land pets walk on no-break spaces only (23, the pet among them)', () => {
-    assert.deepEqual(PET_IDS.filter((id) => PETS[id].track === 'sea'), ['orca', 'fish', 'blowfish', 'turtle'])
-    assert.equal(PET_IDS.filter((id) => PETS[id].track === 'land').length, 11)
+  test('every pet swims on the "~" track: the pet in one of twelve cells, "~" in the other eleven, and it moves one cell a step to the left, wrapping', () => {
     for (const id of PET_IDS) {
       const emoji = PETS[id].emoji
-      assert.equal([...emoji].length, 1, id)
       assert.equal(PETS[id].barStep, -1, id)
       const seen = [0]
       for (let i = 0; i < 7; i++) seen.push(nextCatPosition(seen[seen.length - 1], id))
       assert.deepEqual(seen, [0, 11, 10, 9, 8, 7, 6, 5], id)
-      const befores: number[] = []
       for (let p = 0; p < TRACK_CELLS; p++) {
-        const track = catTrack(p, id)
-        assert.equal(track.indexOf(emoji) >= 0, true, `${id} at ${p}`)
-        assert.equal(track.includes(' '), false, `${id} at ${p}: no ASCII space`)
-        if (PETS[id].track === 'sea') {
-          assert.equal(track, '~'.repeat(p) + emoji + '~'.repeat(TRACK_CELLS - 1 - p), `${id} at ${p}`)
-          assert.equal(track.length, 13, `${id}: 11 "~" and the pet, in UTF-16 units`)
-        } else {
-          const spacesBefore = track.indexOf(emoji)
-          assert.equal(track.replace(emoji, '').split('').every((c) => c === '\u00A0'), true, `${id} at ${p}: only no-break spaces`)
-          assert.equal(track.length - emoji.length, 23, `${id} at ${p}: 23 no-break spaces`)
-          assert.equal(spacesBefore, Math.round((p * 23) / 11), `${id} at ${p}: round(p * 23 / 11) spaces before the pet`)
-          assert.equal(track.length, 25, `${id}: 23 no-break spaces and the pet, in UTF-16 units`)
-          befores.push(spacesBefore)
-        }
+        assert.equal(catTrack(p, id), '~'.repeat(p) + emoji + '~'.repeat(TRACK_CELLS - 1 - p), `${id} at ${p}`)
+        assert.equal(catTrack(p, id).length, 13, `${id}: 11 "~" and the pet, in UTF-16 units`)
         for (const locale of LOCALES) {
           // Largest counts (9999+, capped) in every language: at most 64 UTF-16 units with every pet and position.
           assert.ok(statusText(makeState({ working: 9999, waiting: 9999, capped: true }, 1), locale, p, id).length <= 64, `${locale} ${id} at ${p}`)
           assert.ok(statusText(makeState({ working: 9999, waiting: 9999, capped: false }, 1), locale, p, id).length <= 64, `${locale} ${id} at ${p}, uncapped`)
         }
       }
-      if (befores.length) {
-        assert.equal(befores.length, TRACK_CELLS)
-        for (let i = 1; i < befores.length; i++) assert.ok(befores[i] > befores[i - 1], `${id}: spaces before the pet go up in order`)
-      }
     }
   })
-
 })
 
 /** A worker on a fake Orca. No timed re-read, so every call after the first reading is the test's own. */
@@ -138,15 +115,15 @@ async function start(o: { working?: number; blocked?: number; system?: string; r
   }
 }
 
-test('asleep: starts as the orca; a press shows the next pet at once, the one after it the pet after that, in both languages', async () => {
+test('asleep: starts as the orca; a press shows the sauropod at once, the next press the orca again, in both languages', async () => {
   for (const [system, counts] of [['en-US', '0 working · 1 waiting'], ['zh-TW', '0 個工作中・1 個等你']]) {
     const s = await start({ blocked: 1, system })
     try {
       assert.equal(s.text(), `${ORCA}~~~~~~~~~~~ ${counts}`)
       await s.press()
-      assert.equal(s.text(), `${FISH}~~~~~~~~~~~ ${counts}`)
+      assert.equal(s.text(), `${SAUROPOD}~~~~~~~~~~~ ${counts}`)
       await s.press()
-      assert.equal(s.text(), `${BLOWFISH}~~~~~~~~~~~ ${counts}`)
+      assert.equal(s.text(), `${ORCA}~~~~~~~~~~~ ${counts}`)
     } finally {
       await s.close()
     }
@@ -161,8 +138,8 @@ test('a press changes the pet only: same counts and tone, no reading published a
     // Orca shows a command's text result as a message; a press should say nothing.
     assert.equal(await s.press(), undefined)
     // The tooltip was accepted with the first send, so the writer does not repeat it.
-    assert.deepEqual(s.bars().at(-1), { id: 'busy', text: before.bar.text.replace(ORCA + '~'.repeat(11), FISH + '~'.repeat(11)), tone: 'warning', tooltip: 'Waiting for you: synthetic-raw-a' })
-    assert.deepEqual(await s.worker.request('busy.state'), { ...before.state, pet: 'fish' })
+    assert.deepEqual(s.bars().at(-1), { id: 'busy', text: before.bar.text.replace(ORCA + '~'.repeat(11), SAUROPOD + '~'.repeat(11)), tone: 'warning', tooltip: 'Waiting for you: synthetic-raw-a' })
+    assert.deepEqual(await s.worker.request('busy.state'), { ...before.state, pet: 'sauropod' })
     assert.equal(s.reads(), before.reads)
     assert.equal(s.readings.length, before.readings)
     // The hover text names who waits (the workspace's name; the fixture's start time is the epoch, so no time).
@@ -189,12 +166,12 @@ test('during a run: a press keeps the place on the track, and the new pet goes o
       await s.worker.command(PRESS)
       await wait(step * 2 + TIMING.statusGapMs * 2)
       const after = log.slice(from)
-      assert.ok(after.every((l) => l.text.includes(FISH) && !l.text.includes(ORCA)), `${working} working: only the cat after the press`)
-      const cells = after.map((l) => [...l.text].indexOf(FISH))
+      assert.ok(after.every((l) => l.text.includes(SAUROPOD) && !l.text.includes(ORCA)), `${working} working: only the sauropod after the press`)
+      const cells = after.map((l) => [...l.text].indexOf(SAUROPOD))
       // At a sprint the press can share its send with the step that is due at the same moment.
       assert.ok(cells[0] === at || (step === TIMING.statusGapMs && cells[0] === at - 1), `${working} working: same place, got ${cells[0]}`)
       const steps = after.filter((_, i) => i > 0)
-      assert.deepEqual(steps.slice(0, 2).map((l) => [...l.text].indexOf(FISH)), [cells[0] - 1, cells[0] - 2], `${working} working`)
+      assert.deepEqual(steps.slice(0, 2).map((l) => [...l.text].indexOf(SAUROPOD)), [cells[0] - 1, cells[0] - 2], `${working} working`)
       const gap = steps[1].t - steps[0].t
       assert.ok(gap >= step * 0.9 && gap <= step * 1.5, `${working} working: gap ${gap} ms, expected about ${step} ms`)
     } finally {
@@ -219,7 +196,7 @@ test('loading: a press is kept, and the first reading shows the other pet', asyn
     await pressed
     for (let i = 0; i < 100 && s.readings.length === 0; i++) await wait(10)
     await wait(TIMING.statusGapMs + 30)
-    assert.equal(s.text(), `${FISH}~~~~~~~~~~~ 0 working · 1 waiting`)
+    assert.equal(s.text(), `${SAUROPOD}~~~~~~~~~~~ 0 working · 1 waiting`)
   } finally {
     await s.close()
   }
@@ -242,7 +219,7 @@ test('unreadable: a press is kept, the text stays "unable to read", and the next
     await s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'blocked') as never)
     for (let i = 0; i < 250 && s.readings.at(-1)?.status !== 'ok'; i++) await wait(10)
     await wait(TIMING.statusGapMs + 30)
-    assert.equal(s.text(), `${FISH}~~~~~~~~~~~ 0 working · 1 waiting`)
+    assert.equal(s.text(), `${SAUROPOD}~~~~~~~~~~~ 0 working · 1 waiting`)
   } finally {
     await s.close()
   }
@@ -251,7 +228,7 @@ test('unreadable: a press is kept, the text stays "unable to read", and the next
 test('a restarted worker is the orca again: the choice is not stored', async () => {
   const first = await start({ blocked: 1 })
   await first.press()
-  assert.ok(first.text()?.startsWith(FISH))
+  assert.ok(first.text()?.startsWith(SAUROPOD))
   await first.close()
   const second = await start({ blocked: 1 })
   try {
@@ -286,7 +263,7 @@ test('during a live call: a press waits for the answer, then one call shows the 
       release()
       await wait(30)
       assert.equal(bar.calls.length, 2, `${working} working: sent as soon as the live call ends, the gap being over`)
-      assert.ok(bar.landed[0].includes(ORCA) && bar.landed[1].includes(FISH), bar.landed.join(' | '))
+      assert.ok(bar.landed[0].includes(ORCA) && bar.landed[1].includes(SAUROPOD), bar.landed.join(' | '))
       await pressed
     } finally {
       release()
@@ -310,7 +287,7 @@ test('during a pause: a press does not shorten it, and the first call after it s
       await wait(400)
       assert.equal(bar.calls.length, 2, `pause ${pause}: one call after it`)
       assert.ok(bar.calls[1].t - bar.calls[0].t >= pause - 5, `pause ${pause}: ${bar.calls[1].t - bar.calls[0].t} ms`)
-      assert.ok(bar.landed[0].startsWith(FISH), bar.landed[0])
+      assert.ok(bar.landed[0].startsWith(SAUROPOD), bar.landed[0])
     } finally {
       await s.close()
     }
@@ -344,12 +321,12 @@ test('a timed-out call with the old pet that lands after a press does not bring 
     assert.equal(bar.landed.length, 1)
     const pressed = s.worker.command(PRESS)
     await wait(300)
-    assert.ok(bar.landed.at(-1)!.startsWith(FISH), bar.landed.at(-1))
+    assert.ok(bar.landed.at(-1)!.startsWith(SAUROPOD), bar.landed.at(-1))
     release()
     await pressed
     await wait(300)
     assert.ok(bar.landed.at(-2)!.startsWith(ORCA), 'the late call put the orca back')
-    assert.ok(bar.landed.at(-1)!.startsWith(FISH), 'and one more call put the cat back')
+    assert.ok(bar.landed.at(-1)!.startsWith(SAUROPOD), 'and one more call put the sauropod back')
     assert.equal(bar.calls.length, 4)
   } finally {
     release()
