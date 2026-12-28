@@ -7,10 +7,9 @@
  * - emoji: the pet in the status bar, one code point without a variation selector.
  * - barStep: which way it moves along the track: -1 left, 1 right. It must match the way the emoji faces
  *   on Windows (Segoe UI Emoji), or the pet moves backwards. Every pet here faces left.
- * - track: "sea" swims on "~" waves, "land" walks on "·" dots. Counts (Edge, 11 px, Geist):
- *   "~" is 5.7531 px, "·" is 2.2111 px, no-break space is 2.7500 px. Sea track: 11 "~" = 63.28 px.
- *   Land track: 26 "·" + 2 no-break spaces = 62.99 px. The two differ by 0.3 px; the counts differ
- *   because the dot is much narrower than the tilde.
+ * - track: "sea" swims on "~" waves, "land" walks on no-break spaces (U+00A0), with nothing else. Widths
+ *   (Edge, 11 px, Geist): "~" is 5.7531 px, no-break space is 2.7500 px. Sea track: 11 "~" = 63.28 px.
+ *   Land track: 23 no-break spaces = 63.25 px. The two differ by 0.03 px, so the item is the same width.
  *
  * Each emoji is exactly as wide as 🐋 in Edge at 11 px with the status bar font (see README). 🐬, 🐧 and
  * 🦖 were narrower, so they are not in the table.

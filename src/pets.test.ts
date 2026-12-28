@@ -53,7 +53,7 @@ describe('pet table', () => {
     }
   })
 
-  test('sea pets swim on "~" (eleven, the pet in one of twelve cells); land pets walk on "·" (26 dots, the pet among them, a no-break space at each end)', () => {
+  test('sea pets swim on "~" (eleven, the pet in one of twelve cells); land pets walk on no-break spaces only (23, the pet among them)', () => {
     assert.deepEqual(PET_IDS.filter((id) => PETS[id].track === 'sea'), ['orca', 'fish', 'blowfish', 'turtle'])
     assert.equal(PET_IDS.filter((id) => PETS[id].track === 'land').length, 11)
     for (const id of PET_IDS) {
@@ -72,15 +72,12 @@ describe('pet table', () => {
           assert.equal(track, '~'.repeat(p) + emoji + '~'.repeat(TRACK_CELLS - 1 - p), `${id} at ${p}`)
           assert.equal(track.length, 13, `${id}: 11 "~" and the pet, in UTF-16 units`)
         } else {
-          assert.equal(track[0], '\u00A0', `${id} at ${p}: a no-break space first`)
-          assert.equal(track.at(-1), '\u00A0', `${id} at ${p}: a no-break space last`)
-          const inner = track.slice(1, -1)
-          const dotsBefore = inner.indexOf(emoji)
-          assert.equal(inner.replace(emoji, '').split('').every((c) => c === '·'), true, `${id} at ${p}: only dots`)
-          assert.equal(inner.length - emoji.length, 26, `${id} at ${p}: 26 dots`)
-          assert.equal(dotsBefore, Math.round((p * 26) / 11), `${id} at ${p}: round(p * 26 / 11) dots before the pet`)
-          assert.equal(track.length, 30, `${id}: 26 dots, the pet and two no-break spaces, in UTF-16 units`)
-          befores.push(dotsBefore)
+          const spacesBefore = track.indexOf(emoji)
+          assert.equal(track.replace(emoji, '').split('').every((c) => c === '\u00A0'), true, `${id} at ${p}: only no-break spaces`)
+          assert.equal(track.length - emoji.length, 23, `${id} at ${p}: 23 no-break spaces`)
+          assert.equal(spacesBefore, Math.round((p * 23) / 11), `${id} at ${p}: round(p * 23 / 11) spaces before the pet`)
+          assert.equal(track.length, 25, `${id}: 23 no-break spaces and the pet, in UTF-16 units`)
+          befores.push(spacesBefore)
         }
         for (const locale of LOCALES) {
           // Largest counts (9999+, capped) in every language: at most 64 UTF-16 units with every pet and position.
@@ -90,7 +87,7 @@ describe('pet table', () => {
       }
       if (befores.length) {
         assert.equal(befores.length, TRACK_CELLS)
-        for (let i = 1; i < befores.length; i++) assert.ok(befores[i] > befores[i - 1], `${id}: dots before the pet go up in order`)
+        for (let i = 1; i < befores.length; i++) assert.ok(befores[i] > befores[i - 1], `${id}: spaces before the pet go up in order`)
       }
     }
   })

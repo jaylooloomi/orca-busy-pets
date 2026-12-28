@@ -12,7 +12,7 @@ plugin. It has no sidebar tab or panel: the status bar item is all of it.
 
 - How many agents are **working** on this computer, across all local workspaces.
 - How many agents are **waiting for you** (blocked, or waiting for input). Both numbers always show. Above 0, the item takes Orca's warning tone.
-- The pet, on a track of twelve places. The swimmers (🐋 🐟 🐡 🐢) swim on eleven `~` (sea waves); the walkers (the other eleven) walk on twenty-six `·` (dots). Every pet faces left, so it moves from right to left and wraps around. It keeps its place
+- The pet, on a track of twelve places. The swimmers (🐋 🐟 🐡 🐢) swim on eleven `~` (sea waves); the walkers (the other eleven) walk on twenty-three no-break spaces (U+00A0), with no dots on the track. Every pet faces left, so it moves from right to left and wraps around. It keeps its place
   when the speed or the counts change. Its speed follows the working count:
 
 | Working agents | The pet |
@@ -33,7 +33,7 @@ Press the status bar item: 🐋 becomes 🐟, normally within a quarter of a sec
 command, "Busy Pets: switch pet". The place on the track, the speed and the numbers stay, and a press reads nothing from
 Orca. A press while the item shows no pet (loading, or unable to read) counts too: the other pet shows with the next good reading.
 
-The pets, in the order a press goes through them. Every pet faces left. The swimmers (🐋 🐟 🐡 🐢) swim on `~`; the walkers walk on `·` dots. Each kind has the same width for every pet and position, and the two kinds differ by about 0.3 px (see Verification).
+The pets, in the order a press goes through them. Every pet faces left. The swimmers (🐋 🐟 🐡 🐢) swim on `~`; the walkers walk on no-break spaces, with nothing else on the track. Each kind has the same width for every pet and position, and the two kinds differ by about 0.03 px (see Verification).
 
 | Pet | Name |
 |---|---|
@@ -175,7 +175,7 @@ Layout:
 
 Mostly simulated. A short live test of 4d99ed7 passed for counts, update time, motion and the status bar; see [docs/live-test.md](docs/live-test.md), section 4, for what was and was not checked.
 
-- Width: in Edge at 11 px, with Orca's own interface font, Geist, all 15 pets at all 12 positions are within 0.297 px of each other for the text "5 working · 0 waiting": the swimmers at 185.4375 px, the walkers at 185.1406 px (each kind is exact). In this measurement Edge gives `~` 5.7656 px, `·` 2.2188 px and the no-break space 2.75 px; the plan's figures were 5.7531, 2.2111 and 2.75. The whole items differ by 0.297 px here, against about 0.3 px in the plan. The measurement was made on a scratch page, not in the repo. Another interface font can make the two kinds differ slightly more. 🐬, 🐧 and 🦖 measured narrower than 🐋 in the earlier font stack, so they are not in the table. All 15 pets face left.
+- Width: in Edge at 11 px, with Orca's own interface font, Geist, all 15 pets at all 12 positions are within 0.031 px of each other for the text "5 working · 0 waiting": the swimmers at 185.4375 px, the walkers at 185.40625 px (each kind is exact). In a text run, the sea track (11 `~`) is 63.28 px and the land track (23 no-break spaces) is 63.25 px. Measured one character at a time, Edge gives `~` 5.7656 px, `·` 2.2188 px and the no-break space 2.75 px; in a run `~` is 5.7531 px. The measurement was made on a scratch page, not in the repo. Another interface font can make the two kinds differ slightly more. 🐬, 🐧 and 🦖 measured narrower than 🐋 in the earlier font stack, so they are not in the table. All 15 pets face left.
 - Hover text, calls: seven steady working agents at sprint speed, 40 s after a 3 s warm-up, mock host, real timers: 229.4 status bar calls per minute before the hover text (main), 229.5 after. The hover text adds no call of its own.
 
 - `orca plugin test .`: 201 tests, all pass (`src/i18n.test.ts`: the table, the language matching, plurals and the length limits in every language; `src/tooltip.test.ts`: the hover text rules; `src/names.test.ts`: name cleaning and the name cap, the "9999+" count, and which agent-row fields are kept; `src/hover.test.ts`: late answers with idle and working agents). They use a fake host with real timers. Eight mutants checked in scratch copies: no "×N", no plural forms, no 256 limit, the old Chinese mapping, a space instead of the no-break space, a hover text sent with every call, no hover-only send when only the hover text changes, and no late-answer check; each fails at least one test.
@@ -256,7 +256,7 @@ Agent 越忙，小虎鯨（或其他動物）動得越快。這是 Orca 的外�
 
 - 這台電腦上所有本機工作區中，**工作中**的 Agent 數量。
 - **等你**的 Agent 數量（被擋住，或在等你回覆）。兩個數字都會一直顯示；只要有 Agent 在等你，狀態列項目就會變成警示色。
-- 寵物在十二個位置的軌道上移動。游泳的（🐋 🐟 🐡 🐢）在十一個 `~`（海浪）上游；其他走路的寵物則在二十六個 `·`（小點）上走。牠們都面向左邊，所以從右往左走，走到底會從右邊重新出現。速度或數字改變時，牠會從原來的位置繼續走。工作中的 Agent 越多，走得越快：
+- 寵物在十二個位置的軌道上移動。游泳的（🐋 🐟 🐡 🐢）在十一個 `~`（海浪）上游；其他走路的寵物則在二十三個不換行空格上走，軌道上沒有其他字元。牠們都面向左邊，所以從右往左走，走到底會從右邊重新出現。速度或數字改變時，牠會從原來的位置繼續走。工作中的 Agent 越多，走得越快：
 
 | 工作中的 Agent | 寵物 |
 |---|---|
@@ -273,7 +273,7 @@ Agent 越忙，小虎鯨（或其他動物）動得越快。這是 Orca 的外�
 
 按一下狀態列項目，🐋 就會換成 🐟，通常不到四分之一秒；每按一次就換到下表的下一隻，最後一隻之後回到 🐋。也可以在命令面板執行「忙碌小寵物：換動物」。換動物時，位置、速度和數字都不變，也不會重新讀取資料。讀取中或無法讀取時，畫面上雖然沒有寵物，按了一樣有效，等讀到資料就會顯示另一隻。
 
-寵物依下表的順序輪流，每一隻都面向左邊。游泳的寵物與走路的寵物，各自在每隻、每個位置的寬度都相同；兩者相差約 0.3 像素（見〈驗證〉）。
+寵物依下表的順序輪流，每一隻都面向左邊。游泳的寵物與走路的寵物，各自在每隻、每個位置的寬度都相同；兩者相差約 0.03 像素（見〈驗證〉）。
 
 | 寵物 | 名稱 |
 |---|---|
@@ -353,7 +353,7 @@ orca plugin dev request . busy.state # 查數字（需先以開發外掛載入�
 
 大多是模擬測試。4d99ed7 做過短時間的實機測試，數字、更新時間、動畫與狀態列都正常；哪些驗證過、哪些沒有，見 [docs/live-test.md](docs/live-test.md) 第 4 節。
 
-- 寬度：在 Edge 以 11 像素、Orca 自己的介面字型 Geist 量測，15 隻寵物在 12 個位置的文字（英文，「5 working · 0 waiting」）彼此相差 0.297 像素以內：游泳的寵物為 185.4375 像素，走路的寵物為 185.1406 像素（每一類內完全相同）。Edge 量得 `~` 為 5.7656 像素、`·` 為 2.2188 像素、不換行空格為 2.75 像素，與計畫中的數字（5.7531、2.2111、2.75）略有出入，整個項目相差約 0.297 像素，計畫中約為 0.3。量測在暫存頁面進行，不在專案裡。換成其他介面字型，兩類的寬度可能相差稍多。🐬、🐧 和 🦖 在較早的字型設定下比 🐋 窄，所以沒有放進表中。15 隻寵物都面向左邊。
+- 寬度：在 Edge 以 11 像素、Orca 自己的介面字型 Geist 量測，15 隻寵物在 12 個位置的文字（英文，「5 working · 0 waiting」）彼此相差 0.031 像素以內：游泳的寵物為 185.4375 像素，走路的寵物為 185.40625 像素（每一類內完全相同）。整段軌道在文字中：11 個 `~` 為 63.28 像素，23 個不換行空格為 63.25 像素。逐字量測時，Edge 量得 `~` 為 5.7656 像素、`·` 為 2.2188 像素、不換行空格為 2.75 像素；文字中連續排列時 `~` 為 5.7531 像素。量測在暫存頁面進行，不在專案裡。換成其他介面字型，兩類的寬度可能相差稍多。🐬、🐧 和 🦖 在較早的字型設定下比 🐋 窄，所以沒有放進表中。15 隻寵物都面向左邊。
 - 懸停提示的呼叫量：七個工作中的 Agent、衝刺速度，3 秒預熱後量 40 秒，模擬主機、真實計時器：懸停提示加入前為每分鐘 229.4 次狀態列呼叫（main），加入後為 229.5 次。懸停提示不會自己多送呼叫。
 
 - `orca plugin test .`：共 201 項測試，全部通過（`src/i18n.test.ts`：文字表、語言對應、複數形式，以及每種語言的長度限制；`src/tooltip.test.ts`：懸停提示的規則；`src/names.test.ts`：名稱清理與截斷、「9999+」計數，以及保留哪些 Agent 欄位；`src/hover.test.ts`：閒置與工作中的 Agent 遲到回應）。測試使用模擬的 Orca 和真實的計時器。在暫存副本中故意改壞八處（沒有「×N」、沒有複數形式、沒有 256 字元限制、舊的繁體對應、用一般空格代替不換行空格，每次呼叫都送懸停提示，只有懸停提示改變時不送呼叫，以及不做遲到回應檢查），每一處都至少讓一項測試失敗。
