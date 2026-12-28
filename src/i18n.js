@@ -1,5 +1,5 @@
-// The words Busy Pets shows, in the eleven languages Orca speaks (stablyai/orca src/shared/i18n/ui-language.js,
-// SUPPORTED_UI_LOCALES). The language is the computer's, matched the way Orca matches it (localeFor below).
+// The words Busy Pets shows, in the eleven languages Orca speaks (SUPPORTED_UI_LOCALES in stablyai/orca
+// src/shared/i18n/ui-locale.ts; the list is also in the app bundle as shared/i18n/ui-language.js). The language is the computer's, matched the way Orca matches it (localeFor below).
 // Every entry has the same keys. Words that Orca's own catalogs use (agent, working, waiting) are used where
 // they fit; the Chinese lines follow the wording the owner gave. The translations are not checked by native
 // speakers.
@@ -33,6 +33,7 @@ export const TABLE = {
     tipLoading: 'Loading…',
     tipUnreadable: 'Unable to read. It tries again by itself.',
     tipNone: 'No agents working',
+    unnamed: 'unnamed workspace',
     waitLabel: 'Waiting for you: ',
     workLabel: 'Working: ',
     partSep: ' | ',
@@ -51,6 +52,7 @@ export const TABLE = {
     tipLoading: '读取中…',
     tipUnreadable: '无法读取，会自动再试。',
     tipNone: '没有 Agent 在工作',
+    unnamed: '未命名工作区',
     waitLabel: '等你：',
     workLabel: '工作中：',
     partSep: '｜',
@@ -69,6 +71,7 @@ export const TABLE = {
     tipLoading: '讀取中…',
     tipUnreadable: '無法讀取，會自動再試。',
     tipNone: '沒有 Agent 在工作',
+    unnamed: '未命名工作區',
     waitLabel: '等你：',
     workLabel: '工作中：',
     partSep: '｜',
@@ -87,6 +90,7 @@ export const TABLE = {
     tipLoading: '읽는 중…',
     tipUnreadable: '읽을 수 없음. 자동으로 다시 시도합니다.',
     tipNone: '작업 중인 에이전트 없음',
+    unnamed: '이름 없는 작업 공간',
     waitLabel: '입력 대기: ',
     workLabel: '작업 중: ',
     partSep: ' | ',
@@ -105,6 +109,7 @@ export const TABLE = {
     tipLoading: '読み込み中…',
     tipUnreadable: '読み取れません。自動で再試行します。',
     tipNone: '作業中のエージェントはありません',
+    unnamed: '名前のないワークスペース',
     waitLabel: '入力待ち：',
     workLabel: '作業中：',
     partSep: ' | ',
@@ -123,6 +128,7 @@ export const TABLE = {
     tipLoading: 'Cargando…',
     tipUnreadable: 'No se puede leer. Lo vuelve a intentar solo.',
     tipNone: 'Ningún agente está trabajando',
+    unnamed: 'espacio sin nombre',
     waitLabel: 'Esperando por ti: ',
     workLabel: 'Trabajando: ',
     partSep: ' | ',
@@ -141,6 +147,7 @@ export const TABLE = {
     tipLoading: 'Chargement…',
     tipUnreadable: 'Lecture impossible. Nouvel essai automatique.',
     tipNone: 'Aucun agent en cours',
+    unnamed: 'espace sans nom',
     waitLabel: 'En attente de vous : ',
     workLabel: 'En cours : ',
     partSep: ' | ',
@@ -157,8 +164,9 @@ export const TABLE = {
     unreadable: 'Mascote ocupada: não foi possível ler',
     count: '{n} em curso · {m} aguardando',
     tipLoading: 'Carregando…',
-    tipUnreadable: 'Não foi possível ler. Tenta de novo sozinho.',
+    tipUnreadable: 'Não foi possível ler. O plugin tenta de novo sozinho.',
     tipNone: 'Nenhum agente em execução',
+    unnamed: 'espaço sem nome',
     waitLabel: 'Aguardando você: ',
     workLabel: 'Em execução: ',
     partSep: ' | ',
@@ -177,6 +185,7 @@ export const TABLE = {
     tipLoading: 'Загрузка…',
     tipUnreadable: 'Не удалось прочитать. Повторит попытку само.',
     tipNone: 'Агенты не работают',
+    unnamed: 'безымянное рабочее пространство',
     waitLabel: 'Ждут вас: ',
     workLabel: 'В работе: ',
     partSep: ' | ',
@@ -195,6 +204,7 @@ export const TABLE = {
     tipLoading: 'Yükleniyor…',
     tipUnreadable: 'Okunamadı. Kendiliğinden yeniden deneyecek.',
     tipNone: 'Çalışan ajan yok',
+    unnamed: 'adsız çalışma alanı',
     waitLabel: 'Sizi bekliyor: ',
     workLabel: 'Çalışıyor: ',
     partSep: ' | ',
@@ -213,6 +223,7 @@ export const TABLE = {
     tipLoading: 'Lädt…',
     tipUnreadable: 'Nicht lesbar. Es wird automatisch erneut versucht.',
     tipNone: 'Kein Agent in Arbeit',
+    unnamed: 'unbenannter Arbeitsbereich',
     waitLabel: 'Wartet auf dich: ',
     workLabel: 'In Arbeit: ',
     partSep: ' | ',
@@ -226,9 +237,12 @@ export const TABLE = {
   }
 }
 
-/** Orca's own rule (renderer I18nProvider: matchUiLocaleParts): a script or region picks the Chinese variant. */
+/**
+ * Orca's own rule, matchUiLocaleParts in ui-locale.ts (in the app bundle it is minified inside the renderer's I18nProvider):
+ * a script or region picks the Chinese variant.
+ */
 function languageOf(parts) {
-  const language = parts.language.toLowerCase()
+  const language = (parts.language ?? '').toLowerCase()
   if (language === 'zh') {
     if (parts.script) {
       const script = parts.script.toLowerCase()
@@ -246,7 +260,7 @@ function parseTag(value) {
   const tag = main.replace(/\.[A-Za-z0-9-]+$/, '').replace(/_/g, '-')
   if (/^(c|posix)$/i.test(tag)) return null
   try {
-    const script = { hans: 'Hans', hant: 'Hant', latin: 'Latn', cyrillic: 'Cyrl' }[ext?.trim().toLowerCase()]
+    const script = { hans: 'Hans', hant: 'Hant', latin: 'Latn', cyrillic: 'Cyrl' }[ext?.toLowerCase()]
     return new Intl.Locale(new Intl.Locale(tag), script ? { script } : undefined).baseName
   } catch {
     return null

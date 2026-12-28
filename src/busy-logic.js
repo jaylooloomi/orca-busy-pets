@@ -1,6 +1,7 @@
 // Pure counting, reading and speed rules for Busy Pets. No Orca API here, so the worker, the tools
 // and the tests all share one implementation. Only agent `state` is read; no title, task, session
-// or terminal text is ever kept (plan section 4). The pets themselves are in pets.js.
+// or terminal text is kept: of each agent row only terminalId, state and stateStartedAt are (keepAgent), and
+// only for workspaces still counted (see the reader). The pets themselves are in pets.js.
 
 import { DEFAULT_PET, PETS } from './pets.js'
 import { TABLE, pluralForm } from './i18n.js'
@@ -203,6 +204,11 @@ export function isLocalRow(row) {
   return row.hostId === null || row.hostId === 'local'
 }
 
+/** The fields of an agent row the plugin keeps. Nothing else from the row (title, task, session) is kept. */
+function keepAgent(agent) {
+  return { terminalId: agent.terminalId ?? null, state: agent.state, stateStartedAt: agent.stateStartedAt }
+}
+
 /** A read request: `all` reads every candidate; `ids` are workspaces an event named (review F3, L2). */
 function asRequest(request) {
   if (request === null || request === undefined) return { all: true, ids: new Set() }
@@ -323,7 +329,8 @@ export function createReader({ call, isLocal = isLocalRow, attempts = 2 }) {
     }
     const toRead = counted.filter((ws) => full || marked.has(ws.id) || !cache.has(ws.id))
     const answers = await mapLimit(toRead, READ_CONCURRENCY, (ws) => issue('agents.list', { workspaceId: ws.id }))
-    toRead.forEach((ws, i) => cache.set(ws.id, answers[i].agents))
+    // Only the three fields the plugin uses are kept: never title, task or session id.
+    toRead.forEach((ws, i) => cache.set(ws.id, answers[i].agents.map(keepAgent)))
     const lists = counted.map((ws) => ({ workspaceId: ws.id, agents: cache.get(ws.id) }))
     lastRoster = rosterOf(lists, new Map(counted.map((ws) => [ws.id, ws.name])))
     return countAgents(lists)
@@ -348,6 +355,8 @@ export function createReader({ call, isLocal = isLocalRow, attempts = 2 }) {
   }
 
   read.backoffLeftMs = () => Math.max(0, backoffUntil - performance.now())
+  // What is kept between reads, for the tests: each workspace's agent rows with the kept fields only.
+  read.kept = () => [...cache].map(([workspaceId, agents]) => ({ workspaceId, agents }))
   // The roster of the last read that answered (empty after a failed one). Reads run one at a time, so a caller
   // that asks right after `read` resolves gets that read's roster.
   read.roster = () => lastRoster
@@ -457,7 +466,9 @@ export function statusText(state, locale = 'en', position = 0, petId = DEFAULT_P
   if (state.status === 'loading') return T.loading
   if (state.status !== 'ok') return T.unreadable
   const plus = state.capped ? '+' : ''
-  const counts = fill(T.count, { n: `${state.working}${plus}`, m: `${state.waiting}${plus}` })
+  // A count above 9999 shows as "9999+", so the text stays within the status bar's 64 units.
+  const shown = (value) => (value > 9999 ? '9999+' : `${value}${plus}`)
+  const counts = fill(T.count, { n: shown(state.working), m: shown(state.waiting) })
   return `${catTrack(position, petId)} ${counts}`
 }
 
@@ -470,11 +481,42 @@ export const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000
 
 const graphemes = typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null
 
-/** The name, or the name cut to NAME_MAX characters (whole emoji and grapheme clusters) with "…" when cut. */
+/** The same cut in UTF-16 units (the text's own measure), "…" included. At least one entry always fits in TIP_MAX. */
+export const NAME_MAX_UNITS = 60
+/** Orca's clean-up of plugin display text (safePluginDisplayText, shared/plugins/manifest/plugin-display-text.js). */
+const LINE_BREAKS = /[\t\n\v\f\r\u0085\u2028\u2029]+/g
+const UNSAFE_DISPLAY = /(?![\u200c\u200d])[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/gu
+
+/**
+ * A workspace name as Orca shows it: line breaks become spaces, control, format, surrogate and line/paragraph
+ * separator characters are removed (ZWJ and ZWNJ stay), runs of spaces become one, and the ends are trimmed.
+ * "" when nothing is left: the caller shows the unnamed placeholder.
+ */
+export function cleanName(name) {
+  return String(name ?? '').replace(LINE_BREAKS, ' ').replace(UNSAFE_DISPLAY, '').replace(/\s+/g, ' ').trim()
+}
+
+/**
+ * The name, or the name cut to NAME_MAX characters and NAME_MAX_UNITS units, with "…" when cut. Whole grapheme
+ * clusters while they fit; if the first one alone is too long, whole code points (never half a surrogate pair).
+ */
 export function shortName(name) {
   const parts = graphemes ? [...graphemes.segment(name)].map((s) => s.segment) : [...name]
-  if (parts.length <= NAME_MAX) return name
-  return parts.slice(0, NAME_MAX - 1).join('') + '…'
+  if (parts.length <= NAME_MAX && name.length <= NAME_MAX_UNITS) return name
+  let out = ''
+  let count = 0
+  for (const part of parts) {
+    if (count + 1 > NAME_MAX - 1 || out.length + part.length > NAME_MAX_UNITS - 1) break
+    out += part
+    count += 1
+  }
+  if (out === '') {
+    for (const codePoint of name) {
+      if (out.length + codePoint.length > NAME_MAX_UNITS - 1) break
+      out += codePoint
+    }
+  }
+  return out + '…'
 }
 
 /** A state start the hover text may show: a finite time, not in the future and not older than MAX_AGE_MS. */
@@ -524,7 +566,8 @@ export function tooltipText(status, roster, locale = 'en', now = Date.now()) {
   const waiting = all.filter((g) => g.group === 'waiting').sort(longestFirst)
   const working = all.filter((g) => g.group === 'working').sort(longestFirst)
   const entries = [...waiting, ...working].map((g) => {
-    const name = shortName(g.name)
+    const cleaned = cleanName(g.name)
+    const name = shortName(cleaned === '' ? T.unnamed : cleaned)
     const text = g.since === null ? name : `${name} ${durationText(now - g.since, T, locale)}`
     return { part: g.group, text: g.count > 1 ? `${text} ×${g.count}` : text }
   })

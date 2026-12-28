@@ -568,7 +568,7 @@ test('the cat walks at its speed: walk 1000 ms, trot 500 ms, sprint 250 ms; each
   }
 })
 
-test('a pet step sends no hover text that has not changed: only the first send after the reading carries it', async () => {
+test('a pet step carries the newest hover text too: every step is a whole state, and no extra call is made for the hover text', async () => {
   const fleet = working(1)
   const bar = barLog()
   const s = await start({ ...fleet.results, 'statusBar.update': bar.fn }, quiet)
@@ -576,9 +576,7 @@ test('a pet step sends no hover text that has not changed: only the first send a
     await firstReading(s.worker)
     await wait(3200)
     assert.ok(bar.log.length >= 3, `steps went out: ${bar.log.length}`)
-    const withTip = bar.log.filter((call) => call.params.tooltip !== undefined)
-    assert.equal(withTip.length, 1, 'the steps after the first send carry no hover text')
-    assert.ok(bar.log.slice(1).every((call) => call.params.tooltip === undefined))
+    assert.ok(bar.log.every((call) => call.params.tooltip === 'Working: synthetic-raw-a'), 'every call carries the hover text')
   } finally {
     await s.close()
   }
@@ -600,7 +598,7 @@ test('readings that change nothing the bar shows send nothing: a walking cat mak
   }
 })
 
-test('every send names the newest state; the hover text goes only in a send that changes it', async () => {
+test('every send names the newest state, and carries its hover text', async () => {
   const fleet = working(1)
   const bar = barLog()
   const s = await start({ ...fleet.results, 'statusBar.update': bar.fn }, quiet)
@@ -611,16 +609,11 @@ test('every send names the newest state; the hover text goes only in a send that
     await until(s.worker, (p) => p.working === 2, 'the count changes')
     await wait(300)
     assert.ok(bar.log.length >= 2)
-    assert.ok(bar.log[0].params.tooltip !== undefined, 'the first send carries the hover text')
-    // Each send carries a hover text only when it differs from the one Orca shows, and then it is the new one.
-    let shown = 'Busy Pets / 忙碌小寵物'
-    for (const call of bar.log) {
-      if (call.params.tooltip === undefined) continue
-      assert.notEqual(call.params.tooltip, shown, 'a hover text is sent only when it changed')
-      shown = call.params.tooltip
-    }
-    // Two working agents in one workspace: one entry with "×2". Their start is the fixture's epoch, so no time.
-    assert.equal(shown, 'Working: synthetic-raw-a ×2')
+    // Every call carries the hover text of its own state: one working agent, then two in one workspace ("×2").
+    // The start is the fixture's epoch, so no time is shown.
+    assert.equal(bar.log[0].params.tooltip, 'Working: synthetic-raw-a', 'the first send names the one working agent')
+    assert.ok(bar.log.every((call) => call.params.tooltip !== undefined), 'no call leaves the hover text out')
+    assert.equal(bar.log.at(-1)!.params.tooltip, 'Working: synthetic-raw-a ×2')
     assert.ok(bar.log.at(-1)!.params.text.endsWith('2 working · 0 waiting'), `newest: ${bar.log.at(-1)!.params.text}`)
   } finally {
     await s.close()

@@ -61,6 +61,11 @@ describe('entries', () => {
     assert.equal(tip(roster), 'Working: proj 12 min ×3')
   })
 
+  test('one waiting and one working agent in the same workspace give one entry in each part (intended)', () => {
+    const roster = [row('a', 'proj', 'waiting', ago(5)), row('a', 'proj', 'working', ago(3))]
+    assert.equal(tip(roster), 'Waiting for you: proj 5 min | Working: proj 3 min')
+  })
+
   test('the same name in two workspaces is two entries, each with its own time', () => {
     const roster = [row('a', 'same', 'working', ago(2)), row('b', 'same', 'working', ago(9))]
     assert.equal(tip(roster), 'Working: same 9 min, same 2 min')
@@ -71,10 +76,11 @@ describe('entries', () => {
     assert.equal(shortName(long), 'a'.repeat(NAME_MAX - 1) + '…')
     assert.equal(shortName(long).length, NAME_MAX)
     assert.equal(shortName('x'.repeat(NAME_MAX)), 'x'.repeat(NAME_MAX), 'exactly 40 is kept')
-    // 39 family emoji (each one grapheme cluster of several code points), then a letter: the cut keeps whole clusters.
+    // Family emoji are 8 UTF-16 units each, so the 60-unit cap (with "…") keeps 7 whole clusters, not 39.
     const family = '👨‍👩‍👧'
     const cut = shortName(family.repeat(45))
-    assert.equal(cut, family.repeat(NAME_MAX - 1) + '…')
+    assert.equal(cut, family.repeat(7) + '…')
+    assert.equal(cut.length, 57)
     assert.equal(tip([row('a', 'z'.repeat(50), 'working', ago(1))]), `Working: ${'z'.repeat(39)}… 1 min`)
   })
 

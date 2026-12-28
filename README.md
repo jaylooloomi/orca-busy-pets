@@ -22,7 +22,7 @@ plugin. It has no sidebar tab or panel: the status bar item is all of it.
 | 3–5 | one step every 500 ms |
 | 6 or more | one step every 250 ms (the ceiling) |
 
-**Hover** over the item for who waits for you and who is working: the workspace name, and how long each agent has been in its state, for example `Waiting for you: Taiwan mahjong 5 min | Working: 00-Orca 12 min ×2, captain-full 3 min`. Waiting comes first, the longest first in each part. The text is at most 256 characters: the entries that do not fit are left out, and "and N more" says how many.
+**Hover** over the item for who waits for you and who is working: the workspace name, and how long each agent has been in its state, for example `Waiting for you: Taiwan mahjong 5 min | Working: 00-Orca 12 min ×2, captain-full 3 min`. Waiting comes first, the longest first in each part. The text is at most 256 UTF-16 units (the length Orca counts): the entries that do not fit are left out, and "and N more" says how many. A workspace name is cleaned the way Orca cleans display text (line breaks become spaces, invisible control and format characters are removed, spaces are collapsed and trimmed), then cut to 40 characters and 60 UTF-16 units, with "…", never inside a grapheme cluster where a whole one fits. An empty name shows as "unnamed workspace" in the item's language. A count above 9999 shows as "9999+".
 
 Loading and "unable to read" show text with no pet. If the plugin cannot read agent status, it shows
 **unable to read**, never 0. The same goes for a reading older than 60 s.
@@ -93,11 +93,11 @@ These are facts about what Orca's plugin API gives a plugin. They are not bugs t
   so the pet moves even when "Reduce motion" is on.
 - **Status bar calls that hang or fail.** Everything the item shows (the pet's steps, the counts, an error, a switch of pet)
   goes through one writer. It has at most one call live, starts calls at least 250 ms apart, and each call carries the
-  complete newest state: the text with the pet's position, and the tone. The hover text rides on a call only when it differs from the one Orca shows, and never gets a call of its own.
+  complete newest state: the text with the pet's position, the tone and the hover text. A reading that changes only the hover text (for example a minute passing) sends one call when no pet moves; it never gets a call of its own.
   A call that is rejected, or has no answer within 4 s, counts as failed. The writer then pauses: 1 s, doubling to 30 s, or
   the host's `retryAfterMs`, kept between 1 s and 60 s. **A new count or a press during a pause does not shorten it; the
   newest state shows when it ends.** The writer never gives up for good, so a host that never answers gets about 2 calls a
-  minute. A late answer causes at most one more call, and only when the counts, the error or the pet have changed since.
+  minute. A late answer causes at most one more call, and only when the text, the tone or the hover text it carried differs from the newest state.
   The plugin cannot cancel a call Orca has already received.
 - **A worker that stops.** If the worker stops (Orca stops the plugin, or the worker crashes), nothing
   updates the status bar, and a press cannot switch the pet. We have not verified what Orca does to the
@@ -143,7 +143,7 @@ These are facts about what Orca's plugin API gives a plugin. They are not bugs t
 | Execution: `trusted-worker` | The background worker runs the counting. Orca asks for approval for this. |
 
 The plugin reads each agent's `state` and `stateStartedAt`, and each local workspace's name. The names and start
-times are used only for the hover text. They are kept in memory until the next send and are never stored or logged.
+times are used only for the hover text. A name is held in memory only as part of the newest reading, and is dropped when a read fails. Of each agent row the plugin keeps only `terminalId`, `state` and `stateStartedAt`, and only for workspaces still counted: the kept rows are dropped when a full read no longer counts the workspace, or when a read gives up. Nothing is stored or logged.
 The plugin does not show, store or log titles, tasks, sessions or terminal text. `busy.state` still answers only the
 counts and the pet. It makes no network requests and controls no agent.
 
@@ -178,7 +178,7 @@ Mostly simulated. A short live test of 4d99ed7 passed for counts, update time, m
 - Width: in Edge at 11 px, with Orca's own interface font, Geist, all 15 pets at all 12 positions are within 0.297 px of each other for the text "5 working · 0 waiting": the swimmers at 185.4375 px, the walkers at 185.1406 px (each kind is exact). In this measurement Edge gives `~` 5.7656 px, `·` 2.2188 px and the no-break space 2.75 px; the plan's figures were 5.7531, 2.2111 and 2.75. The whole items differ by 0.297 px here, against about 0.3 px in the plan. The measurement was made on a scratch page, not in the repo. Another interface font can make the two kinds differ slightly more. 🐬, 🐧 and 🦖 measured narrower than 🐋 in the earlier font stack, so they are not in the table. All 15 pets face left.
 - Hover text, calls: seven steady working agents at sprint speed, 40 s after a 3 s warm-up, mock host, real timers: 229.4 status bar calls per minute before the hover text (main), 229.5 after. The hover text adds no call of its own.
 
-- `orca plugin test .`: 180 tests, all pass (`src/i18n.test.ts`: the table, the language matching, plurals and the length limits in every language; `src/tooltip.test.ts`: the hover text rules). They use a fake host with real timers. Six mutants checked in scratch copies: no "×N", no plural forms, no 256 limit, the old Chinese mapping, a space instead of the no-break space, and a hover text sent with every call; each fails at least one test.
+- `orca plugin test .`: 201 tests, all pass (`src/i18n.test.ts`: the table, the language matching, plurals and the length limits in every language; `src/tooltip.test.ts`: the hover text rules; `src/names.test.ts`: name cleaning and the name cap, the "9999+" count, and which agent-row fields are kept; `src/hover.test.ts`: late answers with idle and working agents). They use a fake host with real timers. Eight mutants checked in scratch copies: no "×N", no plural forms, no 256 limit, the old Chinese mapping, a space instead of the no-break space, a hover text sent with every call, no hover-only send when only the hover text changes, and no late-answer check; each fails at least one test.
   - `src/pets.test.ts` (15 tests) covers the scope of this version: no panel in the manifest; an item whose press runs the
     one command; the orca by default; a press while asleep, during a run at each speed, while loading and while unreadable;
     a press during a live call and during a pause; quick presses keeping the 250 ms gap; counts and tone unchanged and
@@ -265,7 +265,7 @@ Agent 越忙，小虎鯨（或其他動物）動得越快。這是 Orca 的外�
 | 3～5 | 每 500 毫秒一步 |
 | 6 以上 | 每 250 毫秒一步（上限） |
 
-**把游標移到項目上**，會看到誰在等你、誰在工作中：工作區名稱，以及每個 Agent 處於該狀態多久，例如「等你：台灣麻將 5 分｜工作中：00-Orca 專家 12 分 ×2、captain-full 3 分」。等你的在前，每部分由久到短。最多 256 個字元，放不下的會略過，並以「等 N 個」表示還有幾個。
+**把游標移到項目上**，會看到誰在等你、誰在工作中：工作區名稱，以及每個 Agent 處於該狀態多久，例如「等你：台灣麻將 5 分｜工作中：00-Orca 專家 12 分 ×2、captain-full 3 分」。等你的在前，每部分由久到短。最多 256 個 UTF-16 單位（Orca 計算長度的方式），放不下的會略過，並以「等 N 個」表示還有幾個。工作區名稱先依 Orca 的方式清理（換行變成空格，看不見的控制與格式字元移除，連續空格合併並去掉頭尾），再截成最多 40 個字元與 60 個 UTF-16 單位，截斷處加「…」，並盡量不切斷字形叢集。名稱清理後為空時顯示「未命名工作區」。計數超過 9999 時顯示「9999+」。
 
 讀取中和無法讀取時，只顯示文字，沒有寵物。讀不到資料，或資料超過 60 秒沒有更新時，會顯示「無法讀取」，不會顯示 0。
 
@@ -311,7 +311,7 @@ Agent 越忙，小虎鯨（或其他動物）動得越快。這是 Orca 的外�
 - **語言。** 文字跟隨電腦的系統語言，支援 Orca 的十一種介面語言：英文、簡體中文、繁體中文、韓文、日文、西班牙文、法文、葡萄牙文（巴西）、俄文、土耳其文和德文。其他語言，以及空白或無效的語言代碼，一律顯示英文。外掛讀不到 Orca 自己的語言設定，所以 Orca 的語言與電腦不同的人，看到的是電腦的語言。翻譯未經母語人士審校。命令名稱和 manifest 的固定文字不翻譯。
 - **寵物只會移動，身體不會動。** Orca 的 `statusBar.update` 只接受文字、內建圖示、色調、提示，以及是否顯示，不能放自訂的圖片。所以寵物是文字裡的 emoji：位置會變，但尾巴和腳不會動，長相也由系統字型決定。manifest 沒有設定圖示，把位置留給寵物。
 - **「減少動態效果」不會讓寵物停下。** 外掛讀不到系統的這項設定，所以就算開啟了，寵物還是會動。
-- **狀態列更新失敗或沒有回應時。** 寵物的移動、數字、錯誤訊息和換動物，都由同一個程式依序送出。同一時間最多只有一個呼叫在等回應，兩次呼叫至少相隔 250 毫秒，而且每次都送出最新的完整內容。懸停提示只在它與 Orca 目前顯示的不同時，才隨文字一起送出，不會單獨呼叫。
+- **狀態列更新失敗或沒有回應時。** 寵物的移動、數字、錯誤訊息和換動物，都由同一個程式依序送出。同一時間最多只有一個呼叫在等回應，兩次呼叫至少相隔 250 毫秒，而且每次都送出最新的完整內容。每次呼叫都帶著最新的懸停提示。只有懸停提示改變（例如過了一分鐘）而寵物沒有移動時，會送出一次呼叫；懸停提示不會自己多送呼叫。
   呼叫被拒絕，或 4 秒內沒有回應，都算失敗，之後會先暫停再重試：第一次停 1 秒，之後每次加倍，最多 30 秒。如果 Orca 指定了等待時間（`retryAfterMs`），就照它的時間，但最短 1 秒、最長 60 秒。**暫停期間就算數字變了，或你按了換動物，也不會提早送出；暫停結束後會直接顯示最新的內容。**
   外掛不會就此放棄，所以如果 Orca 一直沒有回應，大約每分鐘會再試 2 次。逾時的呼叫如果後來才得到回應，而這段期間數字、錯誤狀態或寵物已經改變，外掛會再補送一次最新內容。已經送到 Orca 的呼叫無法取消。
 - **外掛停止時。** 如果外掛的背景程式停止（Orca 停用外掛，或程式當掉），狀態列就不會再更新，按了也不能換動物。我們還沒確認 Orca 這時會怎麼處理狀態列上的文字。
@@ -336,7 +336,7 @@ Agent 越忙，小虎鯨（或其他動物）動得越快。這是 Orca 的外�
 | `agent:read` | 讀取每個 Agent 的狀態，並接收狀態變化。 |
 | 執行方式：`trusted-worker` | 背景程式負責計算。Orca 會要求你核准。 |
 
-外掛讀取每個 Agent 的 `state` 與 `stateStartedAt`，以及每個本機工作區的名稱。名稱和開始時間只用於提示文字，僅保存在記憶體中，等待下一次送出，不儲存、不記錄。外掛不顯示、不儲存、不記錄標題、任務、工作階段或終端機文字。`busy.state` 仍只回傳數字和寵物。不連網，也不控制 Agent。
+外掛讀取每個 Agent 的 `state` 與 `stateStartedAt`，以及每個本機工作區的名稱。名稱和開始時間只用於提示文字。名稱只存在於最新一次讀取的結果中，讀取失敗時清除。每個 Agent 列只保留 `terminalId`、`state` 與 `stateStartedAt`，而且只保留仍在計數中的工作區：當完整讀取不再計入該工作區，或讀取放棄時，這些資料就會清除。不儲存、不記錄。外掛不顯示、不儲存、不記錄標題、任務、工作階段或終端機文字。`busy.state` 仍只回傳數字和寵物。不連網，也不控制 Agent。
 
 ## 開發
 
@@ -356,7 +356,7 @@ orca plugin dev request . busy.state # 查數字（需先以開發外掛載入�
 - 寬度：在 Edge 以 11 像素、Orca 自己的介面字型 Geist 量測，15 隻寵物在 12 個位置的文字（英文，「5 working · 0 waiting」）彼此相差 0.297 像素以內：游泳的寵物為 185.4375 像素，走路的寵物為 185.1406 像素（每一類內完全相同）。Edge 量得 `~` 為 5.7656 像素、`·` 為 2.2188 像素、不換行空格為 2.75 像素，與計畫中的數字（5.7531、2.2111、2.75）略有出入，整個項目相差約 0.297 像素，計畫中約為 0.3。量測在暫存頁面進行，不在專案裡。換成其他介面字型，兩類的寬度可能相差稍多。🐬、🐧 和 🦖 在較早的字型設定下比 🐋 窄，所以沒有放進表中。15 隻寵物都面向左邊。
 - 懸停提示的呼叫量：七個工作中的 Agent、衝刺速度，3 秒預熱後量 40 秒，模擬主機、真實計時器：懸停提示加入前為每分鐘 229.4 次狀態列呼叫（main），加入後為 229.5 次。懸停提示不會自己多送呼叫。
 
-- `orca plugin test .`：共 180 項測試，全部通過（`src/i18n.test.ts`：文字表、語言對應、複數形式，以及每種語言的長度限制；`src/tooltip.test.ts`：懸停提示的規則）。測試使用模擬的 Orca 和真實的計時器。在暫存副本中故意改壞六處（沒有「×N」、沒有複數形式、沒有 256 字元限制、舊的繁體對應、用一般空格代替不換行空格，以及每次呼叫都送懸停提示），每一處都至少讓一項測試失敗。
+- `orca plugin test .`：共 201 項測試，全部通過（`src/i18n.test.ts`：文字表、語言對應、複數形式，以及每種語言的長度限制；`src/tooltip.test.ts`：懸停提示的規則；`src/names.test.ts`：名稱清理與截斷、「9999+」計數，以及保留哪些 Agent 欄位；`src/hover.test.ts`：閒置與工作中的 Agent 遲到回應）。測試使用模擬的 Orca 和真實的計時器。在暫存副本中故意改壞八處（沒有「×N」、沒有複數形式、沒有 256 字元限制、舊的繁體對應、用一般空格代替不換行空格，每次呼叫都送懸停提示，只有懸停提示改變時不送呼叫，以及不做遲到回應檢查），每一處都至少讓一項測試失敗。
   - `src/pets.test.ts`（15 項）涵蓋這一版的範圍：manifest 裡沒有面板；按一下狀態列項目會執行唯一的命令；預設是小虎鯨；睡覺、以各種速度移動、讀取中、無法讀取、等待回應和暫停期間，按了都會換；連續快按仍保持 250 毫秒的間隔；按了不會改變數字和色調，也不會讀取資料；重新啟動後回到小虎鯨；逾時的舊呼叫不會把原來的寵物帶回來。我們另外在暫存副本裡，用十四種方式故意改壞程式（manifest、預設值、按下的行為，以及送出的方式），每一種都至少讓其中一項測試失敗。
   - `src/worker.test.ts` 和 `src/busy-logic.test.ts` 涵蓋狀態列的更新：移動速度；每次都送出最新內容；呼叫間隔；同時只有一個呼叫在等回應；Orca 一直不回應、一直拒絕或一直太晚回應；`retryAfterMs` 為 1 毫秒、5 秒和 10 分鐘；等待回應和暫停期間數字改變；讀取中、睡覺、無法讀取和資料過期時，寵物不動也不送出更新；以及在各個階段停用外掛。
   - 另有 15 項測試涵蓋執行途中把電腦時鐘調慢或調快一小時：呼叫間隔、暫停、重新讀取和移動速度都不受影響。狀態列可能會顯示幾秒「無法讀取」，下一次讀取後就會恢復。

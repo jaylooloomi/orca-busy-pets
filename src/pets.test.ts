@@ -164,7 +164,7 @@ test('a press changes the pet only: same counts and tone, no reading published a
     // Orca shows a command's text result as a message; a press should say nothing.
     assert.equal(await s.press(), undefined)
     // The tooltip was accepted with the first send, so the writer does not repeat it.
-    assert.deepEqual(s.bars().at(-1), { id: 'busy', text: before.bar.text.replace(ORCA + '~'.repeat(11), FISH + '~'.repeat(11)), tone: 'warning' })
+    assert.deepEqual(s.bars().at(-1), { id: 'busy', text: before.bar.text.replace(ORCA + '~'.repeat(11), FISH + '~'.repeat(11)), tone: 'warning', tooltip: 'Waiting for you: synthetic-raw-a' })
     assert.deepEqual(await s.worker.request('busy.state'), { ...before.state, pet: 'fish' })
     assert.equal(s.reads(), before.reads)
     assert.equal(s.readings.length, before.readings)

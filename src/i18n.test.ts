@@ -6,6 +6,22 @@ import { LOCALES, TABLE, localeFor, pluralForm } from './i18n.js'
 
 const KEYS = Object.keys(TABLE.en).sort()
 
+describe('localeFor, as Orca matches languages', () => {
+  test('"und" (no language) is English and does not throw', () => {
+    assert.equal(localeFor('und'), 'en')
+  })
+
+  test('a modifier after "@" is split off as Orca does; the modifier itself is not trimmed', () => {
+    assert.equal(localeFor('zh@ hant'), 'zh', 'the space before "hant" is not a script, and the tag does not throw')
+    assert.equal(localeFor('zh@hant'), 'zh-Hant')
+    assert.equal(localeFor('de@collation=phonebook'), 'de')
+  })
+
+  test('the Portuguese "unreadable" text says the plugin tries again by itself', () => {
+    assert.equal(TABLE.pt.tipUnreadable, 'Não foi possível ler. O plugin tenta de novo sozinho.')
+  })
+})
+
 describe('the table', () => {
   test('one entry per Orca language, in Orca\u2019s order, and every entry has the same keys', () => {
     assert.deepEqual(LOCALES, ['en', 'zh', 'zh-Hant', 'ko', 'ja', 'es', 'fr', 'pt', 'ru', 'tr', 'de'])
