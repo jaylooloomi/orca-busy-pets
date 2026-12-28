@@ -6,6 +6,7 @@ import {
   TIMING,
   createCoalescer,
   createReader,
+  isLocalRow,
   makeState,
   nextReconcileMs,
   pickLocale,
@@ -23,11 +24,6 @@ export type BusyState = {
   capped: boolean
   animation: 'sleep' | 'walk' | 'trot' | 'sprint'
   updatedAt: number | null
-}
-
-/** A workspace counts as local when its host is `local`, or when it records no host (plan section 4). */
-function isLocal(row: { hostId: string | null }): boolean {
-  return row.hostId === null || row.hostId === 'local'
 }
 
 type Scope = { all?: boolean; ids?: string[] }
@@ -56,13 +52,18 @@ export default function activate(orca: OrcaWorkerApi): void {
   let watchdog: ReturnType<typeof setInterval> | null = null
   // Event ids (or "everything") collected during one burst, read once when the burst settles.
   let burst: { all: boolean; ids: Set<string> } = { all: false, ids: new Set() }
+  // When the last read started. A new event read waits for the minimum gap after it (review item 2).
+  let lastReadAt = 0
 
   const reader = createReader({
     call: (method, params) => orca.host.call(method as never, params as never) as Promise<any>,
-    isLocal
+    isLocal: isLocalRow
   })
   const coalescer = createCoalescer(
-    (dirty) => reader(dirty),
+    (request) => {
+      lastReadAt = Date.now()
+      return reader(request)
+    },
     (counts) => {
       if (!stopped) publish(makeState(counts, Date.now()))
     }
@@ -92,7 +93,8 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
 
   // Bursts of events collapse into one read. The read happens debounce after the last event,
-  // or maxWait after the first unread event, whichever comes first.
+  // or maxWait after the first unread event, whichever comes first. It never starts sooner than
+  // minReadGapMs after the previous read, so steady events cause about one read per gap.
   function schedule(scope: Scope): void {
     if (stopped) return
     if (scope.all) burst.all = true
@@ -101,13 +103,22 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (firstUnreadAt === null) firstUnreadAt = now
     if (debounce) clearTimeout(debounce)
     const wait = Math.max(0, Math.min(TIMING.debounceMs, firstUnreadAt + TIMING.maxWaitMs - now))
-    debounce = setTimeout(() => {
-      debounce = null
-      firstUnreadAt = null
-      const take = burst
-      burst = { all: false, ids: new Set() }
-      void coalescer.request({ all: take.all, ids: [...take.ids] })
-    }, wait)
+    debounce = setTimeout(fire, wait)
+  }
+
+  function fire(): void {
+    debounce = null
+    if (stopped) return
+    const gapLeft = lastReadAt + TIMING.minReadGapMs - Date.now()
+    if (gapLeft > 0) {
+      // Keep the burst (and the first-unread time) until the gap has passed.
+      debounce = setTimeout(fire, gapLeft)
+      return
+    }
+    firstUnreadAt = null
+    const take = burst
+    burst = { all: false, ids: new Set() }
+    void coalescer.request({ all: take.all, ids: [...take.ids] })
   }
 
   // A full re-read on a timer, so a missed event (or a pane closed without one) is corrected.

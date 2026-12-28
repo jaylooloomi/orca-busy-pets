@@ -51,3 +51,29 @@ orca plugin dev unload <clean-dir> --json        # or by key: local.busy-pets
 ```
 
 Or disable it: `orca plugin disable local.busy-pets --json`. Delete the clean folder after the test.
+
+## 4. Results: live test of 4d99ed7 (Orca 1.4.322, Windows, 77 workspaces)
+
+The owner approved this test. It ran from a separate dev folder (not this repository's worktree), which was
+not changed by the review work. The results below are the ones the review report records (`report3.md`);
+they are copied here, not re-run. The plugin's unload after the test is the report's recommendation; whether
+it was done is not recorded, so confirm it with the owner.
+
+**Verified live**
+
+- Counts equalled `orca worktree ps` at every check (3 working / 0 waiting, 6 / 0, 7 / 0).
+- Three agent starts and stops reached the plugin 0.2 to 0.3 s after Orca's own list showed them.
+- The panel ran in Orca's real frame, in dark theme, in Traditional Chinese, showing trot and sprint.
+- The status bar matched the panel.
+- No log lines were written.
+
+**Not verified live**
+
+- Orca's CPU load: it varied as much with the plugin off as on, so the load result is inconclusive.
+- A waiting agent (blocked or waiting counts above 0 in Orca).
+- Light theme.
+- Reduced motion.
+- The animation stopping when the panel is hidden.
+- The count after an Orca restart (restored rows).
+- Identity-worktree updates were not named separately in the report; treat them as not verified live.
+- Stale-reading and backoff behaviour under a real slow host (covered by tests only).

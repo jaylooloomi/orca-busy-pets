@@ -17,19 +17,27 @@ export const AGENT_LIST_CAP = 50
  * - watchdogMs: how often the worker checks that its reading is not older than staleAfterMs (review F4).
  * - backoffBaseMs / backoffMaxMs: after a timed-out call, no new host call for this long; doubles on
  *   each further timeout up to backoffMaxMs, and resets on the next answer (review F5).
- * - maxInFlight: host calls issued and not yet answered, abandoned timeouts included (review F5).
+ * - maxInFlight: host calls issued and not yet answered (review F5). A call unanswered for abandonAfterMs
+ *   stops counting (review L3).
+ * - hostCallTimeoutMaxMs: the timeout of a call doubles per stall up to this (review L3).
+ * - minReadGapMs: a read starts at least this long after the previous one, so steady events 300 ms apart
+ *   cause about one read a second, not one per event (review item 2). The 2 s update rule still holds:
+ *   the gap is at most 1 s and a read takes well under 1 s.
  */
 export const TIMING = {
   activeReconcileMs: 5000,
   idleReconcileMs: 30000,
   debounceMs: 200,
   maxWaitMs: 1000,
+  minReadGapMs: 1000,
   hostCallTimeoutMs: 4000,
+  hostCallTimeoutMaxMs: 16000,
   staleAfterMs: 60000,
   watchdogMs: 5000,
   backoffBaseMs: 2000,
   backoffMaxMs: 30000,
-  maxInFlight: 8
+  maxInFlight: 8,
+  abandonAfterMs: 30000
 }
 
 /** The message of the error `withTimeout` rejects with. */
@@ -149,40 +157,76 @@ const UNREADABLE = Symbol('unreadable')
 const BLOCKED = Symbol('blocked')
 
 /**
+ * Whether a workspace row counts as local (plan section 4). A git worktree with no host is local, and
+ * so is one whose host is `local`. A folder with no host is not counted: Orca 1.4.322 lists a folder's
+ * `executionHostId ?? null` and ignores its connection, so a remote folder can read as null (review L4).
+ * @param {{ hostId: string | null, kind?: string }} row
+ */
+export function isLocalRow(row) {
+  if (row.hostId === 'local') return true
+  if (row.hostId === null) return (row.kind ?? 'worktree') === 'worktree'
+  return false
+}
+
+/** A read request: `all` reads every candidate; `ids` are workspaces an event named (review F3, L2). */
+function asRequest(request) {
+  if (request === null || request === undefined) return { all: true, ids: new Set() }
+  if (request instanceof Set) return { all: false, ids: request }
+  return { all: request.all === true, ids: new Set(request.ids ?? []) }
+}
+
+/**
  * Makes the reader. One read is:
  *   1. one `workspace.list({ includeStatus: true })`: every local workspace with Orca's status for it
  *      (`status.state`, from `worktree.ps`);
- *   2. `agents.list` for the candidate workspaces, at most READ_CONCURRENCY at once. A candidate is a
- *      workspace whose status is not "inactive", or any workspace an event marked (review F3). On a full
- *      read (`dirty` null) that is every candidate; after an event, only the marked ones and any that
- *      have no cached answer yet. Other workspaces keep their last answer from the cache.
+ *   2. `agents.list` for the counted workspaces, at most READ_CONCURRENCY at once. A counted workspace is
+ *      one whose status is not "inactive", or one an event named (review F3), which is read whatever its
+ *      status says. A full read (`all`) counts those; an event read also keeps every workspace it counted
+ *      before, while Orca's status may still lag (review L1). Only the named ones, and any not yet
+ *      cached, are asked again.
  * An event id must be the one `workspace.list` uses (review F1). An id that no listed workspace has
- * cannot be placed, so the read covers every candidate instead.
- * Host calls are bounded (review F5): no more than TIMING.maxInFlight unanswered at once, and after a
- * timed-out call no new call until the backoff ends. Such a read gives null, with no retry.
- * A workspace removed between the two lists makes `agents.list` fail; the read is then repeated
- * once with a fresh `workspace.list`. A truncated list is unreadable. Still failing gives null
- * (unreadable), never a partial total.
+ * cannot be placed, so the read covers every candidate instead. An event id is read even on a full read
+ * (review L2).
+ * Host calls are bounded (review F5, L3): at most TIMING.maxInFlight calls unanswered at once. A call
+ * that is still unanswered after TIMING.abandonAfterMs stops counting, so a host that recovers is read
+ * again. After a timeout, no new call until the backoff ends. Calls that time out together are one stall:
+ * the backoff starts once (review M1). Each stall doubles the next calls' timeout, up to
+ * TIMING.hostCallTimeoutMaxMs, so a host slower than the base timeout is still read (review L3).
+ * A workspace removed between the two lists makes `agents.list` fail; the read is then repeated once
+ * with a fresh `workspace.list`. A truncated list is unreadable. Still failing gives null (unreadable),
+ * never a partial total.
  * @param {{
  *   call: (method: string, params?: unknown) => Promise<any>,
- *   isLocal: (workspace: { hostId: string | null }) => boolean,
+ *   isLocal?: (workspace: { hostId: string | null, kind?: string }) => boolean,
  *   attempts?: number
  * }} options
- * @returns {((dirty: Set<string> | null) => Promise<{ working: number, waiting: number, capped: boolean } | null>) & { backoffLeftMs: () => number }}
- *   `dirty` null means every candidate is read again. Never rejects. `backoffLeftMs` says how long
- *   until the host may be called again (0 when it may).
+ * @returns {((request: null | Set<string> | { all?: boolean, ids?: string[] }) => Promise<{ working: number, waiting: number, capped: boolean } | null>) & { backoffLeftMs: () => number }}
+ *   `null` (or `{ all: true }`) is a full read; a Set is an event read of those ids. Never rejects.
+ *   `backoffLeftMs` says how long until the host may be called again (0 when it may).
  */
-export function createReader({ call, isLocal, attempts = 2 }) {
+export function createReader({ call, isLocal = isLocalRow, attempts = 2 }) {
   const cache = new Map()
-  // Calls issued and not yet answered, abandoned timeouts included: a timed-out call is not cancelled,
-  // so it keeps its slot until Orca answers it.
-  let inFlight = 0
+  // Calls not yet answered, with the time they were issued. A timed-out call is not cancelled, so it
+  // keeps its slot until Orca answers it or TIMING.abandonAfterMs has passed (review L3).
+  const pendingCalls = new Set()
   let backoffUntil = 0
   let backoffMs = TIMING.backoffBaseMs
+  // Stalls in a row, per method. Each doubles the timeout of that method's next calls (review L3). Kept
+  // per method so a fast workspace.list does not reset the stalls of a slow agents.list.
+  const stalls = { 'workspace.list': 0, 'agents.list': 0 }
+
+  function slotsTaken() {
+    const now = Date.now()
+    for (const record of pendingCalls) {
+      if (now - record.at >= TIMING.abandonAfterMs) pendingCalls.delete(record)
+    }
+    return pendingCalls.size
+  }
 
   function issue(method, params) {
-    if (Date.now() < backoffUntil || inFlight >= TIMING.maxInFlight) throw BLOCKED
-    inFlight += 1
+    if (Date.now() < backoffUntil || slotsTaken() >= TIMING.maxInFlight) throw BLOCKED
+    const record = { at: Date.now() }
+    pendingCalls.add(record)
     let pending
     try {
       pending = Promise.resolve(call(method, params))
@@ -190,37 +234,41 @@ export function createReader({ call, isLocal, attempts = 2 }) {
       pending = Promise.reject(error)
     }
     const settle = () => {
-      inFlight -= 1
+      pendingCalls.delete(record)
     }
     pending.then(settle, settle)
-    return withTimeout(pending, TIMING.hostCallTimeoutMs).then(
+    const timeoutMs = Math.min(TIMING.hostCallTimeoutMs * 2 ** (stalls[method] ?? 0), TIMING.hostCallTimeoutMaxMs)
+    return withTimeout(pending, timeoutMs).then(
       (value) => {
         backoffMs = TIMING.backoffBaseMs
+        stalls[method] = 0
         return value
       },
       (error) => {
-        if (error?.message === TIMEOUT_MESSAGE) {
+        // Calls that time out together are one stall (review M1): only a timeout outside a backoff starts one.
+        if (error?.message === TIMEOUT_MESSAGE && Date.now() >= backoffUntil) {
           backoffUntil = Date.now() + backoffMs
           backoffMs = Math.min(backoffMs * 2, TIMING.backoffMaxMs)
+          stalls[method] = (stalls[method] ?? 0) + 1
         }
         throw error
       }
     )
   }
 
-  async function once(dirty) {
+  async function once(request) {
     const listed = await issue('workspace.list', { includeStatus: true })
     // A truncated list could hide agents, so the total would be wrong: unreadable, no retry.
     if (listed.truncated) throw UNREADABLE
     const hasStatus = 'statusTruncated' in listed
     const listedIds = new Set(listed.workspaces.map((ws) => ws.id))
     // An event id that no listed workspace has cannot be placed: read every candidate instead (F1).
-    const scope = dirty !== null && [...dirty].every((id) => listedIds.has(id)) ? dirty : null
+    const unplaced = [...request.ids].some((id) => !listedIds.has(id))
+    const full = request.all || unplaced
+    // Event ids that are listed. Forced even on a full read (L2).
+    const marked = new Set([...request.ids].filter((id) => listedIds.has(id)))
     const local = listed.workspaces.filter(isLocal)
-    const candidates = local.filter((ws) => {
-      // The event marked this workspace: read it whatever its status says (F3). Orca's status can
-      // lag the agents by about a second, so a status of "inactive" does not prove nothing runs.
-      if (scope !== null && scope.has(ws.id)) return true
+    const byStatus = (ws) => {
       // No status at all (host before 1.7): every local workspace must be read.
       if (!hasStatus) return true
       // Orca's own status for the row (worktree.ps). "inactive" means no working, waiting or active
@@ -229,19 +277,25 @@ export function createReader({ call, isLocal, attempts = 2 }) {
       if (ws.status) return ws.status.state !== 'inactive'
       // No status for this row: read it only when the status list was cut short.
       return listed.statusTruncated === true
-    })
-    const ids = new Set(candidates.map((ws) => ws.id))
-    for (const id of [...cache.keys()]) if (!ids.has(id)) cache.delete(id)
-    const toRead = candidates.filter((ws) => scope === null || scope.has(ws.id) || !cache.has(ws.id))
+    }
+    // On an event read, a workspace counted before stays counted until a full read (L1).
+    const counted = local.filter((ws) => marked.has(ws.id) || byStatus(ws) || (!full && cache.has(ws.id)))
+    const countedIds = new Set(counted.map((ws) => ws.id))
+    const localIds = new Set(local.map((ws) => ws.id))
+    for (const id of [...cache.keys()]) {
+      if (full ? !countedIds.has(id) : !localIds.has(id)) cache.delete(id)
+    }
+    const toRead = counted.filter((ws) => full || marked.has(ws.id) || !cache.has(ws.id))
     const answers = await mapLimit(toRead, READ_CONCURRENCY, (ws) => issue('agents.list', { workspaceId: ws.id }))
     toRead.forEach((ws, i) => cache.set(ws.id, answers[i].agents))
-    return countAgents(candidates.map((ws) => ({ workspaceId: ws.id, agents: cache.get(ws.id) })))
+    return countAgents(counted.map((ws) => ({ workspaceId: ws.id, agents: cache.get(ws.id) })))
   }
 
-  async function read(dirty = null) {
+  async function read(request = null) {
+    const req = asRequest(request)
     for (let attempt = 1; attempt <= attempts; attempt++) {
       try {
-        return await once(dirty)
+        return await once(req)
       } catch (error) {
         // Unreadable, or no call may be made now: retrying would not change the answer.
         if (error === UNREADABLE || error === BLOCKED) break
@@ -261,7 +315,8 @@ export function createReader({ call, isLocal, attempts = 2 }) {
 /**
  * Runs reads one at a time and coalesces requests. A request that arrives during a read is not
  * lost: one more read runs after the current one, and it covers everything requested meanwhile.
- * @param {(dirty: Set<string> | null) => Promise<any>} read
+ * The read gets `{ all, ids }`: an "all" request is kept apart from the ids it names (review L2).
+ * @param {(request: { all: boolean, ids: string[] }) => Promise<any>} read
  * @param {(counts: any) => void} publish
  * @returns {{ request: (scope: { all?: boolean, ids?: string[] }) => Promise<void> }}
  */
@@ -282,7 +337,7 @@ export function createCoalescer(read, publish) {
         again = false
         const take = pending
         pending = { all: false, ids: new Set() }
-        const counts = await read(take.all ? null : take.ids)
+        const counts = await read({ all: take.all, ids: [...take.ids] })
         publish(counts)
       } while (again)
     })().finally(() => {

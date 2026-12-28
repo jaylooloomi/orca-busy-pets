@@ -8,6 +8,7 @@ import {
   createReader,
   effectiveState,
   frameAfterSwitch,
+  isLocalRow,
   makeState,
   nextReconcileMs,
   pickLocale,
@@ -240,6 +241,127 @@ describe('host call timeout (review M2)', () => {
   })
 })
 
+describe('review 3: stalls, slots, burst ids, folder hosts', () => {
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  /** Records which workspaces agents.list was asked about, in order. */
+  function recording(host) {
+    const asked = []
+    const call = (method, params) => {
+      if (method === 'agents.list') asked.push(params.workspaceId)
+      return host.call(method, params)
+    }
+    return { call, asked }
+  }
+  const listedOne = { workspaces: [{ id: 'ws-0', hostId: 'local', status: { state: 'working', terminalCount: 1 } }], truncated: false, statusTruncated: false }
+
+  test('calls that time out together are one stall: the backoff starts once (review M1)', async () => {
+    const saved = { ...TIMING }
+    Object.assign(TIMING, { hostCallTimeoutMs: 30, hostCallTimeoutMaxMs: 30, backoffBaseMs: 300 })
+    try {
+      const f = fleet(5, 5)
+      // Four calls run at once (READ_CONCURRENCY) and all time out together.
+      const host = fakeHost({ ...f, hang: new Set(['ws-0', 'ws-1', 'ws-2', 'ws-3', 'ws-4']) })
+      const read = createReader({ call: host.call, isLocal })
+      assert.equal(await read(null), null)
+      // The read ends at the first timeout; the other calls time out a moment later. Wait for them.
+      await sleep(60)
+      const left = read.backoffLeftMs()
+      assert.ok(left > 0 && left <= TIMING.backoffBaseMs, `backoff left ${left} ms after one stall (base ${TIMING.backoffBaseMs} ms)`)
+    } finally {
+      Object.assign(TIMING, saved)
+    }
+  })
+
+  test('an unanswered call stops holding a slot after abandonAfterMs, so a recovered host is read again (review L3)', async () => {
+    const saved = { ...TIMING }
+    Object.assign(TIMING, { hostCallTimeoutMs: 20, hostCallTimeoutMaxMs: 20, backoffBaseMs: 0, maxInFlight: 2, abandonAfterMs: 100 })
+    try {
+      const f = fleet(2, 2)
+      const hang = new Set(['ws-0', 'ws-1'])
+      const read = createReader({ call: fakeHost({ ...f, hang }).call, isLocal })
+      // Both calls hang and fill the two slots.
+      assert.equal(await read(null), null)
+      hang.clear()
+      const started = Date.now()
+      let counts = null
+      while (counts === null && Date.now() - started < 2000) {
+        counts = await read(null)
+        if (counts === null) await sleep(20)
+      }
+      assert.equal(counts?.working, 2, 'the reading recovers once the abandoned slots are released')
+    } finally {
+      Object.assign(TIMING, saved)
+    }
+  })
+
+  test('the call timeout grows after a stall, so a host slower than the base timeout is still read (review L3)', async () => {
+    const saved = { ...TIMING }
+    Object.assign(TIMING, { hostCallTimeoutMs: 20, hostCallTimeoutMaxMs: 400, backoffBaseMs: 0 })
+    try {
+      const call = async (method) => {
+        if (method === 'workspace.list') return listedOne
+        // Each agents.list answers after 60 ms: slower than the base 20 ms timeout.
+        await sleep(60)
+        return { agents: [{ terminalId: 't1', state: 'working' }] }
+      }
+      const read = createReader({ call, isLocal })
+      let counts = null
+      const started = Date.now()
+      while (counts === null && Date.now() - started < 2000) counts = await read(null)
+      assert.equal(counts?.working, 1, 'a read succeeds once the timeout has grown past the host answer')
+    } finally {
+      Object.assign(TIMING, saved)
+    }
+  })
+
+  test('a workspace counted by an event stays counted after another event, while its status lags (review L1)', async () => {
+    const f = {
+      workspaces: [
+        { id: 'ws-a', hostId: 'local', status: { state: 'inactive', terminalCount: 0 } },
+        { id: 'ws-b', hostId: 'local', status: { state: 'inactive', terminalCount: 0 } }
+      ],
+      agents: { 'ws-a': [{ terminalId: null, state: 'working' }], 'ws-b': [{ terminalId: null, state: 'working' }] }
+    }
+    const read = createReader({ call: fakeHost(f).call, isLocal })
+    assert.equal((await read(null))?.working, 0)
+    assert.equal((await read(new Set(['ws-a'])))?.working, 1)
+    // Orca's status for ws-a still says inactive (it lags) when the second event arrives.
+    assert.equal((await read(new Set(['ws-b'])))?.working, 2, 'ws-a is not dropped by the next event read')
+  })
+
+  test('an event id is read even when the same burst also asks for a full read (review L2)', async () => {
+    const f = fleet(2, 1)
+    f.agents['ws-1'] = [{ terminalId: null, state: 'working' }]
+    const host = fakeHost(f)
+    const rec = recording(host)
+    const read = createReader({ call: rec.call, isLocal })
+    assert.equal((await read(null))?.working, 1)
+    rec.asked.length = 0
+    // ws-1 is inactive in Orca's status, but an event named it in the same burst as a full read.
+    assert.equal((await read({ all: true, ids: ['ws-1'] }))?.working, 2)
+    assert.ok(rec.asked.includes('ws-1'), 'the named workspace is read although its status is inactive')
+  })
+
+  test('a folder with no host is not counted as local (review L4)', async () => {
+    assert.equal(isLocalRow({ hostId: 'local', kind: 'worktree' }), true)
+    assert.equal(isLocalRow({ hostId: null, kind: 'worktree' }), true)
+    assert.equal(isLocalRow({ hostId: null, kind: 'folder' }), false)
+    assert.equal(isLocalRow({ hostId: 'ssh:example', kind: 'worktree' }), false)
+    const f = {
+      workspaces: [
+        { id: 'folder-1', kind: 'folder', hostId: null, status: { state: 'working', terminalCount: 1 } },
+        { id: 'ws-w', kind: 'worktree', hostId: 'local', status: { state: 'working', terminalCount: 1 } }
+      ],
+      agents: { 'folder-1': [{ terminalId: null, state: 'working' }], 'ws-w': [{ terminalId: null, state: 'working' }] }
+    }
+    const host = fakeHost(f)
+    const rec = recording(host)
+    const counts = await createReader({ call: rec.call })(null)
+    assert.equal(counts?.working, 1)
+    assert.deepEqual(rec.asked, ['ws-w'], 'the folder with no host is not read')
+  })
+})
+
 describe('cap and minimum totals', () => {
   test('a workspace returning 50 rows makes the count a minimum', () => {
     const agents = Array.from({ length: 50 }, (_, i) => ({ terminalId: `t${i}`, state: 'working' }))
@@ -426,8 +548,8 @@ describe('reading: which workspaces are asked (review H2)', () => {
   })
 
   test('calls not yet answered are bounded by maxInFlight, abandoned timeouts included (review F5)', async () => {
-    const saved = { hostCallTimeoutMs: TIMING.hostCallTimeoutMs, backoffBaseMs: TIMING.backoffBaseMs, maxInFlight: TIMING.maxInFlight }
-    Object.assign(TIMING, { hostCallTimeoutMs: 20, backoffBaseMs: 0, maxInFlight: 3 })
+    const saved = { hostCallTimeoutMs: TIMING.hostCallTimeoutMs, hostCallTimeoutMaxMs: TIMING.hostCallTimeoutMaxMs, backoffBaseMs: TIMING.backoffBaseMs, maxInFlight: TIMING.maxInFlight }
+    Object.assign(TIMING, { hostCallTimeoutMs: 20, hostCallTimeoutMaxMs: 20, backoffBaseMs: 0, maxInFlight: 3 })
     try {
       const listed = { workspaces: [{ id: 'ws-0', hostId: 'local', status: { state: 'working', terminalCount: 1 } }], truncated: false, statusTruncated: false }
       let agentCalls = 0
@@ -565,11 +687,11 @@ describe('coalescing: a request during a read is not lost (review M3)', () => {
   })
 
   test('the follow-up read carries the ids requested during the first read', async () => {
-    const scopes: Array<Set<string> | null> = []
-    const reads: Array<(v: unknown) => void> = []
+    const scopes = []
+    const reads = []
     const coalescer = createCoalescer(
-      (dirty) => {
-        scopes.push(dirty)
+      (request) => {
+        scopes.push(request)
         return new Promise((resolve) => reads.push(resolve))
       },
       () => {}
@@ -580,8 +702,10 @@ describe('coalescing: a request during a read is not lost (review M3)', () => {
     await tick()
     reads[1](null)
     await first
-    assert.equal(scopes[0], null)
-    assert.deepEqual([...(scopes[1] ?? [])], ['ws-late'])
+    assert.equal(scopes[0].all, true)
+    // The "all" request stays apart from the ids: the follow-up read is an event read of ws-late (review L2).
+    assert.equal(scopes[1].all, false)
+    assert.deepEqual(scopes[1].ids, ['ws-late'])
   })
 })
 

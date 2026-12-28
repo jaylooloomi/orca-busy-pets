@@ -392,3 +392,40 @@ test('active: 5 running chat workspaces among 77 cost at most one list plus five
     await s.close()
   }
 })
+
+test('an agent event and a workspace.created in one burst still read the event workspace (review L2)', async () => {
+  const fleet = createFleet([A], { 'raw-a': 'inactive' })
+  const s = await start(fleet.results, { activeReconcileMs: 60_000, idleReconcileMs: 60_000 })
+  try {
+    await firstReading(s.worker)
+    fleet.setAgents('raw-a', [chat('working')])
+    // Orca still answers inactive for 3 s after the agent starts.
+    fleet.setStatus('raw-a', 'working', 3000)
+    await s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'working') as never)
+    await s.worker.emit('workspace.created', fleet.removedFor('raw-a') as never)
+    await until(s.worker, (p) => p.working === 1, 'the event workspace is read within the mixed burst')
+  } finally {
+    await s.close()
+  }
+})
+
+test('events 300 ms apart cause about one read per minimum gap, not one per event (review item 2)', async () => {
+  const fleet = createFleet([A], { 'raw-a': 'active' })
+  fleet.setAgents('raw-a', [pane('a1', 'working')])
+  const s = await start(fleet.results, { activeReconcileMs: 60_000, idleReconcileMs: 60_000 })
+  try {
+    await firstReading(s.worker)
+    const before = s.host.callsOf('workspace.list').length
+    const started = Date.now()
+    while (Date.now() - started < 2400) {
+      await s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'working') as never)
+      await wait(300)
+    }
+    await wait(300)
+    const lists = s.host.callsOf('workspace.list').length - before
+    assert.ok(lists <= 4, `workspace.list calls during 2.7 s of events 300 ms apart: ${lists}`)
+    assert.ok(lists >= 2, `reads still happen during the events: ${lists}`)
+  } finally {
+    await s.close()
+  }
+})
