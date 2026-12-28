@@ -3,7 +3,7 @@
   "id": "busy-pets",
   "name": "Busy Pets",
   "version": "0.1.0",
-  "description": "A cat or a little orca in the sidebar that moves faster as more agents work. / 側邊面板的小貓或小虎鯨，Agent 越忙動得越快。",
+  "description": "A little orca or a cat in the status bar that moves faster as more agents work. / 狀態列的小虎鯨或小貓，Agent 越忙動得越快。",
   "engines": {
     "orca": ">=1.4.260"
   },
@@ -11,12 +11,10 @@
   "pluginApi": 1,
   "main": "src/worker.ts",
   "contributes": {
-    "panels": [
+    "commands": [
       {
-        "id": "busy-pets",
-        "title": "Busy Pets",
-        "icon": "activity",
-        "entry": "panel/index.html"
+        "id": "busy.switchPet",
+        "title": "Busy Pets: switch pet / 忙碌小寵物：換動物"
       }
     ],
     "statusBarItems": [
@@ -24,7 +22,8 @@
         "id": "busy",
         "text": "Busy Pets",
         "tone": "neutral",
-        "tooltip": "Busy Pets: how busy your agents are on this computer / 這台電腦上 Agent 的忙碌程度"
+        "tooltip": "Busy Pets: how busy your agents are on this computer. Press to switch pet. / 這台電腦上 Agent 的忙碌程度。按一下換動物。",
+        "command": "busy.switchPet"
       }
     ],
     "events": [

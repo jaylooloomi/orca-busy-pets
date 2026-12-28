@@ -16,12 +16,13 @@ import {
   statusText,
   toneFor
 } from './busy-logic.js'
-import { petFor } from './pets.js'
+import { DEFAULT_PET, nextPet } from './pets.js'
 
 const STATUS_BAR_ID = 'busy'
 
-// Public state: counts and a status only. The panel gets this through `busy.state` and `busy.changed`.
-// `pet` is added to both (PanelState).
+const SWITCH_PET_COMMAND = 'busy.switchPet'
+
+// Counts and a status only. `busy.state` answers this and the pet.
 export type BusyState = {
   status: 'loading' | 'ok' | 'error'
   working: number
@@ -30,9 +31,6 @@ export type BusyState = {
   animation: 'sleep' | 'walk' | 'trot' | 'sprint'
   updatedAt: number | null
 }
-
-/** What the panel gets. `pet` is null until a panel has told this worker which pet was chosen. */
-export type PanelState = BusyState & { pet: string | null }
 
 type Scope = { all?: boolean; ids?: string[] }
 
@@ -50,6 +48,8 @@ function eventWorkspaceId(payload: unknown): string | null {
 export type WorkerDeps = {
   /** The computer's language tag. Injected by tests; Orca uses the system locale. */
   systemLocale?: () => string
+  /** Told of every published reading. For tests; Orca passes nothing. */
+  onReading?: (state: BusyState) => void
 }
 
 /**
@@ -80,12 +80,10 @@ export default function activate(orca: OrcaWorkerApi): void {
 
 export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
   let state: BusyState = { status: 'loading', working: 0, waiting: 0, capped: false, animation: 'sleep', updatedAt: null }
-  // Starts from the computer's language, so the first status bar text is not English by default.
-  // The panel's reported locale wins from then on (busy.locale), in either direction.
-  let locale = startLocale(deps.systemLocale ?? readSystemLocale)
-  // The chosen pet, told by the panel (busy.pet). Kept in memory only: a new worker starts at null, shows
-  // the cat, and an open panel that remembers a choice answers null by sending it again.
-  let pet: string | null = null
+  // The computer's language. Orca tells a worker nothing about its own language setting.
+  const locale = startLocale(deps.systemLocale ?? readSystemLocale)
+  // Kept in memory only: a new worker starts with the default pet again.
+  let pet: string = DEFAULT_PET
   let stopped = false
   let debounce: ReturnType<typeof setTimeout> | null = null
   let firstUnreadAt: number | null = null
@@ -121,11 +119,9 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
     }
   )
 
-  const panelState = (): PanelState => ({ ...state, pet })
-
   function publish(next: BusyState): void {
     state = next
-    orca.panels.post('busy.changed', panelState())
+    deps.onReading?.(next)
     pushStatusBar()
     syncCat()
     // Whatever this reading says about the speed, the next full read follows it. A reading that
@@ -139,12 +135,12 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
     void orca.host
       .call('statusBar.update', {
         id: STATUS_BAR_ID,
-        text: statusText(state, locale, catPos, petFor(pet).id),
+        text: statusText(state, locale, catPos, pet),
         tone: toneFor(state),
-        tooltip: 'Busy Pets: how busy your agents are on this computer / 這台電腦上 Agent 的忙碌程度'
+        tooltip: 'Busy Pets: how busy your agents are on this computer. Press to switch pet. / 這台電腦上 Agent 的忙碌程度。按一下換動物。'
       })
       .catch(() => {
-        // The status bar is optional; the panel still updates.
+        // The status bar is optional; the next update tries again.
       })
   }
 
@@ -185,9 +181,8 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
   }
 
   function sendFrame(): void {
-    const petId = petFor(pet).id
-    catPos = nextCatPosition(catPos, petId)
-    const text = statusText(state, locale, catPos, petId)
+    catPos = nextCatPosition(catPos, pet)
+    const text = statusText(state, locale, catPos, pet)
     const seq = barSeq
     frameInFlight = true
     void orca.host
@@ -254,27 +249,15 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
     }, delay)
   }
 
-  orca.panels.handle('busy.state', async () => panelState())
-  // The person chose a pet in a panel: the status bar and every other open panel follow. No read is made.
-  orca.panels.handle('busy.pet', async (input) => {
-    const next = petFor((input as { pet?: unknown } | null)?.pet).id
-    if (next !== pet) {
-      pet = next
-      orca.panels.post('busy.changed', panelState())
-      pushStatusBar()
-    }
-    return { pet }
-  })
-  orca.panels.handle('busy.locale', async (input) => {
-    const next = pickLocale((input as { locale?: string } | null)?.locale)
-    if (next !== locale) {
-      locale = next
-      pushStatusBar()
-    }
-    return { locale }
-  })
+  // No panel asks this: `orca plugin dev request . busy.state` does, to check the counts from the command line.
+  orca.panels.handle('busy.state', async () => ({ ...state, pet }))
 
   const subscriptions = [
+    // Pressing the status bar item. The text changes at once; nothing is read, and the pet keeps its place.
+    orca.commands.register(SWITCH_PET_COMMAND, () => {
+      pet = nextPet(pet)
+      pushStatusBar()
+    }),
     orca.events.on('agent.status.changed', (payload) => {
       const id = eventWorkspaceId(payload)
       // Only that workspace's agents need reading again; without an id, read everything.

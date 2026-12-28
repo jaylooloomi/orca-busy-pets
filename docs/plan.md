@@ -5,6 +5,10 @@
 - 專案：`orca-busy-pets`
 - 英文簡介：A pet that runs faster as more of your agents work.
 
+> **範圍變更（2026-12-28，由擁有者決定）**：不做側邊分頁或面板，只保留底部的狀態列項目。預設寵物是小虎鯨 🐋，按一下狀態列項目就換成小貓 🐈，再按一下換回；選擇只放在記憶體，重新啟動後回到小虎鯨。語言只跟隨系統語言。以下提到面板、連續圖、「！」標記、主題與減少動態效果的部分是原本的計畫，已不適用；計數、速度門檻與「無法讀取」的規則不變。
+>
+> Scope change (2026-12-28, the owner decided): no tab or panel, only the status bar item. The orca is the default, and a press switches pet. The parts below about the panel no longer apply.
+
 ## 1. 目標
 
 在 Orca 側邊面板養一隻小動物。看一眼就知道：

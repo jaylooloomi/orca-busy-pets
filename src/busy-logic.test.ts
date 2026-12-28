@@ -1,7 +1,6 @@
 // Counting, reading and speed rules (plan sections 3 and 6). Synthetic data only.
 import { assert, describe, hostError, test } from 'orca/testing'
 import {
-  CAT,
   CAT_STEP_MS,
   TRACK_CELLS,
   TIMING,
@@ -14,16 +13,18 @@ import {
   createCoalescer,
   createReader,
   effectiveState,
-  frameAfterSwitch,
   isLocalRow,
   makeState,
   nextReconcileMs,
   pickLocale,
   statusText,
   toneFor,
-  withTimeout,
-  TEXT
+  withTimeout
 } from './busy-logic.js'
+import { DEFAULT_PET, PETS } from './pets.js'
+
+/** The default pet's emoji: these rules are the same for every pet (pets.test.ts). */
+const PET = PETS[DEFAULT_PET].emoji
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
 const isLocal = (row: { hostId: string | null }) => row.hostId === null || row.hostId === 'local'
@@ -175,7 +176,7 @@ describe('published state', () => {
   test('an ok reading carries the speed bucket', () => {
     const state = makeState({ working: 6, waiting: 1, capped: false }, 2)
     assert.deepEqual(state, { status: 'ok', working: 6, waiting: 1, capped: false, animation: 'sprint', updatedAt: 2 })
-    assert.equal(statusText(state), '🐈····· 6 working · 1 waiting')
+    assert.equal(statusText(state), '🐋····· 6 working · 1 waiting')
   })
 
   test('locale: Traditional Chinese for zh tags, English otherwise', () => {
@@ -380,9 +381,7 @@ describe('cap and minimum totals', () => {
     const agents = Array.from({ length: 50 }, (_, i) => ({ terminalId: `t${i}`, state: 'working' }))
     const counts = countAgents([{ workspaceId: 'ws-a', agents }])
     assert.deepEqual(counts, { working: 50, waiting: 0, capped: true })
-    assert.equal(statusText(makeState(counts, 1)), '🐈····· 50+ working · 0+ waiting')
-    assert.equal(TEXT.en.working(50, true), '50+ working')
-    assert.equal(TEXT['zh-TW'].waiting(50, true), '50+ 個等你')
+    assert.equal(statusText(makeState(counts, 1)), '🐋····· 50+ working · 0+ waiting')
   })
 
   test('49 rows is not capped', () => {
@@ -722,45 +721,37 @@ describe('coalescing: a request during a read is not lost (review M3)', () => {
   })
 })
 
-describe('speed changes keep the frame sequence', () => {
-  test('the frame index carries across a switch and wraps into the new frame count', () => {
-    assert.equal(frameAfterSwitch(3, 'walk'), 3) // walk has 4 frames
-    assert.equal(frameAfterSwitch(3, 'sleep'), 1) // sleep has 2 frames
-    assert.equal(frameAfterSwitch(0, 'sprint'), 0)
-  })
-})
-
 describe('status text locale', () => {
-  test('Traditional Chinese text when the panel reported zh-TW', () => {
+  test('Traditional Chinese text for zh-TW', () => {
     const state = makeState({ working: 2, waiting: 0, capped: false }, 1)
-    assert.equal(statusText(state, 'zh-TW'), '🐈····· 2 個工作中・0 個等你')
+    assert.equal(statusText(state, 'zh-TW'), '🐋····· 2 個工作中・0 個等你')
     assert.equal(statusText(makeState(null, 1), 'zh-TW'), '忙碌小寵物：無法讀取')
   })
 })
 
 describe('status bar cat: text', () => {
-  const cats = (text: string) => [...text].filter((c) => c === CAT).length
+  const cats = (text: string) => [...text].filter((c) => c === PET).length
   const ok = (working: number, waiting: number, capped = false) => makeState({ working, waiting, capped }, 1)
 
-  test('the track is six cells: one cat (U+1F408, one code point, no variation selector) and "·" in the rest', () => {
-    assert.equal(CAT.codePointAt(0), 0x1f408)
-    assert.equal([...CAT].length, 1)
+  test('the track is six cells: one pet (U+1F40B by default, one code point, no variation selector) and "·" in the rest', () => {
+    assert.equal(PET.codePointAt(0), 0x1f40b)
+    assert.equal([...PET].length, 1)
     assert.equal(TRACK_CELLS, 6)
     for (let p = 0; p < TRACK_CELLS; p++) {
       const track = catTrack(p)
       assert.equal([...track].length, 6, `cells at ${p}`)
       assert.equal(cats(track), 1)
-      assert.equal([...track][p], CAT)
+      assert.equal([...track][p], PET)
       assert.equal(track.includes('\uFE0F'), false)
       assert.equal(track.includes(' '), false, 'a space would collapse in the status bar')
     }
   })
 
   test('ok text in both languages, at the start and in the middle of the track', () => {
-    assert.equal(statusText(ok(2, 0)), '🐈····· 2 working · 0 waiting')
-    assert.equal(statusText(ok(2, 0), 'zh-TW'), '🐈····· 2 個工作中・0 個等你')
-    assert.equal(statusText(ok(0, 1), 'zh-TW', 3), '···🐈·· 0 個工作中・1 個等你')
-    assert.equal(statusText(ok(0, 1), 'en', 5), '·····🐈 0 working · 1 waiting')
+    assert.equal(statusText(ok(2, 0)), '🐋····· 2 working · 0 waiting')
+    assert.equal(statusText(ok(2, 0), 'zh-TW'), '🐋····· 2 個工作中・0 個等你')
+    assert.equal(statusText(ok(0, 1), 'zh-TW', 3), '···🐋·· 0 個工作中・1 個等你')
+    assert.equal(statusText(ok(0, 1), 'en', 5), '·····🐋 0 working · 1 waiting')
   })
 
   test('every state in both languages is at most 64 characters, even with large capped counts', () => {

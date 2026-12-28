@@ -7,12 +7,14 @@
 // that change no reading, one frame in flight, failure and rate-limit pauses, late frames, position, deactivate.
 import { assert, hostError, mockHost, mountWorker, test } from 'orca/testing'
 import * as main from './worker'
-import { CAT, CAT_STEP_MS, TIMING } from './busy-logic.js'
+import { CAT_STEP_MS, TIMING } from './busy-logic.js'
+import { DEFAULT_PET, PETS } from './pets.js'
 import { chat, createFleet, pane, type WorkspaceSpec } from './test-fixtures'
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
-type Payload = { status: string; working: number; waiting: number; animation: string; capped: boolean }
+const PET = PETS[DEFAULT_PET].emoji
+type Payload = { status: string; working: number; waiting: number; animation: string; capped: boolean; updatedAt: number | null }
 type Bar = { id: string; text: string; tone: string }
 
 // Timer leak check. Every setTimeout and setInterval is recorded while a test runs, so a worker
@@ -58,10 +60,13 @@ async function start(
   Object.assign(TIMING, timing)
   const before = new Set(live)
   const host = mockHost({ results: results as never })
+  const readings: Payload[] = []
+  const onReading = (state: Payload) => void readings.push(state)
   const worker = await mountWorker(
-    { default: (orca) => main.activateWith(orca, { systemLocale: system }), deactivate: main.deactivate },
+    { default: (orca) => main.activateWith(orca, { systemLocale: system, onReading }), deactivate: main.deactivate },
     { host }
   )
+  readingsOf.set(worker, readings)
   return {
     host,
     worker,
@@ -86,11 +91,13 @@ async function start(
   }
 }
 
-type Worker = { posts: readonly { event: string; payload?: unknown }[] }
-const lastPayload = (worker: Worker) => worker.posts.filter((p) => p.event === 'busy.changed').at(-1)?.payload as Payload | undefined
+type Worker = object
+/** Every reading each worker published, in order. */
+const readingsOf = new WeakMap<Worker, Payload[]>()
+const lastPayload = (worker: Worker) => readingsOf.get(worker)?.at(-1)
 const lastBar = (host: { callsOf(method: string): unknown[] }) => host.callsOf('statusBar.update').at(-1) as Bar
 
-/** Waits until the panel's latest reading matches. Fails with the last reading after `ms`. */
+/** Waits until the latest reading matches. Fails with the last reading after `ms`. */
 async function until(worker: Worker, ok: (p: Payload) => boolean, label: string, ms = 2000): Promise<number> {
   const started = Date.now()
   for (;;) {
@@ -116,7 +123,7 @@ const REMOTE: WorkspaceSpec = { raw: 'raw-ssh', identityKey: 'key-ssh', hostId: 
 const FOLDER: WorkspaceSpec = { raw: 'folder:bot-home', kind: 'folder', hostId: 'local' }
 const IDLE = (i: number): WorkspaceSpec => ({ raw: `raw-idle-${i}`, identityKey: `key-idle-${i}` })
 
-test('counts each local workspace from its own rows, excludes remote, publishes to the panel and status bar', async () => {
+test('counts each local workspace from its own rows, excludes remote, publishes to busy.state and the status bar', async () => {
   const fleet = createFleet([A, LEGACY, REMOTE], { 'raw-a': 'working', 'raw-legacy': 'permission', 'raw-ssh': 'working' })
   fleet.setAgents('raw-a', [pane('a1', 'working'), pane('a2', 'blocked')])
   fleet.setAgents('raw-legacy', [pane('b1', 'working')])
@@ -134,7 +141,7 @@ test('counts each local workspace from its own rows, excludes remote, publishes 
     )
     const bar = lastBar(s.host)
     assert.equal(bar.id, 'busy')
-    assert.equal(bar.text, '🐈····· 2 working · 1 waiting')
+    assert.equal(bar.text, '🐋····· 2 working · 1 waiting')
     assert.equal(bar.tone, 'warning')
     assert.deepEqual(s.worker.refusals, [])
   } finally {
@@ -293,11 +300,11 @@ test('a workspace removed event triggers a fresh reading', async () => {
   const s = await start(fleet.results, { activeReconcileMs: 60_000, idleReconcileMs: 60_000 })
   try {
     await firstReading(s.worker)
-    const before = s.worker.posts.length
+    const before = readingsOf.get(s.worker)!.length
     fleet.setAgents('raw-a', [chat('blocked')])
     await s.worker.emit('workspace.removed', fleet.removedFor('raw-a') as never)
     await until(s.worker, (p) => p.waiting === 1, 'removed event causes a read')
-    assert.ok(s.worker.posts.slice(before).some((p) => p.event === 'busy.changed'))
+    assert.ok(readingsOf.get(s.worker)!.length > before)
   } finally {
     await s.close()
   }
@@ -309,7 +316,7 @@ test('a continuous stream of events still updates within the bounded wait, not o
   const s = await start(fleet.results, { activeReconcileMs: 60_000, idleReconcileMs: 60_000 })
   try {
     await firstReading(s.worker)
-    const before = s.worker.posts.length
+    const before = readingsOf.get(s.worker)!.length
     const started = Date.now()
     // An event every 60 ms for 2.4 s: the 200 ms quiet period never comes, so only the
     // bounded wait (1 s) can trigger reads.
@@ -317,7 +324,7 @@ test('a continuous stream of events still updates within the bounded wait, not o
       await s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'working') as never)
       await wait(60)
     }
-    const posts = s.worker.posts.slice(before).filter((p) => p.event === 'busy.changed')
+    const posts = readingsOf.get(s.worker)!.slice(before)
     assert.ok(posts.length >= 2, `expected at least 2 updates during the burst, got ${posts.length}`)
   } finally {
     await s.close()
@@ -352,22 +359,7 @@ test('a capped workspace (50 rows) publishes capped counts and "50+" text', asyn
     const last = lastPayload(s.worker)!
     assert.equal(last.capped, true)
     assert.equal(last.working, 50)
-    assert.equal(lastBar(s.host).text, '🐈····· 50+ working · 0+ waiting')
-  } finally {
-    await s.close()
-  }
-})
-
-test('the panel locale changes the status bar text', async () => {
-  const fleet = createFleet([LEGACY], { 'raw-legacy': 'permission' })
-  fleet.setAgents('raw-legacy', [pane('t1', 'blocked')])
-  const s = await start(fleet.results)
-  try {
-    await firstReading(s.worker)
-    assert.equal(lastBar(s.host).text, '🐈····· 0 working · 1 waiting')
-    await s.worker.request('busy.locale', { locale: 'zh-TW' })
-    await wait(20)
-    assert.equal(lastBar(s.host).text, '🐈····· 0 個工作中・1 個等你')
+    assert.equal(lastBar(s.host).text, '🐋····· 50+ working · 0+ waiting')
   } finally {
     await s.close()
   }
@@ -444,33 +436,27 @@ test('events 300 ms apart cause about one read per minimum gap, not one per even
 
 // Start language (the worker reads the computer's language itself; no storage, no permission).
 // The zh-TW text for a 'blocked' agent in one workspace: 0 working, 1 waiting.
-const ZH_BLOCKED = '🐈····· 0 個工作中・1 個等你'
-const EN_BLOCKED = '🐈····· 0 working · 1 waiting'
+const ZH_BLOCKED = '🐋····· 0 個工作中・1 個等你'
+const EN_BLOCKED = '🐋····· 0 working · 1 waiting'
 
-async function firstTextWithSystem(system: () => string, panelLocale?: string) {
+async function firstTextWithSystem(system: () => string) {
   const fleet = createFleet([LEGACY], { 'raw-legacy': 'permission' })
   fleet.setAgents('raw-legacy', [pane('t1', 'blocked')])
   const s = await start(fleet.results, {}, system)
   try {
     await firstReading(s.worker)
-    const first = lastBar(s.host).text
-    if (panelLocale !== undefined) {
-      await s.worker.request('busy.locale', { locale: panelLocale })
-      await wait(20)
-      return { first, after: lastBar(s.host).text }
-    }
-    return { first, after: first }
+    return { first: lastBar(s.host).text }
   } finally {
     await s.close()
   }
 }
 
-test('restart with a zh-TW computer: the first status bar text is Chinese, with no panel open', async () => {
+test('restart with a zh-TW computer: the first status bar text is Chinese', async () => {
   const { first } = await firstTextWithSystem(() => 'zh-TW')
   assert.equal(first, ZH_BLOCKED)
 })
 
-test('restart with an en-US computer: the first status bar text is English, with no panel open', async () => {
+test('restart with an en-US computer: the first status bar text is English', async () => {
   const { first } = await firstTextWithSystem(() => 'en-US')
   assert.equal(first, EN_BLOCKED)
 })
@@ -487,15 +473,6 @@ test('a locale that throws or is empty starts in English and still counts', asyn
   assert.equal(throws.first, EN_BLOCKED)
   const empty = await firstTextWithSystem(() => '')
   assert.equal(empty.first, EN_BLOCKED)
-})
-
-test('the panel locale overrides the computer locale in both directions', async () => {
-  const zhThenEn = await firstTextWithSystem(() => 'zh-TW', 'en-US')
-  assert.equal(zhThenEn.first, ZH_BLOCKED)
-  assert.equal(zhThenEn.after, EN_BLOCKED)
-  const enThenZh = await firstTextWithSystem(() => 'en-US', 'zh-TW')
-  assert.equal(enThenZh.first, EN_BLOCKED)
-  assert.equal(enThenZh.after, ZH_BLOCKED)
 })
 
 // Status bar cat (busy-logic.js). A frame is a statusBar.update with only id and text.
@@ -533,7 +510,7 @@ async function recordDelays<T>(fn: () => Promise<T>): Promise<{ result: T; delay
   }
 }
 const catDelays = (delays: number[]) => delays.filter((ms) => CAT_DELAYS.includes(ms))
-const trackIndex = (text: string) => [...text].indexOf(CAT)
+const trackIndex = (text: string) => [...text].indexOf(PET)
 
 test('the cat steps at its speed: walk 1000 ms, trot 500 ms, sprint 250 ms, never faster (the 4-a-second ceiling)', async () => {
   const cases = [
@@ -558,27 +535,27 @@ test('the cat steps at its speed: walk 1000 ms, trot 500 ms, sprint 250 ms, neve
       for (const call of bar.log.filter((x) => !isFrame(x.params))) {
         assert.ok(call.params.tone !== undefined && call.params.tooltip !== undefined, 'a full update keeps tone and tooltip')
       }
-      assert.ok(frames(bar.log).every((call) => call.params.text.includes(CAT)), 'every frame shows the cat')
+      assert.ok(frames(bar.log).every((call) => call.params.text.includes(PET)), 'every frame shows the cat')
     } finally {
       await s.close()
     }
   }
 })
 
-test('a frame changes no reading: no busy.changed, no agents.list or workspace.list call, updatedAt unchanged', async () => {
+test('a frame changes no reading: nothing published, no agents.list or workspace.list call, updatedAt unchanged', async () => {
   const fleet = createFleet([A], { 'raw-a': 'active' })
   fleet.setAgents('raw-a', Array.from({ length: 6 }, (_, i) => pane(`t${i}`, 'working')))
   const bar = barLog()
   const s = await start({ ...fleet.results, 'statusBar.update': bar.fn }, { activeReconcileMs: 60_000, idleReconcileMs: 60_000 })
   try {
     await firstReading(s.worker)
-    const posts = s.worker.posts.length
+    const posts = readingsOf.get(s.worker)!.length
     const reads = s.host.callsOf('agents.list').length
     const lists = s.host.callsOf('workspace.list').length
     const updatedAt = lastPayload(s.worker)!.updatedAt
     await wait(1100)
     assert.ok(frames(bar.log).length >= 3, 'sprint frames ran in the window')
-    assert.equal(s.worker.posts.slice(posts).filter((p) => p.event === 'busy.changed').length, 0)
+    assert.equal(readingsOf.get(s.worker)!.length, posts)
     assert.equal(s.host.callsOf('agents.list').length, reads, 'frames do not read agents')
     assert.equal(s.host.callsOf('workspace.list').length, lists, 'frames do not list workspaces')
     assert.equal((lastPayload(s.worker) as unknown as { updatedAt: number }).updatedAt, updatedAt)
@@ -618,7 +595,7 @@ test('loading (the first read has not answered yet): no frame and no cat timer',
     assert.deepEqual(catDelays(delays), [], 'no cat timer while loading')
     assert.equal(frames(bar.log).length, 0)
     // The bar keeps the text it had (the worker sends no loading text), and never a cat while loading.
-    assert.ok(bar.log.every((call) => !call.params.text.includes(CAT)))
+    assert.ok(bar.log.every((call) => !call.params.text.includes(PET)))
     // Let the slow read answer (it fails), so the reader's own timeout is cleared before deactivate.
     await wait(600)
     assert.equal(frames(bar.log).length, 0, 'still no frame once the read has failed')
@@ -682,13 +659,13 @@ test('the cat keeps its position across speed and count changes: each text is th
     await s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'working') as never)
     await until(s.worker, (p) => p.working === 0, 'stop')
     await wait(300) // still
-    const cells = bar.log.map((call) => call.params.text).filter((text) => text.includes(CAT)).map(trackIndex)
+    const cells = bar.log.map((call) => call.params.text).filter((text) => text.includes(PET)).map(trackIndex)
     assert.ok(cells.length >= 6, `texts with the cat: ${cells.length}`)
     for (let i = 1; i < cells.length; i++) {
       const prev = cells[i - 1]
       assert.ok(cells[i] === prev || cells[i] === (prev + 5) % 6, `cell ${prev} then ${cells[i]}`)
     }
-    const stillFrom = bar.log.findIndex((call) => call.params.text.includes(CAT) && call.params.tone === 'neutral' && call.params.text.includes('0 working'))
+    const stillFrom = bar.log.findIndex((call) => call.params.text.includes(PET) && call.params.tone === 'neutral' && call.params.text.includes('0 working'))
     assert.ok(stillFrom >= 0, 'the still cat has a full update')
     assert.equal(frames(bar.log.slice(stillFrom + 1)).length, 0, 'no frame once still')
   } finally {
