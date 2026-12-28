@@ -43,7 +43,7 @@ Busy Pets asks for two read permissions:
 
 - **Workspaces** (`workspace:read`): the list of local workspaces, so their agents can be counted. The plugin checks a workspace's folder path only to recognise a bot's home. The path is not kept.
 - **Agents** (`agent:read`): each agent's state and when that state began. Nothing else is read: no titles, tasks, session ids or terminal text.
-- **Kept:** in memory only, for the workspaces it counts: each agent's terminal id, state and start time, and the pet you chose. Nothing is saved to disk or written to a log.
+- **Kept:** in memory only, for the local workspaces it reads: each agent's terminal id, state and start time, and the pet you chose. Nothing is saved to disk or written to a log.
 - **Sent out:** nothing. The plugin makes no network requests and controls no agent.
 
 Orca's approval prompt describes these permissions more broadly, as reading projects, names, branches, paths and terminals. The plugin reads only what is listed here.
@@ -80,11 +80,11 @@ There is no license yet. The repository has no LICENSE file, and the owner has n
 
 狀態列上的小寵物，工作中的 Agent 越多游得越快。同時跑很多 Agent 時，只要看一眼底部的狀態列，就知道它們忙不忙、有沒有人在等你，不必打開面板，也不必切換畫面。寵物讓工作量一看就懂，不必讀數字；數字就在旁邊，要看再看。
 
-![忙碌小寵物在 Orca 狀態列上的樣子，6 個 Agent 工作中、沒有人等待：上方是淺色主題的小虎鯨，下方是深色主題的蜥腳龍](assets/busy-pets-bar.png)
+![忙碌小寵物在 Orca 狀態列上的樣子，6 個 Agent 工作中、沒有人等待：上方是淺色主題的小虎鯨，下方是深色主題的長頸龍](assets/busy-pets-bar.png)
 
 工作的 Agent 越多，軌道上的寵物也越多。這一行是 23 個工作中、1 個等你時的兩隻寵物：`∿∿∿∿∿🐋∿∿∿∿∿∿🐋∿ 23 個工作中・1 個等你`。
 
-> **狀態：第一版，測試中，尚未發布。** 在 Windows 的 Orca 1.4.322 上，4243995 已實機看到：兩種寵物、點一下換動物、懸停三個數字、數字相等。尚未實機看到：兩隻以上的寵物、有 Agent 在等你、整個 Orca 重新啟動。
+> **狀態：第一版，測試中，尚未發布。** 在 Windows 的 Orca 1.4.322 上，4243995 已實機看到：兩種寵物、點一下換動物、滑鼠提示的三個數字，以及數字和 Orca 一致。尚未實機看到：兩隻以上的寵物、有 Agent 在等你、整個 Orca 重新啟動。
 
 ## 你會看到什麼
 
@@ -100,8 +100,8 @@ There is no license yet. The repository has no LICENSE file, and the owner has n
 | 超過 500 | 5 |
 
 - **速度：** 沒有 Agent 工作時寵物不動；1 到 2 個工作中，每秒一步；3 到 5 個，每 500 毫秒一步；6 個以上，每 250 毫秒一步，最快。兩種寵物都面向左邊，從右往左游，游到底會從右邊再出現。
-- **懸停：** 把滑鼠移到狀態列項目上，會看到三個數字，一律三個都顯示，零也顯示，例如 `等我回覆 0・進行中 6・剛完成 16`。「剛完成」是 24 小時內完成的 Agent，不含 bot 家目錄裡的。
-- **點一下：** 換寵物，🐋 小虎鯨、🦕 蜥腳龍輪流。命令面板也有同一個命令「忙碌小寵物：換動物」。換寵物不重新讀取，位置、速度和數字都不變。
+- **滑鼠移過去：** 停在狀態列項目上，會看到三個數字，一律三個都顯示，零也顯示，例如 `等我回覆 0・進行中 6・剛完成 16`。「剛完成」是 24 小時內完成的 Agent，不含 bot 家目錄裡的。
+- **點一下：** 換寵物，🐋 小虎鯨、🦕 長頸龍輪流。命令面板也有同一個命令「忙碌小寵物：換動物」。換寵物不重新讀取，位置、速度和數字都不變。
 - **無法讀取：** 讀不到 Agent 狀態，或最後一次讀數超過 60 秒，就顯示「無法讀取」，不會顯示 0。
 
 ## 安裝與使用
@@ -121,7 +121,7 @@ There is no license yet. The repository has no LICENSE file, and the owner has n
 
 - **工作區**（`workspace:read`）：本機工作區的清單，才能計算其中的 Agent。外掛只檢查工作區的資料夾路徑，用來判斷是不是 bot 的家目錄；路徑不儲存。
 - **Agent**（`agent:read`）：每個 Agent 的狀態，以及那個狀態開始的時間。不讀標題、任務、工作階段編號或終端機文字。
-- **儲存：** 只在記憶體中，針對被計數的工作區，儲存每個 Agent 的終端機編號、狀態與開始時間，另外還有你選的寵物。不寫入磁碟，也不寫入記錄檔。
+- **儲存：** 只在記憶體中，儲存本機工作區裡每個 Agent 的終端機編號、狀態與開始時間，另外還有你選的寵物。不寫入磁碟，也不寫入記錄檔。
 - **傳出：** 沒有。外掛不連網，也不控制任何 Agent。
 
 Orca 的核准畫面描述的權限比這寬，會列出專案、名稱、分支、路徑和終端機。外掛只讀上面列出的部分。
