@@ -1,28 +1,30 @@
-// Busy Pets panel. Draws the cat from the worker's counts. It never reads or shows agent titles,
+// Busy Pets panel. Draws the chosen pet from the worker's counts. It never reads or shows agent titles,
 // tasks or terminal text: the worker only sends counts and a status.
 import { ANIMATIONS, BANG_ROW, TEXT, effectiveState, frameAfterSwitch, pickLocale } from '../src/busy-logic.js'
+import { PETS, isPet, petFor } from '../src/pets.js'
 
-const SHEET_CELL = 48 // native px per sprite frame (assets/cat-sheet.png)
+const SHEET_CELL = 48 // native px per sprite frame (every sheet in pets.js)
 const SCALE = 2
 const CELL = SHEET_CELL * SCALE // one sprite frame on screen, px
-// Where the cat's head centre sits in its cell (native px, facing right), per animation.
-const HEAD_X = { sleep: 36, walk: 33, trot: 33, sprint: 38.4 }
 const BANG_CENTRE = 24 // the "!" bubble is centred in its cell
+const PET_KEY = 'busy-pets.pet' // localStorage key of the chosen pet
 
 const runway = document.getElementById('runway')
-const cat = document.getElementById('cat')
+const sprite = document.getElementById('pet')
 const bang = document.getElementById('bang')
 const workingChip = document.getElementById('working')
 const waitingChip = document.getElementById('waiting')
 const caption = document.getElementById('caption')
 const note = document.getElementById('note')
 const titleEl = document.getElementById('title')
+const petChoice = document.getElementById('pets')
 
 const locale = pickLocale(typeof orca !== 'undefined' ? orca.locale : navigator.language)
 const T = TEXT[locale]
 document.documentElement.lang = locale === 'zh-TW' ? 'zh-Hant' : 'en'
 titleEl.textContent = T.title
 note.textContent = T.note
+document.getElementById('pets-label').textContent = T.choosePet
 
 const reducedQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
 let reduced = reducedQuery.matches
@@ -39,22 +41,108 @@ let dir = 1
 let lastNow = 0
 let raf = 0
 
-function setSprite(row, col) {
-  cat.style.backgroundPosition = `${-col * CELL}px ${-row * CELL}px`
+// The chosen pet. This panel's own localStorage keeps it: Orca gives each plugin's panels a lasting
+// storage area of their own, with no permission. Where there is none (a browser client's sandboxed
+// frame throws), the choice lasts as long as this panel or the worker. Null: nobody has chosen yet.
+let chosen = readSavedPet()
+let pet = petFor(chosen)
+let sendingPet = 0
+
+function readSavedPet() {
+  try {
+    const id = localStorage.getItem(PET_KEY)
+    return isPet(id) ? id : null
+  } catch {
+    return null
+  }
 }
 
-// The cat is mirrored when it walks left (dir -1), so the head's x inside the cell mirrors too,
+function rememberPet(id) {
+  chosen = id
+  try {
+    if (localStorage.getItem(PET_KEY) !== id) localStorage.setItem(PET_KEY, id)
+  } catch {
+    // No storage here: `chosen` still holds it for this panel.
+  }
+}
+
+// One radio button per pet in the table.
+for (const p of Object.values(PETS)) {
+  const label = document.createElement('label')
+  const input = document.createElement('input')
+  const name = document.createElement('span')
+  input.type = 'radio'
+  input.name = 'pet'
+  input.value = p.id
+  input.addEventListener('change', () => choosePet(p.id))
+  name.textContent = p.name[locale]
+  label.append(input, name)
+  petChoice.append(label)
+  // Load every sheet now, so a change of pet does not blink.
+  new Image().src = p.sheet
+}
+
+/** Draws this pet from now on. Position, direction and frame carry on, whichever pet it is. */
+function showPet(id) {
+  pet = petFor(id)
+  sprite.style.backgroundImage = bang.style.backgroundImage = `url("${pet.sheet}")`
+  sprite.setAttribute('aria-label', `${T.title}: ${pet.name[locale]}`)
+  runway.dataset.stage = pet.stage
+  petChoice.querySelector(`input[value="${pet.id}"]`).checked = true
+  paintText()
+  setPosition()
+}
+
+function choosePet(id) {
+  rememberPet(id)
+  showPet(id)
+  sendPet(id)
+}
+
+/** Tells the worker, which updates the status bar and every other open panel. */
+function sendPet(id) {
+  if (typeof orca === 'undefined') return
+  sendingPet += 1
+  orca.plugin
+    .request('busy.pet', { pet: id })
+    .then((answer) => answer?.pet, () => null)
+    .then((answer) => {
+      sendingPet -= 1
+      if (answer) followPet(answer)
+    })
+}
+
+/**
+ * Follows the pet the worker reports. Null means the worker does not know (it has just started): it
+ * gets the remembered choice. While a choice is on its way, an older report must not undo it.
+ */
+function followPet(id) {
+  if (sendingPet > 0) return
+  if (id === null || id === undefined) {
+    if (chosen !== null) sendPet(chosen)
+    return
+  }
+  const next = petFor(id).id
+  rememberPet(next)
+  if (next !== pet.id) showPet(next)
+}
+
+function setSprite(row, col) {
+  sprite.style.backgroundPosition = `${-col * CELL}px ${-row * CELL}px`
+}
+
+// The pet is mirrored when it walks left (dir -1), so the head's x inside the cell mirrors too,
 // and the "!" follows the head on both sides.
 function headX() {
-  const h = HEAD_X[anim] * SCALE
+  const h = pet.headX[anim] * SCALE
   return dir > 0 ? h : CELL - h
 }
 
 function setPosition() {
   const max = Math.max(0, runway.clientWidth - CELL)
   if (x > max) x = max
-  cat.style.left = `${x}px`
-  cat.style.transform = `scaleX(${dir})`
+  sprite.style.left = `${x}px`
+  sprite.style.transform = `scaleX(${dir})`
   bang.style.left = `${x + headX() - (BANG_CENTRE * SCALE)}px`
 }
 
@@ -85,8 +173,8 @@ function paintText() {
   const showBang = s.status === 'ok' && s.waiting > 0
   runway.classList.toggle('has-bang', showBang)
   bang.style.backgroundPosition = `0px ${-BANG_ROW * CELL}px`
-  // On a read failure the caption says so, instead of naming a speed the cat does not have.
-  caption.textContent = s.status === 'error' ? T.error : s.status === 'loading' ? T.loading : (T[anim] ?? '')
+  // On a read failure the caption says so, instead of naming a speed the pet does not have.
+  caption.textContent = s.status === 'error' ? T.error : s.status === 'loading' ? T.loading : (pet.words[locale][anim] ?? '')
 }
 
 function applyState(next) {
@@ -165,22 +253,27 @@ reducedQuery.addEventListener?.('change', (event) => {
   sync()
 })
 
-setPosition()
-paintText()
+showPet(pet.id)
 drawFrame()
 
 // A reading goes stale when the worker stops sending: re-check every few seconds, so the panel
 // turns to "unable to read" without waiting for a new message.
 setInterval(() => applyState(view), 5000)
 
+/** A message from the worker: the counts, the status and the pet. */
+function receive(next) {
+  applyState(next)
+  followPet(next?.pet)
+}
+
 if (typeof orca !== 'undefined') {
   // Orca sets the light/dark class on <html> itself; the CSS reads it, so theme needs no code here.
-  orca.plugin.on('busy.changed', applyState)
+  orca.plugin.on('busy.changed', receive)
   // The status bar text is written by the worker, which cannot read Orca's locale: send it once.
   orca.plugin.request('busy.locale', { locale: orca.locale }).catch(() => {})
   // The answer is the worker's handler result: the counts and status.
   orca.plugin
     .request('busy.state')
-    .then(applyState)
+    .then(receive)
     .catch(() => applyState({ status: 'error' }))
 }

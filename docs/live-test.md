@@ -98,3 +98,26 @@ The status bar cat is in this change and has not been run in the owner's Orca. I
 - Not verified: how the real Orca status bar draws the 🐈 and the track width; the real step rate under Orca's
   load; reduced motion (expected to be ignored by the status bar cat, by design); what Orca does to the status bar
   text when the plugin stops.
+
+## 6. Choice of pet and the little orca (not run live yet)
+
+Run these only after the owner has approved loading this version. No capability, event or permission was added.
+
+| Check | Steps | Pass when |
+|---|---|---|
+| Default | Load the plugin for the first time and open the panel. | The cat is chosen; the status bar shows 🐈. |
+| Change | Choose 小虎鯨 / Little orca. | The panel shows the orca in the sea at once, and the status bar shows 🐋 within a second, with the same numbers. |
+| Keyboard | Press Tab until the choice has a ring, then the left and right arrow keys. | The pet changes and the ring stays visible. |
+| Direction | Hold 1 or more working agents and look at the status bar. | 🐋 moves the way it faces: right to left. |
+| Speeds | Use 0, 2, 4 and 6 working agents with the orca. | 睡覺 / 慢游 / 快游 / 衝刺, as fast as the cat. |
+| Waiting | Have one agent wait for you. | The "!" is over the orca's head, on the side it faces. |
+| Themes, 320 px | Switch between light and dark, with the sidebar at its narrowest. | The choice is whole and the orca is easy to see in the water. |
+| Reduced motion | As in section 2, row 6, with the orca. | The panel's orca is still. |
+| Reopen | Choose the orca, close the panel, open it. | Still the orca. |
+| Worker restart, panel open | `orca plugin restart <plugin-key>` (owner's OK needed). | The panel keeps the orca; the status bar is back to 🐋 within about a second of the first reading. |
+| Worker restart, panel closed | The same with the panel closed. | Known limit: 🐈 until the panel is opened, then 🐋. |
+| Orca restart | Choose the orca, wait 10 s, quit Orca and start it. | The panel opens with the orca. The status bar shows 🐈 until then (known limit). |
+
+Not verified: all of the above in a real Orca. That `localStorage` lasts across an Orca restart comes from Orca's
+`docs/reference/plugin-authoring.md` ("`localStorage` and IndexedDB persist per plugin") and `plugin-isolated-frames.md` (partition
+`persist:orca-plugin-<key>`, cleared on uninstall). The installed 1.4.322 build contains the same partition name, with isolated frames on by default.

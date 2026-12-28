@@ -3,7 +3,7 @@
   "id": "busy-pets",
   "name": "Busy Pets",
   "version": "0.1.0",
-  "description": "A cat in the sidebar that runs faster as more agents work. / 側邊面板的小貓，Agent 越忙跑越快。",
+  "description": "A cat or a little orca in the sidebar that moves faster as more agents work. / 側邊面板的小貓或小虎鯨，Agent 越忙動得越快。",
   "engines": {
     "orca": ">=1.4.260"
   },

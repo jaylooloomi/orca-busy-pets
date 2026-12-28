@@ -1,6 +1,8 @@
 // Pure counting, reading and speed rules for Busy Pets. No Orca API here, so the worker, the panel
 // and the tests all share one implementation. Only agent `state` is read; no title, task, session
-// or terminal text is ever kept (plan section 4).
+// or terminal text is ever kept (plan section 4). The pets themselves are in pets.js.
+
+import { PETS, petFor } from './pets.js'
 
 /** `agents.list` returns at most this many rows per workspace and does not say when it cut
  *  (stablyai/orca plugin-workspace-projection.ts, PLUGIN_AGENT_LIST_LIMIT = 50). */
@@ -372,7 +374,7 @@ export function frameAfterSwitch(frame, nextAnimation) {
   return ((frame % ANIMATIONS[nextAnimation].frames) + ANIMATIONS[nextAnimation].frames) % ANIMATIONS[nextAnimation].frames
 }
 
-/** Visible text for the panel, per locale. `n` is shown with "+" when the count is a minimum. */
+/** Visible text for the panel, per locale; each pet's own words are in pets.js. `n` is shown with "+" when the count is a minimum. */
 export const TEXT = {
   en: {
     title: 'Busy Pets',
@@ -380,10 +382,7 @@ export const TEXT = {
     waiting: (n, capped) => `${n}${capped ? '+' : ''} waiting for you`,
     error: 'unable to read',
     loading: 'Loading…',
-    sleep: 'Sleeping',
-    walk: 'Walking',
-    trot: 'Trotting',
-    sprint: 'Sprinting',
+    choosePet: 'Choose a pet',
     note: 'Shows how busy your agents are, not how far along they are.'
   },
   'zh-TW': {
@@ -392,10 +391,7 @@ export const TEXT = {
     waiting: (n, capped) => `${n}${capped ? '+' : ''} 個等你`,
     error: '無法讀取',
     loading: '讀取中…',
-    sleep: '睡覺',
-    walk: '散步',
-    trot: '小跑',
-    sprint: '衝刺',
+    choosePet: '選擇寵物',
     note: '表示 Agent 有多忙，不是完成進度。'
   }
 }
@@ -406,8 +402,11 @@ export function pickLocale(tag) {
   return t.startsWith('zh') ? 'zh-TW' : 'en'
 }
 
-/** The status bar cat: a track of TRACK_CELLS cells with one cat (U+1F408, one code point, no variation selector). */
-export const CAT = '\u{1F408}'
+/**
+ * The status bar pet: a track of TRACK_CELLS cells with the pet's emoji in one. The names below say "cat"
+ * because it was first; every pet uses them, with the same steps.
+ */
+export const CAT = PETS.cat.emoji
 export const TRACK_CELLS = 6
 
 /**
@@ -427,28 +426,28 @@ export function catStepMs(state, now) {
   return CAT_STEP_MS[state.animation] ?? null
 }
 
-/** The next cat cell. The cat faces left, so it moves right to left and wraps from the first cell to the last. */
-export function nextCatPosition(position) {
-  return (((position - 1) % TRACK_CELLS) + TRACK_CELLS) % TRACK_CELLS
+/** The next cell, the way the pet faces (`barStep`), wrapping at the ends. The cat moves right to left. */
+export function nextCatPosition(position, petId = 'cat') {
+  return (((position + petFor(petId).barStep) % TRACK_CELLS) + TRACK_CELLS) % TRACK_CELLS
 }
 
-/** The track: the cat in cell `position`, "·" in the others. Exactly TRACK_CELLS cells, no spaces. */
-export function catTrack(position) {
+/** The track: the pet in cell `position`, "·" in the others. Exactly TRACK_CELLS cells, no spaces. */
+export function catTrack(position, petId = 'cat') {
   const p = ((position % TRACK_CELLS) + TRACK_CELLS) % TRACK_CELLS
-  return '·'.repeat(p) + CAT + '·'.repeat(TRACK_CELLS - 1 - p)
+  return '·'.repeat(p) + petFor(petId).emoji + '·'.repeat(TRACK_CELLS - 1 - p)
 }
 
 /**
- * Status bar label. Loading and unreadable texts are plain. An ok reading shows the cat track (at
+ * Status bar label. Loading and unreadable texts are plain. An ok reading shows the pet's track (at
  * `position`) and the same counts as the panel, in the locale the panel reported. The plugin name is
  * not in it: the tooltip keeps it. "loading" says loading, not unreadable (review L2).
  */
-export function statusText(state, locale = 'en', position = 0) {
+export function statusText(state, locale = 'en', position = 0, petId = 'cat') {
   const zh = locale === 'zh-TW'
   if (state.status === 'loading') return zh ? '忙碌小寵物：讀取中…' : 'Busy Pets: loading…'
   if (state.status !== 'ok') return zh ? '忙碌小寵物：無法讀取' : 'Busy Pets: unable to read'
   const plus = state.capped ? '+' : ''
-  const track = catTrack(position)
+  const track = catTrack(position, petId)
   if (zh) return `${track} ${state.working}${plus} 個工作中・${state.waiting}${plus} 個等你`
   return `${track} ${state.working}${plus} working · ${state.waiting}${plus} waiting`
 }
