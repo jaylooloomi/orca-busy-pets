@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Busy Pets</title>
+<style>
+:root{color-scheme:light dark;--ink:#103955;--muted:#45647a;--sea:#dcf5fa;--line:#c8e1e7;--blue:#085dac;--bg:#fbfefd;--warn:#894500;--gold:#fff0c8;--button:#0863bb}
+@media(prefers-color-scheme:dark){
+:root{--ink:#edfaff;--muted:#adcad7;--sea:#10384b;--line:#275062;--blue:#83caff;--bg:#071c2a;--warn:#ffcf77;--gold:#48371f}
+#w{stroke:#68c5d4}}
+*{box-sizing:border-box}
+body{margin:auto;width:min(1060px,91%);font:17px/1.6 system-ui,sans-serif;color:var(--ink);background:var(--bg)}
+a,summary{color:var(--blue);font-weight:650;text-underline-offset:4px}
+button,input,summary{cursor:pointer}
+button{font:inherit;color:inherit;border:none;background:none;padding:0}
+:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+nav,footer,.row,label,.brand,.tools,.pair{display:flex;align-items:center;gap:16px}
+nav,footer,.row,.tools{justify-content:space-between}
+nav{padding:20px 0;font-size:15px}
+.brand{font-size:23px;letter-spacing:-1px;gap:9px}
+svg{width:46px;height:40px;vertical-align:middle}
+nav button{padding:7px}
+.cta{background:var(--button);color:white;padding:9px 19px;text-decoration:none;border-radius:30px}
+header{text-align:center;margin:45px auto 34px}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(34px,5vw,72px);line-height:1.15;letter-spacing:-.052em;text-wrap:balance}
+:lang(zh-Hant) h1{letter-spacing:-.035em}
+em{font-style:normal;color:var(--blue)}
+p{color:var(--muted);text-wrap:pretty}
+header p span{display:inline-block}
+header p span:first-child{display:block}
+header p{margin:18px auto 0;max-width:680px;font-size:20px;text-wrap:balance}
+article{border:1px solid var(--line);border-radius:26px;box-shadow:0 12px 32px #073e5a0c}
+.scene{background:var(--sea);border-radius:25px 25px 0 0;padding:18px 3% 24px;text-align:center}
+.row,small{font-size:14px;color:var(--muted);font-weight:600}
+#swim,#bar{display:block;width:100%;position:relative}
+#ocean{width:100%;height:auto;display:block;margin:8px auto}
+#counts{font-size:clamp(22px,3vw,36px);font-weight:700;letter-spacing:-.03em}
+.alert .scene,.alert #bar{background:var(--gold);color:var(--warn)}
+#bar{background:#103955;color:#edfaff;padding:9px 0;font-size:14px;line-height:1.5}
+#track{display:inline-block;margin-right:8px}
+[data-tip]:is(:hover,:focus-visible)::after{content:attr(data-tip);position:absolute;left:50%;transform:translateX(-50%);bottom:88%;background:#051824;color:white;font:14px/1.6 system-ui;padding:8px 12px;border-radius:9px;width:max-content;max-width:94%;z-index:1}
+.tools{padding:23px 4% 28px;gap:7%;font-weight:600}
+.scale{flex:1}
+input{margin:0;accent-color:var(--button)}
+input[type=range]{width:100%;height:34px;display:block}
+.ticks{display:flex;justify-content:space-between;font-size:13px;color:var(--muted)}
+.ticks span{width:20px;text-align:center}
+input[role=switch]{appearance:none;background:var(--muted);border-radius:30px;padding:4px;width:50px}
+input[role=switch]:before{content:"";display:block;background:white;width:21px;height:21px;border-radius:50%}
+input:checked{background:#b25600}
+input:checked:before{margin-left:auto}
+section,footer{margin:65px auto 0;border-top:1px solid var(--line);padding:40px 0 0}
+section:first-of-type{border:none;padding:0}
+h2{font-size:clamp(27px,3vw,38px);letter-spacing:-.035em;margin-bottom:10px;line-height:1.3}
+#tiers{display:grid;grid-template-columns:repeat(5,1fr);margin:25px 0 38px;gap:4px}
+#tiers div{text-align:center;padding:16px 0;border-radius:15px;font-weight:650;background:var(--sea)}
+#tiers svg{width:min(32px,18%);height:34px}
+.pair{align-items:start;gap:6%}
+.pair>div{flex:1}
+h3{margin:12px 0 5px}
+code,.ticks,#bar{font-family:"Cascadia Mono",Consolas,Menlo,monospace;font-variant-numeric:tabular-nums}
+code{overflow-wrap:anywhere}
+ol{padding-left:26px}
+li{margin:12px 0}
+li code{display:block;padding:12px;background:var(--sea);border-radius:10px;font-size:15px}
+details{margin-top:24px}
+footer{margin:40px auto;padding:24px 0;font-size:14px}
+@media(max-width:760px){
+body{font-size:16px}
+nav{padding:12px 0}
+.brand{font-size:19px;gap:4px}
+.brand svg{width:34px}
+nav .row{gap:5px}
+.cta{padding:7px 12px}
+header{margin:34px auto 26px}
+header p{font-size:17px}
+header p span{display:block}
+h1 em{display:block}
+.scene{padding:14px 10px 18px}
+.row,small{font-size:13px}
+#ocean{margin:22px auto 12px}
+.tools,.pair{display:grid;grid-template-columns:100%;gap:22px}
+.tools{padding:18px 6%}
+label{justify-content:space-between}
+#track{display:block;margin:0}
+section{margin-top:44px}
+#tiers{display:block}
+#tiers div{display:flex;align-items:center;justify-content:space-between;margin:4px 0;padding:3px 14px}
+#tiers svg{width:34px}
+footer{flex-wrap:wrap}
+}
+</style>
+<body>
+<svg style="position:absolute;width:0;height:0" aria-hidden="true"><defs>
+<path id="w" d="M-9 0Q-5 -12 0 0T9 0" stroke="#228698" stroke-width="3" fill="none" stroke-linecap="round"/>
+<g id="whale">
+<path fill="#378BDF" d="M-19 2Q-19 -13 -4 -12Q6 -12 11 -3Q14 -6 10 -14Q16 -14 18 -9L24 -12Q24 -3 16 0Q12 15 -5 14Q-19 13 -19 2"/>
+<path fill="#D9F7FF" d="M-19 3Q-7 11 9 8Q4 15 -7 14Q-17 13 -19 3"/>
+<path fill="#155797" d="M-2 4L7 3Q6 10 -1 10Z"/>
+<circle cx="-11" cy="-2" r="2" fill="#092C48"/>
+</g>
+<g id="dino">
+<path d="M-11 -10Q-7 6 -3 5" fill="none" stroke="#24AD89" stroke-width="8"/>
+<path fill="#24AD89" d="M-10 6Q-8 -6 4 -4Q11 -3 13 3Q18 5 22 -3Q23 9 11 10L10 16H4V11H-2V16H-8Z"/>
+<rect x="-21" y="-18" width="17" height="12" rx="6" fill="#24AD89"/>
+<circle cx="-14" cy="-13" r="2" fill="#092C48"/>
+<path fill="#B6F490" d="M-5 0L-3 -7L1 -3L5 -8L8 -3Z"/>
+</g></defs></svg>
+<nav>
+<strong class="brand"><svg viewBox="-22 -20 48 40" aria-hidden="true"><use href="#whale"/></svg>Busy Pets</strong>
+<div class="row"><button id="language" data-zh="EN">繁中</button><a class="cta" href="#install" data-zh="安裝 ↓">Install ↓</a></div>
+</nav>
+<main>
+<header>
+<h1 data-zh="Agent 有多忙？<em>一眼就知道</em>">Busy agents. <em>One glance.</em></h1>
+<p data-zh="<span>同時跑很多 Agent，不用切換畫面。</span><span>看看 Orca 底部的寵物，</span><span>就知道有幾個在忙、有沒有人在等你。</span>">See how many agents are working and whether anyone needs you, right in Orca’s status bar. No switching screens.</p>
+</header>
+<article>
+<div class="scene">
+<div class="row"><span data-zh="互動示範 · 模擬資料">Interactive demo · Sample data</span><button id="pause"></button></div>
+<button id="swim"><svg id="ocean" aria-hidden="true"></svg><span id="counts"></span></button>
+<small data-zh="滑鼠移上去看數字，點一下換寵物">Hover for details · Press to switch pets</small>
+</div>
+<button id="bar"><span id="track"></span><span id="actual"></span></button>
+<div class="tools">
+<div class="scale">
+<label for="work" data-zh="工作中的 Agent">Working agents</label>
+<input type="range" id="work" min="0" max="7" value="4">
+<div class="ticks" aria-hidden="true"></div>
+</div>
+<label><span data-zh="有人等你回覆">Someone’s waiting for you</span><input type="checkbox" role="switch" id="wait"></label>
+</div>
+</article>
+<section>
+<h2 data-zh="越多 Agent 在忙，寵物就越多">More agents, more pets</h2>
+<p data-zh="沒人在忙時，寵物就休息。1～2 個工作中，每秒游一步。3～5 個，每秒兩步。6 個以上，每秒四步。">Pets rest at zero. With 1–2 agents working they move once a second, twice with 3–5 and four times with 6 or more.</p>
+<div id="tiers"></div>
+<div class="pair">
+<div><strong id="sample" style="display:block;line-height:40px;font-size:15px"></strong>
+<h3 data-zh="移上去看三個數字">Hover for three counts</h3>
+<p data-zh="「剛完成」只算過去 24 小時內完成的 Agent，不含 bot 家目錄裡的 Agent。">“Just done” covers the last 24 hours and excludes agents in bot home directories.</p></div>
+<div><div id="both" aria-hidden="true"></div>
+<h3 data-zh="點一下，鯨魚換成長頸龍">Press to swap pets</h3>
+<p data-zh="再點一下就換回來。位置、速度和數字都不變。">Switch between whale and sauropod without changing position, speed or counts.</p></div>
+</div>
+</section>
+<section id="install">
+<h2 data-zh="三步安裝 Busy Pets">Install in three steps</h2>
+<p data-zh="在執行 Orca 的電腦上開啟終端機。需要 Git 和 Orca 1.4.260 以上版本，目前只在 Windows 測試過。">Open a terminal on the computer running Orca. Requires Git and Orca 1.4.260 or later. Tested on Windows only.</p>
+<ol>
+<li><b data-zh="下載原始碼">Clone the repository</b><code>git clone https://github.com/jaylooloomi/orca-busy-pets.git</code></li>
+<li><b data-zh="檢查外掛">Validate the plugin</b><code>orca plugin validate orca-busy-pets</code></li>
+<li><b data-zh="安裝外掛">Install the plugin</b><code>orca plugin install ./orca-busy-pets</code></li>
+</ol>
+<p><span data-zh="如果 Orca 要求核准背景程式，請先確認下方權限，再執行 Orca 顯示的完整指令。指令結尾會是">If Orca requests approval for the background worker, review the permissions below and run the command Orca prints ending in</span> <code>--approve &lt;fingerprint&gt;</code></p>
+</section>
+<section>
+<h2 data-zh="只在本機讀取，不連網">Local only. No network requests.</h2>
+<p data-zh="不寫入磁碟、不留紀錄，也不控制 Agent。Orca 核准畫面列出的權限比實際用途更廣。">No disk writes, logs or agent control. Orca’s prompt lists broader access than Busy Pets uses.</p>
+<div class="pair">
+<div><h3>workspace:read</h3><p data-zh="列出本機工作區，只用路徑辨識 bot 家目錄，用完就丟棄。">Lists local workspaces. Paths identify bot homes and are discarded.</p></div>
+<div><h3>agent:read</h3><p data-zh="只在記憶體保留終端機編號、狀態、狀態開始時間和寵物選擇。不讀標題、任務、工作階段編號或終端機文字。">Keeps terminal IDs, states, state start times and pet choice in memory. Skips titles, tasks, session IDs and terminal text.</p></div>
+</div>
+<details><summary data-zh="計算方式與限制">Counting and limitations</summary><ul class="plain">
+        <li data-zh="只計算本機工作區。其他電腦上的 Agent（SSH 或配對的 Orca 伺服器）不計入。">Only local workspaces are counted. Agents on other computers (SSH, or a paired Orca server) are not.</li>
+        <li data-zh="Orca 重新啟動後，從磁碟還原的 Agent 可能在它們回報前就被計入。">After Orca restarts, agents it restored from disk can be counted until they report.</li>
+        <li data-zh="關閉窗格後，那個 Agent 會計入到下一次讀取：有東西被計入時最多 5 秒，沒有時最多 30 秒。">A closed pane's agent stays counted until the next read: within 5 seconds while anything is counted, within 30 seconds when nothing is.</li>
+        <li data-zh="一個工作區最多讀 50 列。達到上限時，數字後面會加「+」，表示實際可能更多。">A workspace returns at most 50 rows. When the limit is hit, a "+" marks the count as a minimum.</li>
+        <li data-zh="文字跟隨電腦的系統語言，不跟隨 Orca 的語言設定。翻譯未經母語人士審校。">Text follows the computer's system language, not Orca's own setting. The translations have not been checked by native speakers.</li>
+        <li data-zh="寵物是文字裡的 emoji：會移動，但腳和尾巴不會動，長相由系統字型決定。">The pet is an emoji in text. It moves, but its legs and tail do not, and it looks as your system font draws it.</li>
+        <li data-zh="外掛本身不會因為「減少動態效果」而停下寵物；這個網頁的示範會。">The plugin does not stop the pet for "reduce motion"; this page's demo does.</li>
+        <li data-zh="你選的寵物不會儲存：重新啟動後會回到鯨魚。">The pet you choose is not saved: after a restart, the orca comes back.</li>
+        <li data-zh="它量的是忙碌程度，不是完成進度；沒有面板、沒有聲音、沒有通知，也不能點一下跳到某個 Agent。">It measures how busy the agents are, not how far along they are. There is no panel, sound, notification, or click to jump to an agent.</li>
+      </ul></details>
+</section>
+</main>
+<footer><strong data-zh="第一版 · 尚無授權條款">First version · No license yet</strong><span data-zh="第三方外掛，非 Orca 官方產品。">Independent plugin. Not an official Orca product.</span><a id="docs" data-zh="GitHub 說明文件 ↗">GitHub README ↗</a></footer>
+<script id="track-rules">
+// Rules copied from src/busy-logic.js and src/pets.js. site/tests/track.test.mjs checks that they agree.
+var PETS = {
+  orca: { emoji: '\u{1F40B}', barStep: -1, en: 'whale', zh: '鯨魚' },
+  sauropod: { emoji: '\u{1F995}', barStep: -1, en: 'sauropod', zh: '長頸龍' }
+};
+var PET_ORDER = ['orca', 'sauropod'];
+var WAVE = '\u223F';
+var TRACK_WAVES = { 1: 11, 2: 12, 3: 12, 4: 12, 5: 15 };
+var CAT_STEP_MS = { walk: 1000, trot: 500, sprint: 250 };
+function petsFor(working) {
+  return working > 500 ? 5 : working > 100 ? 4 : working >= 50 ? 3 : working >= 10 ? 2 : 1;
+}
+function animationFor(working) {
+  if (!(working > 0)) return 'sleep';
+  if (working <= 2) return 'walk';
+  if (working <= 5) return 'trot';
+  return 'sprint';
+}
+function stepMsFor(working) {
+  return CAT_STEP_MS[animationFor(working)] || null;
+}
+function trackCells(pets) { return pets + TRACK_WAVES[pets]; }
+function petStarts(pets) {
+  var gap = trackCells(pets) / pets;
+  var out = [];
+  for (var i = 0; i < pets; i++) out.push(Math.round(i * gap));
+  return out;
+}
+function nextPosition(position, petId, pets) {
+  var len = trackCells(pets);
+  return (((position + PETS[petId].barStep) % len) + len) % len;
+}
+function catTrack(position, petId, pets) {
+  var len = trackCells(pets);
+  var p = ((position % len) + len) % len;
+  var starts = petStarts(pets).map(function (s) { return (s + p) % len; });
+  var out = '';
+  for (var i = 0; i < len; i++) out += starts.indexOf(i) >= 0 ? PETS[petId].emoji : WAVE;
+  return out;
+}
+function nextPet(id) {
+  return PET_ORDER[(PET_ORDER.indexOf(id) + 1) % PET_ORDER.length];
+}
+</script>
+
+<script>
+(function () {
+  'use strict';
+
+  var TXT = {
+    en: {
+      count: function (n, m) { return n + ' working · ' + m + ' waiting'; },
+      tip: function (w, n, d) { return 'Waiting on you ' + w + ' · Working ' + n + ' · Just done ' + d; },
+      pets: function (n) { return n + (n === 1 ? ' pet' : ' pets'); },
+      label: function (n, m, pet) { return 'Busy Pets: ' + n + ' working, ' + m + ' waiting. Press to switch pet. Now: ' + PETS[pet].en + '.'; },
+    },
+    'zh-Hant': {
+      count: function (n, m) { return n + ' 個工作中・' + m + ' 個等你'; },
+      tip: function (w, n, d) { return '等我回覆 ' + w + '・進行中 ' + n + '・剛完成 ' + d; },
+      pets: function (n) { return n + ' 隻'; },
+      label: function (n, m, pet) { return '忙碌小寵物：' + n + ' 個工作中，' + m + ' 個等你。點一下換動物，目前是' + PETS[pet].zh + '。'; },
+    }
+  };
+
+
+  const $ = id => document.getElementById(id);
+  const stops = [0,2,4,6,23,50,101,501];
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const translations = [...document.querySelectorAll('[data-zh]')];
+  translations.forEach(el => el.dataset.en = el.innerHTML);
+  let zh = /^zh-(TW|HK|MO|Hant)/i.test(navigator.language);
+  let pet = 'orca', pos = 3, paused = reduced.matches, timer;
+  const icon = id => `<svg aria-hidden="true" viewBox="-22 -20 48 40"><use href="#${id}"/></svg>`;
+  $('both').innerHTML = icon('whale') + ' ⇄ ' + icon('dino');
+  document.querySelector('.ticks').innerHTML = stops.map(n => '<span>'+n+'</span>').join('');
+  function draw() {
+    const n = stops[$('work').value];
+    const size = petsFor(n);
+    const track = catTrack(pos, pet, size);
+    $('track').textContent = track;
+    let x = 0;
+    const shapes = [...track].map(cell => {
+      const wave = cell === WAVE;
+      const compact = innerWidth <= 760;
+      const half = wave ? (compact ? 8 : 12) : 30;
+      x += half;
+      const id = wave ? 'w' : pet === 'orca' ? 'whale' : 'dino';
+      const shape = `<use href="#${id}" transform="translate(${x} 26) scale(${compact && wave ? 0.65 : 1})"/>`;
+      x += half;
+      return shape;
+    });
+    $('ocean').setAttribute('viewBox','0 0 '+x+' 52');
+    $('ocean').innerHTML = shapes.join('');
+  }
+  function update() {
+    const n = stops[$('work').value], w = Number($('wait').checked);
+    const t = TXT[document.documentElement.lang];
+    $('work').setAttribute('aria-valuetext',n);
+    $('counts').textContent = $('actual').textContent = t.count(n,w);
+    document.querySelector('article').classList.toggle('alert',!!w);
+    for (const btn of [$('swim'),$('bar')]) {
+      btn.dataset.tip = t.tip(w,n,18);
+      btn.setAttribute('aria-label', t.label(n,w,pet)+' '+btn.dataset.tip);
+    }
+    $('sample').textContent = t.tip(w,n,18);
+    $('pause').textContent = paused ? (zh?'▶ 播放':'▶ Play') : (zh?'Ⅱ 暫停':'Ⅱ Pause');
+    clearInterval(timer);
+    draw();
+    if (!paused && n && !document.hidden) timer = setInterval(() => {
+      pos = nextPosition(pos,pet,petsFor(n));
+      draw();
+    },stepMsFor(n));
+  }
+  function translate() {
+    document.documentElement.lang = zh ? 'zh-Hant' : 'en';
+    document.title = zh ? 'Busy Pets · Orca 狀態列寵物' : 'Busy Pets · Status bar pets for Orca';
+    translations.forEach(el => el.innerHTML = zh ? el.dataset.zh : el.dataset.en);
+    $('docs').href = 'https://github.com/jaylooloomi/orca-busy-pets/blob/main/'+(zh?'README.zh-TW.md':'README.md');
+    $('tiers').innerHTML = ['0–9','10–49','50–100','101–500','501+'].map((range,i) =>
+      `<div aria-label="${range} ${zh?'個工作中':'working'}, ${TXT[document.documentElement.lang].pets(i+1)}" role="img"><span>${range}</span><div style="padding:0">${icon('whale').repeat(i+1)}</div></div>`
+    ).join('');
+    update();
+  }
+  $('language').onclick = () => { zh = !zh; translate(); };
+  $('swim').onclick = $('bar').onclick = () => { pet = nextPet(pet); update(); };
+  $('pause').onclick = () => { paused = !paused; update(); };
+  $('wait').onchange = $('work').oninput = update;
+  reduced.onchange = () => { paused = reduced.matches; update(); };
+  window.addEventListener('resize',draw);
+  document.addEventListener('visibilitychange', update);
+  translate();
+})();
+</script>
+</body>
+</html>
