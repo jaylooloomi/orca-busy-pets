@@ -10,15 +10,23 @@
 
 ## 安裝
 
-第一版只在 Windows 上測試過，尚未上架。請在執行 Orca 的電腦上準備好 Git 和 Orca 1.4.260 以上版本，再執行以下命令。
+請在執行 Orca 1.4.260 以上版本的電腦上執行以下命令。忙碌小寵物目前只在 Windows 上測試過。
+
+```sh
+orca plugin install jaylooloomi.busy-pets --catalog community
+```
+
+忙碌小寵物是社群開發的外掛，並非 Orca 官方產品。社群目錄中的外掛只經過自動檢查，未經人工審查。
+
+如果 Orca 要求核准背景程式，請先確認下方的權限，再執行 Orca 顯示的命令，結尾是 `--approve <fingerprint>`。安裝後就能在底部狀態列看到鯨魚。
+
+### 從原始碼安裝
 
 ```sh
 git clone https://github.com/jaylooloomi/orca-busy-pets.git
 orca plugin validate orca-busy-pets
 orca plugin install ./orca-busy-pets
 ```
-
-如果 Orca 要求核准背景程式，請先確認下方的權限，再執行 Orca 顯示的命令，結尾是 `--approve <fingerprint>`。安裝後就能在底部狀態列看到鯨魚。
 
 ## 在 Orca 中的樣子
 
