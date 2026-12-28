@@ -94,32 +94,52 @@ and the unit tests, not by live data.
 
 Fourth round (after the L4 revert, folder rows answered with hostId null): 3 live runs over 76 local rows, 0 remote; visible working 8, waiting 0, done 65; all 3 agree. The synthetic fixture agrees too. This comparison cannot test the host rule: worktree ps fills in the host, so the agreement says nothing about folder hosts.
 
-## Just finished: the third count
+## Just finished: the third count, and the sweep
 
 The tool also compares the "just finished" count: done agents whose state began within the last 24 hours,
-not in a bot's home (a path under `.orca/bots/`). The tool works this out from the rows itself, with its
-own copy of the rule, and compares it with the reader's count. The rule is the same as `src/busy-logic.js`.
+not in a bot's home (a path under `.orca/bots/`, whether or not Orca flags it). The tool works this out from
+the rows with its own copy of the rule, and compares it with what the plugin's reader gives. The reader is
+run as the worker runs it: one read, then the sweep in the background, waited for. The plugin's counts are
+then taken from the kept rows with no further host call (`recount`).
 
-A live run (`node tools/compare-with-orca.mjs --runs 3 --gap-ms 5000`, counts only, three runs, same numbers
-each time; the owner's machine, 77 local workspaces):
+The sweep. After start, each inactive local workspace that is not a bot's home is read once with `agents.list`,
+at most two at a time, only while no read is running. Its rows add only to the just-finished count. It is read
+again only when `workspace.list` shows a change of `status.state` or `lastActivityAt`, when an event names it, or
+when it goes from active to inactive (then its last rows are kept and it is read once more).
 
-- Working and waiting: the reader's counts agree with Orca's rows in every run (working 6, waiting 0).
-- Just finished, in the workspaces the reader reads (`workspaceStatus` not `inactive`): the reader's 3 agree
-  with the rule's 3.
-- Just finished, in inactive workspaces: 15. The reader does not read those, so they are not counted. The
-  rule gives 3 + 15 = 18; the plugin shows 3.
-- Just finished, in bot homes: 21. Left out on purpose.
+Why the sweep is needed. The reader reads a workspace whose status is not `inactive`, or one an event names. A
+done agent does not make its workspace active, so the reader never saw the 15 done agents below in inactive
+workspaces. Before the sweep the plugin showed 3 where the rule gives 18.
 
-Why the 15 are missed: the reader reads a workspace only when Orca's status for it is not `inactive`, or when an
-event names it. A done agent does not make its workspace active, so it stays out of the reads. An event for the
-done transition does name the workspace, so the count is right for agents that finished while the worker was
-running; the reader drops the workspace again at the next full read. The likely reason for the 15 is that they
-finished before the worker started reading, or their event did not reach it. That was not checked live.
+Does a finish show up? From Orca's source (`main`, fetched in this work):
 
-What it would cost to include them (not done; the owner decides):
+- `lastActivityAt` in a `workspace.list` status is `lastOutputAt ?? lastActivityAt` (`plugin-host-workspace-list.ts`,
+  `readWorkspaceStatuses`). `lastOutputAt` is the time of the last PTY output, so it does not move when an agent
+  finishes. The sweep checks it anyway, but it is not the trigger that matters.
+- The status is set from the agent rows (`runtime-worktree-agent-rows.ts`): a fresh working agent makes the
+  workspace `working`, a blocked or waiting one `permission`. `runtime-worktree-status-projection.ts`: without
+  such a row the status is `active` when the workspace has a live terminal, and `inactive` when it does not.
+  A `done` row sets nothing. So an agent that finishes in a workspace with no terminal takes it from `working`
+  to `inactive`: `status.state` changes, and the sweep reads the workspace once more. One that finishes in a
+  workspace with a terminal takes it to `active`, which the normal reads count.
+- A finish reported only as an event (`agent.status.changed` names the workspace) is read on that event.
 
-- Reading each inactive workspace on every full read: one `agents.list` per inactive workspace, 71 on this
-  machine. That is about 140 a minute at the 30 s idle reconcile and about 850 a minute at the 5 s active one.
-- One read of the inactive workspaces when the worker starts, and then keeping the workspaces that have a
-  just-finished agent in the cache until that agent is 24 hours old (no new calls after the start, and done
-  transitions keep arriving as events; not verified live). About 71 calls once per start.
+Measured on the owner's machine with the read-only tool (`node tools/compare-with-orca.mjs --runs 3 --gap-ms 5000`,
+counts only, 77 local workspaces, Orca live):
+
+- Working, waiting and just finished, all three, agree with the rule in 3 of 3 runs, with the sweep complete.
+  Run 1: working 9, waiting 0, just finished 17 (2 visible, 15 in inactive workspaces); bot homes left out: 19.
+  Runs 2 and 3: working 7, waiting 0, just finished 16 (2 visible, 14 inactive); bot homes left out: 21.
+  Orca's counts moved between runs because it is live.
+- The sweep read 54 inactive, non-bot workspaces (the other inactive ones are bot homes and are not read).
+  No working or waiting agent was seen in them.
+- Calls. First read: one `workspace.list` and 7 to 8 `agents.list` (the counted workspaces). Then the sweep: 54
+  `agents.list`, one per workspace. Total at the end of a run: 1 `workspace.list` and 61 to 62 `agents.list`.
+
+Steady state. A full read is one `workspace.list` and one `agents.list` for each counted workspace, the same as
+before the sweep. The sweep adds calls only at start and when a swept workspace changes. Idle: 2 `workspace.list`
+a minute (30 s reconcile); active: 12 a minute (5 s reconcile), plus the counted reads. The test
+`src/sweep.test.ts` checks that steady state makes no sweep call.
+
+What is not verified: the live hover text in Orca; whether a finish in a terminal-less workspace always changes
+the status as the source says (checked against the source, not in a live run); a finish whose event is lost.

@@ -70,8 +70,10 @@ function adapter(result) {
   const rows = result.worktrees
   const byId = new Map(rows.map((row) => [listedIdOf(row), row]))
   let agentCalls = 0
+  let listCalls = 0
   const call = async (method, params) => {
     if (method === 'workspace.list') {
+      listCalls += 1
       return {
         workspaces: rows.map((row) => ({
           id: listedIdOf(row),
@@ -105,7 +107,7 @@ function adapter(result) {
     }
     throw new Error(`adapter: unexpected host method ${method}`)
   }
-  return { call, agentCalls: () => agentCalls }
+  return { call, agentCalls: () => agentCalls, listCalls: () => listCalls }
 }
 
 const isLocal = (row) => row.hostId === null || row.hostId === 'local'
@@ -119,6 +121,7 @@ function orcaSide(result) {
   let waitingVisible = 0
   // Agents the gate skips on purpose: working or waiting rows in an "inactive" workspace.
   let hiddenByGate = 0
+  let sweptWorkingOrWaiting = 0
   // Just finished (done within 24 hours, not in a bot's home): the reader sees only the visible ones.
   const now = Date.now()
   let doneVisible = 0
@@ -132,6 +135,8 @@ function orcaSide(result) {
       const waiting = agent.state === 'blocked' || agent.state === 'waiting'
       if (row.status === 'inactive') {
         if (working || waiting) hiddenByGate += 1
+        // The sweep reads inactive workspaces that are not bot homes: its working and waiting rows are what it reports.
+        if ((working || waiting) && !botHomePath(row.path)) sweptWorkingOrWaiting += 1
       } else {
         if (working) workingVisible += 1
         if (waiting) waitingVisible += 1
@@ -151,9 +156,11 @@ function orcaSide(result) {
     waitingVisible,
     workspaceStatus,
     hiddenByGate,
+    sweptWorkingOrWaiting,
     doneVisible,
     doneInactive,
-    doneInBotHome
+    doneInBotHome,
+    doneAllNonBot: doneVisible + doneInactive
   }
 }
 
@@ -161,25 +168,43 @@ async function oneRun(index) {
   const data = loadWorktreePs()
   const result = data.result ?? data
   const ad = adapter(result)
-  const counts = await logic.createReader({ call: ad.call, isLocal })(null)
-  const plugin = logic.makeState(counts, Date.now())
+  const reader = logic.createReader({ call: ad.call, isLocal })
+  // The first read, as the worker makes it; then the sweep runs in the background, as in the worker.
+  await reader(null)
+  const atStart = { workspaceList: ad.listCalls(), agentsList: ad.agentCalls() }
+  const began = Date.now()
+  while (reader.sweepPending() > 0 && Date.now() - began < 120000) await new Promise((resolve) => setTimeout(resolve, 20))
+  const sweep = reader.sweepStats()
+  const settled = reader.recount(Date.now())
+  const complete = reader.sweepPending() === 0
+  reader.close()
+  const plugin = logic.makeState(settled, Date.now(), !complete)
   const orca = orcaSide(result)
-  // Agreement is checked against what the plugin is able to see (non-inactive workspaces).
-  const agree = plugin.status === 'ok' && plugin.working === orca.workingVisible && plugin.waiting === orca.waitingVisible && plugin.done === orca.doneVisible
+  // Agreement: working and waiting on the visible workspaces (as before), the sweep's working and waiting rows,
+  // and just finished over every local non-bot workspace (the rule), all three from the same rows.
+  const agree =
+    plugin.status === 'ok' &&
+    complete &&
+    plugin.working === orca.workingVisible &&
+    plugin.waiting === orca.waitingVisible &&
+    plugin.done === orca.doneAllNonBot &&
+    sweep.workingOrWaiting === orca.sweptWorkingOrWaiting
   return {
     run: index,
-    plugin: { status: plugin.status, working: plugin.working, waiting: plugin.waiting, done: plugin.done, capped: plugin.capped, agentsListCalls: ad.agentCalls() },
+    plugin: { status: plugin.status, working: plugin.working, waiting: plugin.waiting, done: plugin.done, capped: plugin.capped, doneCapped: plugin.doneCapped, sweepComplete: complete },
+    calls: { atStart, total: { workspaceList: ad.listCalls(), agentsList: ad.agentCalls() } },
+    sweep,
     orca: {
       localWorkspaces: orca.localWorkspaces,
       remoteExcluded: orca.remoteWorkspacesExcluded,
       workingInVisibleWorkspaces: orca.workingVisible,
       waitingInVisibleWorkspaces: orca.waitingVisible,
-      doneAgents: orca.agentStates.done ?? 0,
+      justFinishedAllNonBot: orca.doneAllNonBot,
       justFinishedInVisibleWorkspaces: orca.doneVisible,
       justFinishedInInactiveWorkspaces: orca.doneInactive,
       justFinishedInBotHomes: orca.doneInBotHome,
-      workspaceStatus: orca.workspaceStatus,
-      workingOrWaitingHiddenByGate: orca.hiddenByGate
+      workingOrWaitingInSweptWorkspaces: orca.sweptWorkingOrWaiting,
+      workspaceStatus: orca.workspaceStatus
     },
     agree
   }
@@ -193,5 +218,5 @@ for (let i = 1; i <= runs; i++) {
   if (i < runs) await new Promise((resolve) => setTimeout(resolve, gapMs))
 }
 const allAgree = results.every((r) => r.agree)
-console.log(`agree on working, waiting and just finished in ${results.filter((r) => r.agree).length}/${results.length} runs`)
+console.log(`agree on working, waiting and just finished (all non-bot) in ${results.filter((r) => r.agree).length}/${results.length} runs`)
 process.exitCode = allAgree ? 0 : 1

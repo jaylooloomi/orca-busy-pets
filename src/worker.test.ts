@@ -213,7 +213,9 @@ test('end to end, previously inactive workspace: its status says inactive for 1 
   const s = await start(fleet.results, { activeReconcileMs: 60_000, idleReconcileMs: 60_000 })
   try {
     await firstReading(s.worker)
-    assert.equal(s.host.callsOf('agents.list').length, 0, 'an inactive workspace is not read on a full read')
+    // The sweep reads an inactive workspace once after the first reading; a full read does not read it again.
+    await wait(50)
+    assert.equal(s.host.callsOf('agents.list').length, 1, 'an inactive workspace is read once by the sweep')
     // Orca's status lags: it still says inactive for 1 s after the agent starts.
     fleet.setAgents('raw-a', [chat('working')])
     fleet.setStatus('raw-a', 'working', 1000)
@@ -366,16 +368,18 @@ test('a capped workspace (50 rows) publishes capped counts and "50+" text', asyn
   }
 })
 
-test('idle: 77 workspaces with nothing running make no agents.list calls at all (review H2)', async () => {
+test('idle: 77 workspaces with nothing running: one sweep read each, once, and then no agents.list calls (review H2)', async () => {
   const many = Array.from({ length: 77 }, (_, i) => IDLE(i))
   const fleet = createFleet(many)
   const s = await start(fleet.results, { idleReconcileMs: 40, activeReconcileMs: 40 })
   try {
-    await wait(260)
-    assert.equal(s.host.callsOf('agents.list').length, 0)
+    // The sweep runs in the background, at most two at a time: wait for its 77 reads, then check nothing more comes.
+    for (let i = 0; i < 400 && s.host.callsOf('agents.list').length < 77; i++) await wait(10)
+    await wait(300)
+    assert.equal(s.host.callsOf('agents.list').length, 77, 'one sweep read per inactive workspace, no more')
     const lists = s.host.callsOf('workspace.list').length
-    // About one list per 40 ms tick: at most a handful, never 77 per tick.
-    assert.ok(lists >= 2 && lists <= 10, `workspace.list calls: ${lists}`)
+    // About one list per 40 ms tick over the ~0.75 s of this test: never 77 per tick (the sweep adds no list).
+    assert.ok(lists >= 2 && lists <= 30, `workspace.list calls: ${lists}`)
   } finally {
     await s.close()
   }
@@ -390,7 +394,8 @@ test('active: 5 running chat workspaces among 77 cost at most one list plus five
     await wait(330)
     const listCalls = s.host.callsOf('workspace.list').length
     const agentCalls = s.host.callsOf('agents.list').length
-    assert.ok(agentCalls <= 5 * listCalls, `agents.list ${agentCalls} for ${listCalls} lists`)
+    // 72 of them are inactive: each is swept once. Only the five working ones are read on every tick.
+    assert.ok(agentCalls <= 72 + 5 * listCalls, `agents.list ${agentCalls} for ${listCalls} lists`)
     assert.ok(agentCalls >= 5, 'the five working chat workspaces must be read')
     assert.ok(listCalls >= 2)
   } finally {

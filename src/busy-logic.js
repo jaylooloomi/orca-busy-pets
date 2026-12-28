@@ -1,7 +1,7 @@
 // Pure counting, reading and speed rules for Busy Pets. No Orca API here, so the worker, the tools
 // and the tests all share one implementation. Only agent `state` is read; no title, task, session
 // or terminal text is kept: of each agent row only terminalId, state and stateStartedAt are (keepAgent), and
-// only for workspaces still counted (see the reader). The pets themselves are in pets.js.
+// only for workspaces still counted or swept (see the reader). The pets themselves are in pets.js.
 
 import { DEFAULT_PET, PETS } from './pets.js'
 import { TABLE } from './i18n.js'
@@ -96,6 +96,8 @@ export function isRecentDone(agent, now) {
  *   one entry per local workspace, as `agents.list({ workspaceId })` answered it. `inBot` is true when the
  *   workspace's path is inside a bot's home (isBotPath).
  * @param {number} now ms since the epoch; the "just finished" window is measured from it.
+ * @param {{ workspaceId: string, agents: { terminalId: string | null, state: string, stateStartedAt?: number }[] }[]} [swept]
+ *   the kept rows of inactive workspaces (the sweep). They add only to `done`, after the counted lists, with the same de-duplication.
  * @returns {{ working: number, waiting: number, done: number, capped: boolean }}
  *   `working` counts state "working"; `waiting` counts "blocked" and "waiting" (both need a person); `done` counts
  *   the agents isRecentDone and not in a bot's home. Other states and unknown states are not counted. An agent that
@@ -104,7 +106,7 @@ export function isRecentDone(agent, now) {
  *   Done rows fill that cap too: agents.list cannot filter by state, so a full list of done rows
  *   could hide a live one. Workspaces Orca reports as "inactive" are never read, so they never cap.
  */
-export function countAgents(lists, now = Date.now()) {
+export function countAgents(lists, now = Date.now(), swept = []) {
   const seen = new Set()
   let working = 0
   let waiting = 0
@@ -122,6 +124,15 @@ export function countAgents(lists, now = Date.now()) {
       else if (list.inBot !== true && isRecentDone(agent, now)) done += 1
     })
   }
+  // Inactive workspaces (the sweep) add only to done. A row already counted above is not counted twice.
+  for (const list of swept) {
+    list.agents.forEach((agent, index) => {
+      const key = agent.terminalId ?? `${list.workspaceId}#${index}`
+      if (seen.has(key) || !isRecentDone(agent, now)) return
+      seen.add(key)
+      done += 1
+    })
+  }
   return { working, waiting, done, capped }
 }
 
@@ -131,9 +142,9 @@ export function countAgents(lists, now = Date.now()) {
  * @param {{ working: number, waiting: number, done: number, capped: boolean } | null} counts null when unreadable
  * @param {number} updatedAt ms since the epoch
  */
-export function makeState(counts, updatedAt) {
+export function makeState(counts, updatedAt, doneIncomplete = false) {
   if (!counts) {
-    return { status: 'error', working: 0, waiting: 0, done: 0, capped: false, animation: 'sleep', updatedAt }
+    return { status: 'error', working: 0, waiting: 0, done: 0, capped: false, doneCapped: false, animation: 'sleep', updatedAt }
   }
   return {
     status: 'ok',
@@ -141,6 +152,8 @@ export function makeState(counts, updatedAt) {
     waiting: counts.waiting,
     done: counts.done,
     capped: counts.capped === true,
+    // The just-finished count is a minimum until the first sweep has read every inactive workspace.
+    doneCapped: doneIncomplete === true,
     animation: animationFor(counts.working),
     updatedAt
   }
@@ -223,6 +236,23 @@ function asRequest(request) {
   return { all: request.all === true, ids: new Set(request.ids ?? []) }
 }
 
+/** Sweep reads (inactive workspaces, see createReader): at most this many in flight at once. */
+export const SWEEP_CONCURRENCY = 2
+/** A sweep read starts only while at most this many calls are unanswered, so a full read keeps its slots. */
+const SWEEP_SLOT_LIMIT = TIMING.maxInFlight - READ_CONCURRENCY - 2
+/** How often a waiting sweep looks again when nothing else wakes it (no host call is made by looking). */
+const SWEEP_POLL_MS = 250
+
+/** The fields of a workspace row that say whether it changed since the last sweep read. */
+function snapOf(ws) {
+  return { state: ws.status?.state ?? null, lastActivityAt: ws.status?.lastActivityAt ?? null }
+}
+
+/** A swept workspace: its kept rows (null until one read answers) and whether it needs a read. */
+function sweepEntry(ws, rows, needsRead) {
+  return { snap: snapOf(ws), rows, needsRead, failures: 0, retryAt: 0, inFlight: false }
+}
+
 /**
  * Makes the reader. One read is:
  *   1. one `workspace.list({ includeStatus: true })`: every local workspace with Orca's status for it
@@ -243,17 +273,41 @@ function asRequest(request) {
  * A workspace removed between the two lists makes `agents.list` fail; the read is then repeated once
  * with a fresh `workspace.list`. A truncated list is unreadable. Still failing gives null (unreadable),
  * never a partial total.
+ *
+ * The sweep (just finished only). A local workspace the count does not read (Orca says "inactive") and that
+ * is not a bot's home is read once with `agents.list`, after a read has run. Its rows add only to the
+ * just-finished count (countAgents), never to working or waiting. The sweep never starts while a read is
+ * running, keeps at most SWEEP_CONCURRENCY calls in flight, and only while at most SWEEP_SLOT_LIMIT calls
+ * are unanswered, so a read's calls always find slots. Such a workspace is read again only when
+ * workspace.list shows a change of its status.state or lastActivityAt, when an event names it (the event
+ * read then counts it as before), or when it went from counted to inactive: its last rows are kept and it
+ * is read once more. A workspace no longer listed is dropped. A failed sweep read is retried after the
+ * backoff step for that workspace (TIMING.backoffBaseMs, doubling to backoffMaxMs); it does not start the
+ * backoff that holds the reads back. There is no periodic re-read of swept workspaces.
+ *
  * @param {{
  *   call: (method: string, params?: unknown) => Promise<any>,
  *   isLocal?: (workspace: { hostId: string | null, kind?: string }) => boolean,
- *   attempts?: number
+ *   attempts?: number,
+ *   onSweep?: () => void
  * }} options
- * @returns {((request: null | Set<string> | { all?: boolean, ids?: string[] }) => Promise<{ working: number, waiting: number, capped: boolean } | null>) & { backoffLeftMs: () => number }}
+ * @returns {((request: null | Set<string> | { all?: boolean, ids?: string[] }) => Promise<{ working: number, waiting: number, done: number, capped: boolean } | null>) & {
+ *   backoffLeftMs: () => number,
+ *   recount: (now?: number) => ({ working: number, waiting: number, done: number, capped: boolean } | null),
+ *   sweepPending: () => number,
+ *   sweepStats: () => { total: number, read: number, pending: number, workingOrWaiting: number }
+ * }}
  *   `null` (or `{ all: true }`) is a full read; a Set is an event read of those ids. Never rejects.
- *   `backoffLeftMs` says how long until the host may be called again (0 when it may).
+ *   `backoffLeftMs` says how long until the host may be called again (0 when it may). `recount` gives the counts
+ *   again from the kept rows with no host call (the 24-hour window moves with the clock). `sweepPending` is the
+ *   number of inactive workspaces not read yet. `onSweep` runs after each sweep read settles.
  */
-export function createReader({ call, isLocal = isLocalRow, attempts = 2 }) {
+export function createReader({ call, isLocal = isLocalRow, attempts = 2, onSweep = () => {} }) {
   const cache = new Map()
+  // Inactive local workspaces that are not bot homes (see the sweep above).
+  const swept = new Map()
+  // The lists of the last answered read, for recount.
+  let last = null
   // Calls not yet answered, with the time they were issued. A timed-out call is not cancelled, so it
   // keeps its slot until Orca answers it or TIMING.abandonAfterMs has passed (review L3).
   const pendingCalls = new Set()
@@ -262,6 +316,11 @@ export function createReader({ call, isLocal = isLocalRow, attempts = 2 }) {
   // Stalls in a row, per method. Each doubles the timeout of that method's next calls (review L3). Kept
   // per method so a fast workspace.list does not reset the stalls of a slow agents.list.
   const stalls = { 'workspace.list': 0, 'agents.list': 0 }
+  let readsRunning = 0
+  let sweepInFlight = 0
+  let pumpTimer = null
+  let pumpDueAt = 0
+  let closed = false
 
   function slotsTaken() {
     const now = performance.now()
@@ -271,7 +330,11 @@ export function createReader({ call, isLocal = isLocalRow, attempts = 2 }) {
     return pendingCalls.size
   }
 
-  function issue(method, params) {
+  function backoffLeft() {
+    return Math.max(0, backoffUntil - performance.now())
+  }
+
+  function issue(method, params, sweep = false) {
     if (performance.now() < backoffUntil || slotsTaken() >= TIMING.maxInFlight) throw BLOCKED
     const record = { at: performance.now() }
     pendingCalls.add(record)
@@ -288,13 +351,17 @@ export function createReader({ call, isLocal = isLocalRow, attempts = 2 }) {
     const timeoutMs = Math.min(TIMING.hostCallTimeoutMs * 2 ** (stalls[method] ?? 0), TIMING.hostCallTimeoutMaxMs)
     return withTimeout(pending, timeoutMs).then(
       (value) => {
-        backoffMs = TIMING.backoffBaseMs
-        stalls[method] = 0
+        // A sweep answer says nothing about the host for the reads, so it leaves the backoff and stalls alone.
+        if (!sweep) {
+          backoffMs = TIMING.backoffBaseMs
+          stalls[method] = 0
+        }
         return value
       },
       (error) => {
         // Calls that time out together are one stall (review M1): only a timeout outside a backoff starts one.
-        if (error?.message === TIMEOUT_MESSAGE && performance.now() >= backoffUntil) {
+        // A sweep timeout is retried per workspace instead, so it never holds the reads back.
+        if (!sweep && error?.message === TIMEOUT_MESSAGE && performance.now() >= backoffUntil) {
           backoffUntil = performance.now() + backoffMs
           backoffMs = Math.min(backoffMs * 2, TIMING.backoffMaxMs)
           stalls[method] = (stalls[method] ?? 0) + 1
@@ -304,20 +371,84 @@ export function createReader({ call, isLocal = isLocalRow, attempts = 2 }) {
     )
   }
 
+  /** The kept rows of the swept workspaces that have been read, as countAgents takes them (never bot homes). */
+  function sweptLists() {
+    const out = []
+    for (const [workspaceId, entry] of swept) {
+      if (entry.rows !== null) out.push({ workspaceId, agents: entry.rows, inBot: false })
+    }
+    return out
+  }
+
+  /** The sweep's next step, on a timer: one pass over the swept workspaces that need a read. */
+  function armPump(delay) {
+    if (closed) return
+    const dueAt = performance.now() + delay
+    if (pumpTimer !== null && pumpDueAt <= dueAt) return
+    if (pumpTimer !== null) clearTimeout(pumpTimer)
+    pumpDueAt = dueAt
+    pumpTimer = setTimeout(pump, delay)
+  }
+
+  function pump() {
+    pumpTimer = null
+    // A read in progress has the host's slots: the sweep waits, and the read that ends arms the pump again.
+    if (closed || readsRunning > 0) return
+    const now = performance.now()
+    let nextRetryAt = Infinity
+    for (const [workspaceId, entry] of swept) {
+      if (!entry.needsRead || entry.inFlight) continue
+      if (entry.retryAt > now) {
+        nextRetryAt = Math.min(nextRetryAt, entry.retryAt)
+        continue
+      }
+      if (sweepInFlight >= SWEEP_CONCURRENCY || slotsTaken() > SWEEP_SLOT_LIMIT) break
+      let pending
+      try {
+        pending = issue('agents.list', { workspaceId }, true)
+      } catch {
+        break // blocked by the backoff or the slots: the next pass tries again
+      }
+      entry.inFlight = true
+      sweepInFlight += 1
+      pending
+        .then(
+          (answer) => {
+            entry.rows = answer.agents.map(keepAgent)
+            entry.needsRead = false
+            entry.failures = 0
+          },
+          () => {
+            entry.failures += 1
+            entry.retryAt = performance.now() + Math.min(TIMING.backoffBaseMs * 2 ** (entry.failures - 1), TIMING.backoffMaxMs)
+          }
+        )
+        .finally(() => {
+          entry.inFlight = false
+          sweepInFlight -= 1
+          onSweep()
+          armPump(0)
+        })
+    }
+    if ([...swept.values()].some((entry) => entry.needsRead && !entry.inFlight)) {
+      const retry = nextRetryAt === Infinity ? 0 : Math.max(0, nextRetryAt - now)
+      armPump(Math.max(retry, backoffLeft(), SWEEP_POLL_MS))
+    }
+  }
+
   async function once(request) {
     const listed = await issue('workspace.list', { includeStatus: true })
     // A truncated list could hide agents, so the total would be wrong: unreadable, no retry.
     if (listed.truncated) throw UNREADABLE
     const hasStatus = 'statusTruncated' in listed
     const listedIds = new Set(listed.workspaces.map((ws) => ws.id))
-    // Workspaces whose path is inside a bot's home: their done agents never count as just finished (countAgents).
-    const botOf = new Set(listed.workspaces.filter((ws) => isBotPath(ws.path)).map((ws) => ws.id))
     // An event id that no listed workspace has cannot be placed: read every candidate instead (F1).
     const unplaced = [...request.ids].some((id) => !listedIds.has(id))
     const full = request.all || unplaced
     // Event ids that are listed. Forced even on a full read (L2).
     const marked = new Set([...request.ids].filter((id) => listedIds.has(id)))
     const local = listed.workspaces.filter(isLocal)
+    const listedById = new Map(listed.workspaces.map((ws) => [ws.id, ws]))
     const byStatus = (ws) => {
       // No status at all (host before 1.7): every local workspace must be read.
       if (!hasStatus) return true
@@ -333,36 +464,89 @@ export function createReader({ call, isLocal = isLocalRow, attempts = 2 }) {
     const countedIds = new Set(counted.map((ws) => ws.id))
     const localIds = new Set(local.map((ws) => ws.id))
     for (const id of [...cache.keys()]) {
-      if (full ? !countedIds.has(id) : !localIds.has(id)) cache.delete(id)
+      if (full ? !countedIds.has(id) : !localIds.has(id)) {
+        const rows = cache.get(id)
+        cache.delete(id)
+        // Active until now, inactive since: keep the last rows and read the workspace once more (the sweep).
+        const ws = listedById.get(id)
+        if (ws && !countedIds.has(id) && !isBotPath(ws.path)) swept.set(id, sweepEntry(ws, rows, true))
+      }
+    }
+    // The sweep follows the listing: gone, counted or a bot home leaves it; a change of status or activity asks again.
+    for (const [id, entry] of [...swept]) {
+      const ws = listedById.get(id)
+      if (!ws || !localIds.has(id) || countedIds.has(id) || isBotPath(ws.path)) {
+        swept.delete(id)
+        continue
+      }
+      const now = snapOf(ws)
+      if (now.state !== entry.snap.state || now.lastActivityAt !== entry.snap.lastActivityAt) {
+        entry.snap = now
+        entry.needsRead = true
+      }
+    }
+    for (const ws of local) {
+      if (countedIds.has(ws.id) || swept.has(ws.id) || isBotPath(ws.path)) continue
+      swept.set(ws.id, sweepEntry(ws, null, true))
     }
     const toRead = counted.filter((ws) => full || marked.has(ws.id) || !cache.has(ws.id))
     const answers = await mapLimit(toRead, READ_CONCURRENCY, (ws) => issue('agents.list', { workspaceId: ws.id }))
     // Only the three fields the plugin uses are kept: never title, task or session id.
     toRead.forEach((ws, i) => cache.set(ws.id, answers[i].agents.map(keepAgent)))
-    const lists = counted.map((ws) => ({ workspaceId: ws.id, agents: cache.get(ws.id) }))
-    return countAgents(lists.map((list) => ({ ...list, inBot: botOf.has(list.workspaceId) })))
+    const lists = counted.map((ws) => ({ workspaceId: ws.id, agents: cache.get(ws.id), inBot: isBotPath(ws.path) }))
+    last = { lists }
+    return countAgents(lists, Date.now(), sweptLists())
   }
 
   async function read(request = null) {
     const req = asRequest(request)
-    for (let attempt = 1; attempt <= attempts; attempt++) {
-      try {
-        return await once(req)
-      } catch (error) {
-        // Unreadable, or no call may be made now: retrying would not change the answer.
-        if (error === UNREADABLE || error === BLOCKED) break
-        // Any other failure: retry with a fresh workspace list (a timeout starts a backoff, so the
-        // retry is blocked and the read ends here).
+    readsRunning += 1
+    try {
+      for (let attempt = 1; attempt <= attempts; attempt++) {
+        try {
+          return await once(req)
+        } catch (error) {
+          // Unreadable, or no call may be made now: retrying would not change the answer.
+          if (error === UNREADABLE || error === BLOCKED) break
+          // Any other failure: retry with a fresh workspace list (a timeout starts a backoff, so the
+          // retry is blocked and the read ends here).
+        }
       }
+      // Forget what was cached: the next read starts from Orca's answers again.
+      cache.clear()
+      last = null
+      return null
+    } finally {
+      readsRunning -= 1
+      armPump(0)
     }
-    // Forget what was cached: the next read starts from Orca's answers again.
-    cache.clear()
-    return null
   }
 
-  read.backoffLeftMs = () => Math.max(0, backoffUntil - performance.now())
+  read.backoffLeftMs = backoffLeft
+  // Stops the sweep for good: its timer is cleared and no further sweep call is made (the worker calls it on deactivate).
+  read.close = () => {
+    closed = true
+    if (pumpTimer !== null) clearTimeout(pumpTimer)
+    pumpTimer = null
+  }
   // What is kept between reads, for the tests: each workspace's agent rows with the kept fields only.
   read.kept = () => [...cache].map(([workspaceId, agents]) => ({ workspaceId, agents }))
+  // The counts again from the rows already kept, with no host call. Null when the last read failed.
+  read.recount = (now = Date.now()) => (last === null ? null : countAgents(last.lists, now, sweptLists()))
+  // Inactive workspaces not read yet. Until it is 0, the just-finished count is a minimum.
+  read.sweepPending = () => [...swept.values()].filter((entry) => entry.rows === null).length
+  // For the owner: how the swept workspaces stand. workingOrWaiting counts agents the sweep saw in those
+  // workspaces, which are not counted (they add only to just finished).
+  read.sweepStats = () => {
+    let read = 0
+    let workingOrWaiting = 0
+    for (const entry of swept.values()) {
+      if (entry.rows === null) continue
+      read += 1
+      for (const agent of entry.rows) if (agent.state === 'working' || agent.state === 'blocked' || agent.state === 'waiting') workingOrWaiting += 1
+    }
+    return { total: swept.size, read, pending: swept.size - read, workingOrWaiting }
+  }
   return read
 }
 
@@ -482,7 +666,7 @@ export function tooltipText(state, locale = 'en') {
   return [
     fill(T.tipWait, { n: countShown(state.waiting, state.capped) }),
     fill(T.tipWork, { n: countShown(state.working, state.capped) }),
-    fill(T.tipDone, { n: countShown(state.done, state.capped) })
+    fill(T.tipDone, { n: countShown(state.done, state.capped || state.doneCapped === true) })
   ].join(T.tipSep)
 }
 

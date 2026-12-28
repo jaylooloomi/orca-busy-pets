@@ -16,5 +16,5 @@ test('the compare tool loads the plugin logic and agrees with its synthetic fixt
   assert.deepEqual([plugin.status, plugin.working, plugin.waiting, plugin.done], ['ok', 1, 1, 0])
   assert.equal(orca.remoteExcluded, 1)
   assert.equal(agree, true)
-  assert.equal(last, 'agree on working, waiting and just finished in 1/1 runs')
+  assert.equal(last, 'agree on working, waiting and just finished (all non-bot) in 1/1 runs')
 })

@@ -174,7 +174,7 @@ describe('published state', () => {
 
   test('an ok reading carries the speed bucket', () => {
     const state = makeState({ working: 6, waiting: 1, done: 0, capped: false }, 2)
-    assert.deepEqual(state, { status: 'ok', working: 6, waiting: 1, done: 0, capped: false, animation: 'sprint', updatedAt: 2 })
+    assert.deepEqual(state, { status: 'ok', working: 6, waiting: 1, done: 0, capped: false, doneCapped: false, animation: 'sprint', updatedAt: 2 })
     assert.equal(statusText(state), '🐋~~~~~~~~~~~ 6 working · 1 waiting')
   })
 

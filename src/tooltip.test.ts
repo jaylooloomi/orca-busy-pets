@@ -98,6 +98,15 @@ describe('the numbers are the bar\u2019s', () => {
   })
 })
 
+describe('until the first sweep is complete', () => {
+  test('the just-finished count is a minimum: "+" on it alone, while the others stay exact', () => {
+    const counts = { working: 2, waiting: 1, done: 3, capped: false }
+    assert.equal(tooltipText(makeState(counts, NOW, true), 'en'), 'Waiting on you 1 · Working 2 · Just done 3+')
+    assert.equal(tooltipText(makeState(counts, NOW, false), 'en'), 'Waiting on you 1 · Working 2 · Just done 3')
+    assert.equal(statusText(makeState(counts, NOW, true), 'en', 0, 'orca').endsWith('2 working · 1 waiting'), true, 'the bar has no "+"')
+  })
+})
+
 describe('just finished: what counts', () => {
   const done = (minutesAgo: number, terminalId = 'd') => ({ terminalId, state: 'done', stateStartedAt: NOW - minutesAgo * MIN })
 

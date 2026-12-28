@@ -35,6 +35,8 @@ export type BusyState = {
   waiting: number
   done: number
   capped: boolean
+  /** The just-finished count is a minimum: the first sweep has not read every inactive workspace yet. */
+  doneCapped: boolean
   animation: 'sleep' | 'walk' | 'trot' | 'sprint'
   updatedAt: number | null
 }
@@ -86,7 +88,7 @@ export default function activate(orca: OrcaWorkerApi): void {
 }
 
 export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
-  let state: BusyState = { status: 'loading', working: 0, waiting: 0, done: 0, capped: false, animation: 'sleep', updatedAt: null }
+  let state: BusyState = { status: 'loading', working: 0, waiting: 0, done: 0, capped: false, doneCapped: false, animation: 'sleep', updatedAt: null }
   // The computer's language. Orca tells a worker nothing about its own language setting.
   const locale = startLocale(deps.systemLocale ?? readSystemLocale)
   // Kept in memory only: a new worker starts with the default pet again.
@@ -128,7 +130,9 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
 
   const reader = createReader({
     call: (method, params) => orca.host.call(method as never, params as never) as Promise<any>,
-    isLocal: isLocalRow
+    isLocal: isLocalRow,
+    // A sweep read settled: the just-finished count may have moved. No host call is made for it.
+    onSweep: () => refreshDone()
   })
   const coalescer = createCoalescer(
     (request) => {
@@ -136,9 +140,22 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
       return reader(request)
     },
     (counts) => {
-      if (!stopped) publish(makeState(counts, Date.now()))
+      if (!stopped) publish(makeState(counts, Date.now(), reader.sweepPending() > 0))
     }
   )
+
+  /**
+   * Recounts the just-finished agents from the rows already kept (no host call): the 24-hour window moves with the
+   * clock, and a sweep read may have added rows. Publishes only when that count or its minimum flag moved.
+   */
+  function refreshDone(): void {
+    if (stopped || state.status !== 'ok') return
+    const counts = reader.recount(Date.now())
+    if (counts === null) return
+    const doneIncomplete = reader.sweepPending() > 0
+    if (counts.done === state.done && (doneIncomplete || false) === state.doneCapped) return
+    publish(makeState(counts, state.updatedAt ?? Date.now(), doneIncomplete))
+  }
 
   function publish(next: BusyState): void {
     // Only a change the bar shows asks for a send: a reading that leaves the bar's text, tone and hover text as
@@ -367,10 +384,12 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
     if (!stopped && state.status === 'ok' && effectiveState(state, Date.now()).status !== 'ok') {
       publish(makeState(null, Date.now()))
     }
+    refreshDone()
   }, TIMING.watchdogMs)
 
   teardown = () => {
     stopped = true
+    reader.close()
     stopCat()
     if (writerTimer !== null) clearTimeout(writerTimer)
     writerTimer = null

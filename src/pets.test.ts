@@ -134,7 +134,7 @@ test('a press changes the pet only: same counts and tone, no reading published a
   const s = await start({ blocked: 1 })
   try {
     const before = { bar: s.bars().at(-1)!, state: (await s.worker.request('busy.state')) as object, reads: s.reads(), readings: s.readings.length }
-    assert.deepEqual({ ...before.state, updatedAt: 0 }, { status: 'ok', working: 0, waiting: 1, done: 0, capped: false, animation: 'sleep', updatedAt: 0, pet: 'orca' })
+    assert.deepEqual({ ...before.state, updatedAt: 0 }, { status: 'ok', working: 0, waiting: 1, done: 0, capped: false, doneCapped: false, animation: 'sleep', updatedAt: 0, pet: 'orca' })
     // Orca shows a command's text result as a message; a press should say nothing.
     assert.equal(await s.press(), undefined)
     // The tooltip was accepted with the first send, so the writer does not repeat it.
