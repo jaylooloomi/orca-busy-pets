@@ -12,6 +12,7 @@ import {
   isLocalRow,
   makeState,
   nextCatPosition,
+  petsFor,
   nextReconcileMs,
   statusText,
   toneFor,
@@ -311,7 +312,7 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
     // Within the gap after the last call the step waits for the gap to end (it is not skipped).
     const gapLeft = lastStart + TIMING.statusGapMs - now
     if (gapLeft > 0) return setStepTimer(gapLeft, step)
-    catPos = nextCatPosition(catPos, pet)
+    catPos = nextCatPosition(catPos, pet, petsFor(state.working))
     sendNow()
     armStep(step)
   }

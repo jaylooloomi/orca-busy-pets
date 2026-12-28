@@ -7,7 +7,7 @@
 // gap, one live call, failures and pauses, late answers, position, deactivate.
 import { assert, hostError, mockHost, mountWorker, test } from 'orca/testing'
 import * as main from './worker'
-import { CAT_STEP_MS, TIMING, TRACK_CELLS } from './busy-logic.js'
+import { CAT_STEP_MS, TIMING, catTrack, petsFor, trackCells } from './busy-logic.js'
 import { DEFAULT_PET, PETS } from './pets.js'
 import { chat, createFleet, pane, type WorkspaceSpec } from './test-fixtures'
 
@@ -141,7 +141,7 @@ test('counts each local workspace from its own rows, excludes remote, publishes 
     )
     const bar = lastBar(s.host)
     assert.equal(bar.id, 'busy')
-    assert.equal(bar.text, '🐋~~~~~~~~~~~ 2 working · 1 waiting')
+    assert.equal(bar.text, '🐋∿∿∿∿∿∿∿∿∿∿∿ 2 working · 1 waiting')
     assert.equal(bar.tone, 'warning')
     assert.deepEqual(s.worker.refusals, [])
   } finally {
@@ -362,7 +362,7 @@ test('a capped workspace (50 rows) publishes capped counts and "50+" text', asyn
     const last = lastPayload(s.worker)!
     assert.equal(last.capped, true)
     assert.equal(last.working, 50)
-    assert.equal(lastBar(s.host).text, '🐋~~~~~~~~~~~ 50+ working · 0+ waiting')
+    assert.equal(lastBar(s.host).text, '🐋∿∿∿∿∿∿🐋∿∿∿∿∿∿ 50+ working · 0+ waiting')
   } finally {
     await s.close()
   }
@@ -442,8 +442,8 @@ test('events 300 ms apart cause about one read per minimum gap, not one per even
 
 // Start language (the worker reads the computer's language itself; no storage, no permission).
 // The zh-TW text for a 'blocked' agent in one workspace: 0 working, 1 waiting.
-const ZH_BLOCKED = '🐋~~~~~~~~~~~ 0 個工作中・1 個等你'
-const EN_BLOCKED = '🐋~~~~~~~~~~~ 0 working · 1 waiting'
+const ZH_BLOCKED = '🐋∿∿∿∿∿∿∿∿∿∿∿ 0 個工作中・1 個等你'
+const EN_BLOCKED = '🐋∿∿∿∿∿∿∿∿∿∿∿ 0 working · 1 waiting'
 
 async function firstTextWithSystem(system: () => string) {
   const fleet = createFleet([LEGACY], { 'raw-legacy': 'permission' })
@@ -469,7 +469,7 @@ test('restart with an en-US computer: the first status bar text is English', asy
 
 test('a computer language Busy Pets speaks (ja-JP) starts in Japanese; an unknown one (nl-NL) in English', async () => {
   const ja = await firstTextWithSystem(() => 'ja-JP')
-  assert.equal(ja.first, '🐋~~~~~~~~~~~ 0 件作業中・1 件入力待ち')
+  assert.equal(ja.first, '🐋∿∿∿∿∿∿∿∿∿∿∿ 0 件作業中・1 件入力待ち')
   const nl = await firstTextWithSystem(() => 'nl-NL')
   assert.equal(nl.first, EN_BLOCKED)
 })
@@ -946,8 +946,100 @@ test('the cat keeps its position across speed and count changes: each send is th
     assert.ok(cells.length >= 6, `sends with the cat: ${cells.length}`)
     for (let i = 1; i < cells.length; i++) {
       const prev = cells[i - 1]
-      assert.ok(cells[i] === prev || cells[i] === (prev + TRACK_CELLS - 1) % TRACK_CELLS, `cell ${prev} then ${cells[i]}`)
+      assert.ok(cells[i] === prev || cells[i] === (prev + trackCells(1) - 1) % trackCells(1), `cell ${prev} then ${cells[i]}`)
     }
+  } finally {
+    await s.close()
+  }
+})
+
+const petsIn = (text: string) => [...text].filter((c) => c === PET).length
+
+test('the pets change tier in the same send as the count that caused it: 6 working is one pet, 11 two, and 10 one again', async () => {
+  const fleet = working(6)
+  const bar = barLog()
+  const s = await start({ ...fleet.results, 'statusBar.update': bar.fn }, quiet)
+  try {
+    await firstReading(s.worker)
+    await wait(300)
+    fleet.setAgents('raw-a', Array.from({ length: 11 }, (_, i) => pane(`t${i}`, 'working')))
+    await s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'working') as never)
+    await until(s.worker, (p) => p.working === 11, 'up to 11')
+    await wait(400)
+    const up = bar.log.findIndex((c) => c.params.text.includes(' 11 working'))
+    assert.ok(up >= 0, 'a send shows 11 working')
+    assert.equal(petsIn(bar.log[up].params.text), petsFor(11), 'the same send has the two pets of its tier')
+    assert.equal(bar.log[up].params.text.length, catTrack(0, DEFAULT_PET, 2).length + ' 11 working · 0 waiting'.length)
+    fleet.setAgents('raw-a', Array.from({ length: 10 }, (_, i) => pane(`t${i}`, 'working')))
+    await s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'working') as never)
+    await until(s.worker, (p) => p.working === 10, 'down to 10')
+    await wait(400)
+    const down = bar.log.findIndex((c, i) => i > up && c.params.text.includes(' 10 working'))
+    assert.ok(down > up, 'a send shows 10 working after the change')
+    assert.equal(petsIn(bar.log[down].params.text), 1, 'the same send has one pet again')
+    // No send mixes a count with another tier: every send's pets are the tier of the count it shows.
+    for (const c of bar.log) {
+      const shown = /(\d+)\+? working/.exec(c.params.text)
+      if (shown) assert.equal(petsIn(c.params.text), petsFor(Number(shown[1])), c.params.text)
+    }
+  } finally {
+    await s.close()
+  }
+})
+
+test('a tier change keeps the place: after one walking step with one pet, two pets start from that cell, not from cell 0', async () => {
+  const fleet = working(1) // walk: one cell a second, so the first step is at 1 s and the next at 2 s
+  const bar = barLog()
+  const s = await start({ ...fleet.results, 'statusBar.update': bar.fn }, quiet)
+  try {
+    await firstReading(s.worker)
+    const stepped = await (async () => {
+      for (let i = 0; i < 300; i++) {
+        const found = bar.log.find((c) => trackIndex(c.params.text) === 11 && petsIn(c.params.text) === 1)
+        if (found) return found
+        await wait(10)
+      }
+      return undefined
+    })()
+    assert.ok(stepped, 'the pet has stepped from cell 0 to cell 11')
+    const before = bar.log.length
+    fleet.setAgents('raw-a', Array.from({ length: 11 }, (_, i) => pane(`t${i}`, 'working')))
+    await s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'working') as never)
+    let first: BarCall | undefined
+    for (let i = 0; i < 200 && !first; i++) {
+      first = bar.log.slice(before).find((c) => petsIn(c.params.text) === 2)
+      if (!first) await wait(10)
+    }
+    assert.ok(first, 'a send with two pets')
+    // From cell 11 on the two-pet track (14 cells). A send or two may have stepped on meanwhile.
+    const cellsOf = (text: string) => [...text].flatMap((c, i) => (c === PET ? [i] : [])).join(',')
+    const fromPlace = [11, 10, 9].map((q) => cellsOf(catTrack(q, DEFAULT_PET, 2)))
+    assert.ok(fromPlace.includes(cellsOf(first!.params.text)), `two pets from the place: cells ${cellsOf(first!.params.text)}`)
+    assert.notEqual(cellsOf(first!.params.text), cellsOf(catTrack(0, DEFAULT_PET, 2)), 'not restarted at cell 0')
+  } finally {
+    await s.close()
+  }
+})
+
+test('two pets make a whole lap without a jump: each send moves both pets one cell left, and after 14 steps the track is back', async () => {
+  const fleet = working(11) // sprint: one cell every 250 ms
+  const bar = barLog()
+  const s = await start({ ...fleet.results, 'statusBar.update': bar.fn }, quiet)
+  try {
+    await firstReading(s.worker)
+    const twoPetSends = () => bar.log.map((c) => c.params.text).filter((text) => petsIn(text) === 2)
+    for (let i = 0; i < 400 && twoPetSends().length < 16; i++) await wait(20)
+    const sends = twoPetSends()
+    assert.ok(sends.length >= 16, `sends with two pets: ${sends.length}`)
+    const cellsOf = (text: string) => [...text].flatMap((c, i) => (c === PET ? [i] : []))
+    const cells = trackCells(2)
+    assert.equal(cells, 14)
+    for (let i = 1; i < 15; i++) {
+      const prev = cellsOf(sends[i - 1])
+      const expected = prev.map((c) => (c - 1 + cells) % cells).sort((a, b) => a - b)
+      assert.deepEqual(cellsOf(sends[i]), expected, `send ${i}: from cells ${prev.join(',')}`)
+    }
+    assert.deepEqual(cellsOf(sends[14]), cellsOf(sends[0]), 'after 14 steps the pets are where they started')
   } finally {
     await s.close()
   }

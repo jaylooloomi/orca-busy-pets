@@ -1,6 +1,6 @@
 // Every pet in one table. To add one, add an entry: pressing the status bar item goes through them in this
 // order. Speeds are not here on purpose: every pet uses CAT_STEP_MS in busy-logic.js. Every pet swims on the
-// "~" track (catTrack in busy-logic.js), and every pet has the same width, so the item is the same width for each.
+// "∿" track (catTrack in busy-logic.js), and every pet has the same width, so the item is the same width for each.
 
 /**
  * - emoji: the pet in the status bar, one code point without a variation selector.

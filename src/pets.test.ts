@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs'
 import { assert, describe, hostError, mockHost, mountWorker, test } from 'orca/testing'
 import * as main from './worker'
-import { CAT_STEP_MS, TIMING, TRACK_CELLS, catTrack, makeState, nextCatPosition, statusText } from './busy-logic.js'
+import { CAT_STEP_MS, TIMING, catTrack, makeState, nextCatPosition, petStarts, petsFor, statusText, trackCells } from './busy-logic.js'
 import { LOCALES } from './i18n.js'
 import { DEFAULT_PET, PETS, nextPet } from './pets.js'
 import { createFleet, pane, type WorkspaceSpec } from './test-fixtures'
@@ -51,21 +51,37 @@ describe('pet table', () => {
     }
   })
 
-  test('every pet swims on the "~" track: the pet in one of twelve cells, "~" in the other eleven, and it moves one cell a step to the left, wrapping', () => {
+  test('every pet swims on the "∿" track: the pet in one cell, "∿" in the others, and it moves one cell a step to the left, wrapping', () => {
     for (const id of PET_IDS) {
       const emoji = PETS[id].emoji
       assert.equal(PETS[id].barStep, -1, id)
       const seen = [0]
       for (let i = 0; i < 7; i++) seen.push(nextCatPosition(seen[seen.length - 1], id))
       assert.deepEqual(seen, [0, 11, 10, 9, 8, 7, 6, 5], id)
-      for (let p = 0; p < TRACK_CELLS; p++) {
-        assert.equal(catTrack(p, id), '~'.repeat(p) + emoji + '~'.repeat(TRACK_CELLS - 1 - p), `${id} at ${p}`)
-        assert.equal(catTrack(p, id).length, 13, `${id}: 11 "~" and the pet, in UTF-16 units`)
-        for (const locale of LOCALES) {
-          // Largest counts (9999+, capped) in every language: at most 64 UTF-16 units with every pet and position.
-          assert.ok(statusText(makeState({ working: 9999, waiting: 9999, done: 0, capped: true }, 1), locale, p, id).length <= 64, `${locale} ${id} at ${p}`)
-          assert.ok(statusText(makeState({ working: 9999, waiting: 9999, done: 0, capped: false }, 1), locale, p, id).length <= 64, `${locale} ${id} at ${p}, uncapped`)
+      for (let p = 0; p < trackCells(1); p++) {
+        assert.equal(catTrack(p, id), '∿'.repeat(p) + emoji + '∿'.repeat(trackCells(1) - 1 - p), `${id} at ${p}`)
+        assert.equal(catTrack(p, id).length, 13, `${id}: 11 "∿" and the pet, in UTF-16 units`)
+      }
+      for (const pets of [1, 2, 3, 4, 5]) {
+        for (let p = 0; p < trackCells(pets); p++) {
+          assert.equal([...catTrack(p, id, pets)].filter((c) => c === emoji).length, pets, `${id}: ${pets} pets at ${p}`)
+          for (const locale of LOCALES) {
+            // Largest counts (9999+, capped) in every language: at most 64 UTF-16 units with every pet, tier and position.
+            assert.ok(statusText(makeState({ working: 9999, waiting: 9999, done: 0, capped: true }, 1), locale, p, id).length <= 64, `${locale} ${id} at ${p}`)
+            assert.ok(statusText(makeState({ working: 9999, waiting: 9999, done: 0, capped: false }, 1), locale, p, id).length <= 64, `${locale} ${id} at ${p}, uncapped`)
+          }
         }
+      }
+    }
+  })
+
+  test('both pets have the same track at every tier: the same cells, only the emoji differs, and the same width', () => {
+    for (const pets of [1, 2, 3, 4, 5]) {
+      for (let p = 0; p < trackCells(pets); p++) {
+        const orca = catTrack(p, 'orca', pets)
+        const sauropod = catTrack(p, 'sauropod', pets)
+        assert.equal(orca.replaceAll(ORCA, '∿'), sauropod.replaceAll(SAUROPOD, '∿'), `${pets} pets at ${p}`)
+        assert.equal(orca.length, sauropod.length, `${pets} pets at ${p}: UTF-16 width`)
       }
     }
   })
@@ -95,6 +111,7 @@ async function start(o: { working?: number; blocked?: number; system?: string; r
   await wait(10)
   return {
     host,
+    fleet,
     worker,
     bars,
     readings,
@@ -119,11 +136,11 @@ test('asleep: starts as the orca; a press shows the sauropod at once, the next p
   for (const [system, counts] of [['en-US', '0 working · 1 waiting'], ['zh-TW', '0 個工作中・1 個等你']]) {
     const s = await start({ blocked: 1, system })
     try {
-      assert.equal(s.text(), `${ORCA}~~~~~~~~~~~ ${counts}`)
+      assert.equal(s.text(), `${ORCA}∿∿∿∿∿∿∿∿∿∿∿ ${counts}`)
       await s.press()
-      assert.equal(s.text(), `${SAUROPOD}~~~~~~~~~~~ ${counts}`)
+      assert.equal(s.text(), `${SAUROPOD}∿∿∿∿∿∿∿∿∿∿∿ ${counts}`)
       await s.press()
-      assert.equal(s.text(), `${ORCA}~~~~~~~~~~~ ${counts}`)
+      assert.equal(s.text(), `${ORCA}∿∿∿∿∿∿∿∿∿∿∿ ${counts}`)
     } finally {
       await s.close()
     }
@@ -138,7 +155,7 @@ test('a press changes the pet only: same counts and tone, no reading published a
     // Orca shows a command's text result as a message; a press should say nothing.
     assert.equal(await s.press(), undefined)
     // The tooltip was accepted with the first send, so the writer does not repeat it.
-    assert.deepEqual(s.bars().at(-1), { id: 'busy', text: before.bar.text.replace(ORCA + '~'.repeat(11), SAUROPOD + '~'.repeat(11)), tone: 'warning', tooltip: 'Waiting on you 1 · Working 0 · Just done 0' })
+    assert.deepEqual(s.bars().at(-1), { id: 'busy', text: before.bar.text.replace(ORCA + '∿'.repeat(11), SAUROPOD + '∿'.repeat(11)), tone: 'warning', tooltip: 'Waiting on you 1 · Working 0 · Just done 0' })
     assert.deepEqual(await s.worker.request('busy.state'), { ...before.state, pet: 'sauropod' })
     assert.equal(s.reads(), before.reads)
     assert.equal(s.readings.length, before.readings)
@@ -161,7 +178,7 @@ test('during a run: a press keeps the place on the track, and the new pet goes o
     try {
       await wait(step + step / 2) // one step made, half way to the next
       const at = [...log.at(-1)!.text].indexOf(ORCA)
-      assert.equal(at, TRACK_CELLS - 1, `${working} working: one step to the left`)
+      assert.equal(at, trackCells(1) - 1, `${working} working: one step to the left`)
       const from = log.length
       await s.worker.command(PRESS)
       await wait(step * 2 + TIMING.statusGapMs * 2)
@@ -196,7 +213,7 @@ test('loading: a press is kept, and the first reading shows the other pet', asyn
     await pressed
     for (let i = 0; i < 100 && s.readings.length === 0; i++) await wait(10)
     await wait(TIMING.statusGapMs + 30)
-    assert.equal(s.text(), `${SAUROPOD}~~~~~~~~~~~ 0 working · 1 waiting`)
+    assert.equal(s.text(), `${SAUROPOD}∿∿∿∿∿∿∿∿∿∿∿ 0 working · 1 waiting`)
   } finally {
     await s.close()
   }
@@ -219,7 +236,7 @@ test('unreadable: a press is kept, the text stays "unable to read", and the next
     await s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'blocked') as never)
     for (let i = 0; i < 250 && s.readings.at(-1)?.status !== 'ok'; i++) await wait(10)
     await wait(TIMING.statusGapMs + 30)
-    assert.equal(s.text(), `${SAUROPOD}~~~~~~~~~~~ 0 working · 1 waiting`)
+    assert.equal(s.text(), `${SAUROPOD}∿∿∿∿∿∿∿∿∿∿∿ 0 working · 1 waiting`)
   } finally {
     await s.close()
   }
