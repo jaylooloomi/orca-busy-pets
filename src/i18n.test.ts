@@ -1,8 +1,8 @@
-// The languages: every table entry has every key, the tag mapping follows Orca's matching, plurals and the
-// length limits hold in every language. Synthetic data only.
+// The languages: every table entry has every key, the tag mapping follows Orca's matching, and the length
+// limits hold in every language. Synthetic data only.
 import { assert, describe, test } from 'orca/testing'
-import { catTrack, makeState, statusText, tooltipText } from './busy-logic.js'
-import { LOCALES, TABLE, localeFor, pluralForm } from './i18n.js'
+import { TIP_MAX, catTrack, makeState, statusText, tooltipText } from './busy-logic.js'
+import { LOCALES, TABLE, localeFor } from './i18n.js'
 
 const KEYS = Object.keys(TABLE.en).sort()
 
@@ -30,17 +30,14 @@ describe('the table', () => {
   })
 
   test('no language falls back to English by accident: every text other than the plain English ones differs from English', () => {
-    // Words that must be each language's own. Templates (durOne, durHm) and separators are checked for placeholders below.
-    // Units are not in it: "min" and "h" are the abbreviations in several of these languages too.
-    const words = ['more', 'under', 'count', 'loading', 'unreadable', 'tipLoading', 'tipUnreadable', 'tipNone', 'waitLabel', 'workLabel']
+    // Words that must be each language's own (the hover labels are Orca's words or the owner's, never English by accident).
+    const words = ['count', 'loading', 'unreadable', 'tipLoading', 'tipUnreadable', 'tipWait', 'tipWork', 'tipDone']
     for (const locale of LOCALES) {
       if (locale === 'en') continue
       for (const key of words) {
         assert.notEqual(JSON.stringify(TABLE[locale][key]), JSON.stringify(TABLE.en[key]), `${locale}.${key} is English`)
       }
-      assert.ok(TABLE[locale].durOne.includes('{n}') && TABLE[locale].durOne.includes('{u}'), `${locale}.durOne`)
-      assert.ok(['{h}', '{hu}', '{m}', '{mu}'].every((p) => TABLE[locale].durHm.includes(p)), `${locale}.durHm`)
-      assert.ok(TABLE[locale].more.includes('{n}'), `${locale}.more`)
+      for (const key of ['tipWait', 'tipWork', 'tipDone']) assert.ok(TABLE[locale][key].includes('{n}'), `${locale}.${key}`)
     }
   })
 
@@ -91,23 +88,6 @@ describe('computer language to Busy Pets language (Orca\u2019s matching)', () =>
   })
 })
 
-describe('plural forms', () => {
-  test('Russian: one, few, many, other as Intl.PluralRules gives them, for 0, 1, 2, 5 and 21', () => {
-    const minute = TABLE.ru.minute
-    const forms = [0, 1, 2, 5, 21].map((n) => `${n} ${pluralForm(minute, n, 'ru')}`)
-    assert.deepEqual(forms, ['0 минут', '1 минута', '2 минуты', '5 минут', '21 минута'])
-    assert.equal(pluralForm(TABLE.ru.hour, 1, 'ru'), 'час')
-    assert.equal(pluralForm(TABLE.ru.hour, 3, 'ru'), 'часа')
-    assert.equal(pluralForm(TABLE.ru.hour, 11, 'ru'), 'часов')
-  })
-
-  test('English and the other languages have one unit form', () => {
-    assert.equal(pluralForm(TABLE.en.minute, 1, 'en'), 'min')
-    assert.equal(pluralForm(TABLE.en.minute, 5, 'en'), 'min')
-    assert.equal(pluralForm(TABLE.zh.minute, 5, 'zh'), '分')
-  })
-})
-
 describe('length limits in every language', () => {
   const big = { working: 9999, waiting: 9999 }
   for (const locale of LOCALES) {
@@ -128,16 +108,12 @@ describe('length limits in every language', () => {
       assert.equal(catTrack(0, 'sauropod').length, catTrack(0, 'orca').length)
     })
 
-    test(`${locale}: hover text is at most 256 UTF-16 units with 60 agents, long names and emoji names`, () => {
-      const roster = Array.from({ length: 60 }, (_, i) => ({
-        workspaceId: `w${i}`,
-        name: i % 3 === 0 ? `🧑‍💻 ${'長'.repeat(60)} ${i}` : `workspace-with-a-long-name-${i}`,
-        group: i % 2 === 0 ? ('waiting' as const) : ('working' as const),
-        startedAt: Date.UTC(2026, 11, 28, 12, 0, 0) - (i + 1) * 60_000 * 7
-      }))
-      const text = tooltipText('ok', roster, locale, Date.UTC(2026, 11, 28, 12, 0, 0))
-      assert.ok(text.length <= 256, `${locale}: ${text.length}`)
-      assert.ok(text.length > 0)
+    test(`${locale}: the hover text at 9999+ with every count capped is at most 256 units, and has all three counts in order`, () => {
+      const state = { status: 'ok', working: 99999, waiting: 99999, done: 99999, capped: true, animation: 'sprint', updatedAt: 1 }
+      const text = tooltipText(state, locale)
+      assert.ok(text.length <= TIP_MAX, `${locale}: ${text.length}`)
+      assert.equal(text.split('9999+').length - 1, 3, locale)
+      assert.ok(text.indexOf(TABLE[locale].tipWait.split('{n}')[0]) < text.indexOf(TABLE[locale].tipWork.split('{n}')[0]), locale)
     })
   }
 })

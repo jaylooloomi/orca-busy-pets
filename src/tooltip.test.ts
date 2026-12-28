@@ -1,159 +1,203 @@
-// The hover text: who waits for you and who is working, by workspace name and time in state. Each rule has a
-// test. Synthetic data only; no title, task or session text is used anywhere here.
+// The hover text and the three counts behind it: waiting for you, working, just finished. Synthetic data only; no
+// title, task, session or name is used anywhere here.
 import { assert, describe, test } from 'orca/testing'
-import { MAX_AGE_MS, NAME_MAX, createReader, rosterOf, shortName, tooltipText } from './busy-logic.js'
+import {
+  DONE_WINDOW_MS,
+  TIP_MAX,
+  countAgents,
+  createReader,
+  isBotPath,
+  isRecentDone,
+  makeState,
+  statusText,
+  tooltipText
+} from './busy-logic.js'
+import { LOCALES, TABLE } from './i18n.js'
 
 const NOW = Date.UTC(2026, 11, 28, 12, 0, 0)
-const ago = (minutes: number) => NOW - minutes * 60_000
-type Row = { workspaceId: string; name: string; group: 'working' | 'waiting'; startedAt: number }
-const row = (workspaceId: string, name: string, group: 'working' | 'waiting', startedAt: number): Row => ({ workspaceId, name, group, startedAt })
-const tip = (roster: Row[], locale = 'en') => tooltipText('ok', roster, locale, NOW)
+const MIN = 60_000
+const state = (working: number, waiting: number, done: number, capped = false) => ({
+  status: 'ok',
+  working,
+  waiting,
+  done,
+  capped,
+  animation: 'sleep',
+  updatedAt: NOW
+})
 
 describe('wording', () => {
-  test('English: waiting first, then working, longest first in each part, ", " between and " | " between parts', () => {
-    const roster = [
-      row('a', 'offline-show', 'working', ago(0.5)),
-      row('b', 'captain-full', 'working', ago(3)),
-      row('c', '00-Orca', 'working', ago(12)),
-      row('d', 'Taiwan mahjong', 'waiting', ago(5))
-    ]
-    assert.equal(tip(roster), 'Waiting for you: Taiwan mahjong 5 min | Working: 00-Orca 12 min, captain-full 3 min, offline-show under 1 min')
+  test('Traditional Chinese: the owner\u2019s line, 等我回覆 0・進行中 6・剛完成 16', () => {
+    assert.equal(tooltipText(state(6, 0, 16), 'zh-Hant'), '等我回覆 0・進行中 6・剛完成 16')
   })
 
-  test('Traditional Chinese: the owner\u2019s wording, with 、 between entries and ｜ between parts', () => {
-    const roster = [
-      row('a', '台灣麻將', 'waiting', ago(5)),
-      row('b', '00-Orca 專家', 'working', ago(12)),
-      row('c', 'captain-full', 'working', ago(3)),
-      row('d', 'offline-show', 'working', ago(0.5))
-    ]
-    assert.equal(tip(roster, 'zh-Hant'), '等你：台灣麻將 5 分｜工作中：00-Orca 專家 12 分、captain-full 3 分、offline-show 不到 1 分')
+  test('Simplified Chinese: the same three counts in the same order', () => {
+    assert.equal(tooltipText(state(6, 0, 16), 'zh'), '等我回复 0・进行中 6・刚完成 16')
   })
 
-  test('waiting part only when someone waits; nobody working or waiting says so', () => {
-    assert.equal(tip([]), 'No agents working')
-    assert.equal(tip([], 'zh-Hant'), '沒有 Agent 在工作')
-    assert.equal(tip([row('a', 'x', 'waiting', ago(2))]), 'Waiting for you: x 2 min')
-    assert.equal(tip([row('a', 'x', 'working', ago(2))]), 'Working: x 2 min')
+  test('English: Waiting on you, Working, Just done, with " · " between', () => {
+    assert.equal(tooltipText(state(6, 0, 16), 'en'), 'Waiting on you 0 · Working 6 · Just done 16')
   })
 
-  test('loading and unreadable say so; unreadable tries again by itself', () => {
-    assert.equal(tooltipText('loading', [], 'en', NOW), 'Loading…')
-    assert.equal(tooltipText('error', [], 'en', NOW), 'Unable to read. It tries again by itself.')
-    assert.equal(tooltipText('error', [], 'zh-Hant', NOW), '無法讀取，會自動再試。')
-  })
-
-  test('from 60 minutes: "1 h 5 min" in English, "1 小時 5 分" in Traditional Chinese; a whole hour has no minutes', () => {
-    assert.equal(tip([row('a', 'x', 'working', ago(65))]), 'Working: x 1 h 5 min')
-    assert.equal(tip([row('a', 'x', 'working', ago(65))], 'zh-Hant'), '工作中：x 1 小時 5 分')
-    assert.equal(tip([row('a', 'x', 'working', ago(120))]), 'Working: x 2 h')
-  })
-
-  test('under one minute is "under 1 min" and "不到 1 分"', () => {
-    assert.equal(tip([row('a', 'x', 'working', NOW - 59_000)]), 'Working: x under 1 min')
-    assert.equal(tip([row('a', 'x', 'working', NOW - 59_000)], 'zh-Hant'), '工作中：x 不到 1 分')
-  })
-})
-
-describe('entries', () => {
-  test('several agents in one state in one workspace: one entry, the longest time, ×2', () => {
-    const roster = [row('a', 'proj', 'working', ago(4)), row('a', 'proj', 'working', ago(12)), row('a', 'proj', 'working', ago(1))]
-    assert.equal(tip(roster), 'Working: proj 12 min ×3')
-  })
-
-  test('one waiting and one working agent in the same workspace give one entry in each part (intended)', () => {
-    const roster = [row('a', 'proj', 'waiting', ago(5)), row('a', 'proj', 'working', ago(3))]
-    assert.equal(tip(roster), 'Waiting for you: proj 5 min | Working: proj 3 min')
-  })
-
-  test('the same name in two workspaces is two entries, each with its own time', () => {
-    const roster = [row('a', 'same', 'working', ago(2)), row('b', 'same', 'working', ago(9))]
-    assert.equal(tip(roster), 'Working: same 9 min, same 2 min')
-  })
-
-  test('a name over 40 characters is cut to 40 with "…"; an emoji or a grapheme cluster is never cut inside', () => {
-    const long = 'a'.repeat(60)
-    assert.equal(shortName(long), 'a'.repeat(NAME_MAX - 1) + '…')
-    assert.equal(shortName(long).length, NAME_MAX)
-    assert.equal(shortName('x'.repeat(NAME_MAX)), 'x'.repeat(NAME_MAX), 'exactly 40 is kept')
-    // Family emoji are 8 UTF-16 units each, so the 60-unit cap (with "…") keeps 7 whole clusters, not 39.
-    const family = '👨‍👩‍👧'
-    const cut = shortName(family.repeat(45))
-    assert.equal(cut, family.repeat(7) + '…')
-    assert.equal(cut.length, 57)
-    assert.equal(tip([row('a', 'z'.repeat(50), 'working', ago(1))]), `Working: ${'z'.repeat(39)}… 1 min`)
-  })
-
-  test('emoji names come through whole', () => {
-    assert.equal(tip([row('a', '🐋 orca 🐟', 'working', ago(1))]), 'Working: 🐋 orca 🐟 1 min')
-  })
-
-  test('a missing, future or absurd start shows the name without a time', () => {
-    const missing = row('a', 'a', 'working', Number.NaN)
-    const future = row('b', 'b', 'working', NOW + 60_000)
-    const absurd = row('c', 'c', 'working', NOW - MAX_AGE_MS - 1)
-    const epoch = row('d', 'd', 'working', 1)
-    assert.equal(tip([missing]), 'Working: a')
-    assert.equal(tip([future]), 'Working: b')
-    assert.equal(tip([absurd]), 'Working: c')
-    assert.equal(tip([epoch]), 'Working: d')
-    assert.equal(tip([row('e', 'e', 'working', NOW - MAX_AGE_MS)]), 'Working: e 720 h', 'exactly the limit still has a time')
-  })
-})
-
-describe('limits', () => {
-  test('60 agents with long and emoji names: at most 256 units, whole entries only, "and N more", waiting first', () => {
-    const roster: Row[] = Array.from({ length: 60 }, (_, i) =>
-      row(`w${i}`, i % 4 === 0 ? `👨‍👩‍👧 ${'長'.repeat(38)} ${i}` : `workspace-${'n'.repeat(30)}-${i}`, i % 3 === 0 ? 'waiting' : 'working', ago(i + 1))
-    )
-    const text = tip(roster)
-    assert.ok(text.length <= 256, `${text.length} units`)
-    const match = text.match(/, and (\d+) more$/)
-    assert.ok(match, 'the last part says how many more')
-    // Names have no commas or " | ", so the shown entries are what the separators leave.
-    const body = text.slice(0, match!.index).replace('Waiting for you: ', '').replace(' | Working: ', ', ')
-    assert.equal(body.split(', ').length + Number(match![1]), 60, 'shown entries and the rest are all 60')
-    assert.ok(body.split(', ').every((entry) => /(min|h)$/.test(entry) || /under 1 min$/.test(entry)), 'every shown entry is whole, with its time')
-    // Waiting entries come first: no "Working:" before "Waiting for you:" and the waiting entries are all before the working ones.
-    assert.ok(text.startsWith('Waiting for you:'))
-    if (text.includes('Working:')) assert.ok(text.indexOf('Waiting for you:') < text.indexOf('Working:'))
-  })
-
-  test('a text that fits is not cut and has no "more"', () => {
-    const roster = [row('a', 'a', 'waiting', ago(1)), row('b', 'b', 'working', ago(2))]
-    assert.equal(tip(roster), 'Waiting for you: a 1 min | Working: b 2 min')
-  })
-
-  test('the same agent shown twice is counted once', () => {
-    const lists = [{ workspaceId: 'a', agents: [{ terminalId: 't1', state: 'working', stateStartedAt: ago(3) }, { terminalId: 't1', state: 'working', stateStartedAt: ago(3) }] }]
-    assert.equal(tip(rosterOf(lists, new Map([['a', 'proj']]))), 'Working: proj 3 min')
-  })
-})
-
-describe('what is read, and only that', () => {
-  test('titles, tasks and sessions never appear; the names come from the same read as the counts', async () => {
-    const workspaces = [
-      { id: 'ws-1', kind: 'folder', name: 'Team room', hostId: null, path: '/x', branch: null },
-      { id: 'ws-2', kind: 'worktree', name: 'feature-branch', hostId: null, path: '/y', branch: 'b' }
-    ]
-    const agents: Record<string, unknown[]> = {
-      'ws-1': [{ terminalId: 't1', title: 'SECRET-TITLE', agent: 'claude', state: 'blocked', stateStartedAt: ago(7), sessionId: 'SECRET-SESSION', task: { title: 'SECRET-TASK' } }],
-      'ws-2': [{ terminalId: 't2', title: 'SECRET-TITLE-2', agent: 'codex', state: 'working', stateStartedAt: ago(2), sessionId: null, task: null }]
+  test('all three are always shown, zeros included, in every language and in this order', () => {
+    for (const locale of LOCALES) {
+      const text = tooltipText(state(0, 0, 0), locale)
+      const T = TABLE[locale]
+      const wait = text.indexOf(T.tipWait.split('{n}')[0])
+      const work = text.indexOf(T.tipWork.split('{n}')[0])
+      const done = text.indexOf(T.tipDone.split('{n}')[0])
+      assert.ok(wait === 0 && work > wait && done > work, `${locale}: ${text}`)
+      assert.equal(text, [T.tipWait, T.tipWork, T.tipDone].map((t) => t.replace('{n}', '0')).join(T.tipSep), locale)
     }
+  })
+
+  test('the empty reading no longer says "No agents working"', () => {
+    for (const locale of LOCALES) assert.ok(!('tipNone' in TABLE[locale]), locale)
+    assert.equal(tooltipText(state(0, 0, 0), 'en'), 'Waiting on you 0 · Working 0 · Just done 0')
+  })
+
+  test('loading and unreadable give their own texts, in every language', () => {
+    for (const locale of LOCALES) {
+      assert.equal(tooltipText({ status: 'loading', working: 0, waiting: 0, done: 0, capped: false }, locale), TABLE[locale].tipLoading)
+      assert.equal(tooltipText(makeState(null, NOW), locale), TABLE[locale].tipUnreadable)
+    }
+    assert.equal(tooltipText(makeState(null, NOW), 'en'), 'Unable to read. It tries again by itself.')
+  })
+
+  test('an unknown language is English', () => {
+    assert.equal(tooltipText(state(1, 2, 3), 'xx'), 'Waiting on you 2 · Working 1 · Just done 3')
+  })
+})
+
+describe('the numbers are the bar\u2019s', () => {
+  test('a capped reading shows "+" on all three counts, as the bar does on its two', () => {
+    assert.equal(tooltipText(state(50, 1, 3, true), 'en'), 'Waiting on you 1+ · Working 50+ · Just done 3+')
+    assert.ok(statusText(makeState({ working: 50, waiting: 1, done: 3, capped: true }, NOW), 'en', 0, 'orca').endsWith('50+ working · 1+ waiting'))
+  })
+
+  test('a count above 9999 shows as "9999+" in the hover text and the bar, in every language', () => {
+    for (const locale of LOCALES) {
+      const text = tooltipText(state(12345, 10000, 9999), locale)
+      assert.ok(!text.includes('12345') && !text.includes('10000'), locale)
+      assert.equal(text.split('9999+').length - 1, 2, locale)
+      assert.ok(statusText(state(12345, 10000, 0), locale, 0, 'sauropod').includes('9999+'), locale)
+    }
+  })
+
+  test('9999 itself shows as is, and a capped 9999 as "9999+"', () => {
+    assert.equal(tooltipText(state(9999, 0, 0), 'en'), 'Waiting on you 0 · Working 9999 · Just done 0')
+    assert.equal(tooltipText(state(9999, 0, 0, true), 'en'), 'Waiting on you 0+ · Working 9999+ · Just done 0+')
+  })
+
+  test('the widest case fits 256 units in every language, with all three counts at 9999+ and capped', () => {
+    for (const locale of LOCALES) {
+      const text = tooltipText(state(99999, 99999, 99999, true), locale)
+      assert.ok(text.length <= TIP_MAX, `${locale}: ${text.length}`)
+      assert.equal(text.split('9999+').length - 1, 3, locale)
+    }
+  })
+})
+
+describe('just finished: what counts', () => {
+  const done = (minutesAgo: number, terminalId = 'd') => ({ terminalId, state: 'done', stateStartedAt: NOW - minutesAgo * MIN })
+
+  test('a done agent whose state began within the last 24 hours counts', () => {
+    assert.deepEqual(countAgents([{ workspaceId: 'ws', agents: [done(1), done(600, 'e')] }], NOW), { working: 0, waiting: 0, done: 2, capped: false })
+  })
+
+  test('exactly 24 hours counts, one millisecond more does not', () => {
+    const at = (age: number) => [{ workspaceId: 'ws', agents: [{ terminalId: 't', state: 'done', stateStartedAt: NOW - age }] }]
+    assert.equal(countAgents(at(DONE_WINDOW_MS), NOW).done, 1)
+    assert.equal(countAgents(at(DONE_WINDOW_MS + 1), NOW).done, 0)
+    assert.equal(DONE_WINDOW_MS, 24 * 60 * MIN)
+  })
+
+  test('a start in the future does not count; a missing or non-numeric start does not count', () => {
+    assert.equal(countAgents([{ workspaceId: 'ws', agents: [done(-5)] }], NOW).done, 0)
+    assert.equal(countAgents([{ workspaceId: 'ws', agents: [{ terminalId: 't', state: 'done' }] }], NOW).done, 0)
+    assert.equal(countAgents([{ workspaceId: 'ws', agents: [{ terminalId: 't', state: 'done', stateStartedAt: '1' }] }], NOW).done, 0)
+  })
+
+  test('isRecentDone: only the done state, inside the window, not in the future', () => {
+    assert.equal(isRecentDone({ state: 'working', stateStartedAt: NOW }, NOW), false)
+    assert.equal(isRecentDone({ state: 'done', stateStartedAt: NOW }, NOW), true)
+  })
+
+  test('a done agent in a bot\u2019s home never counts: there "done" only means a chat turn ended', () => {
+    const lists = [{ workspaceId: 'bot', agents: [done(1), done(2, 'e')], inBot: true }]
+    assert.deepEqual(countAgents(lists, NOW), { working: 0, waiting: 0, done: 0, capped: false })
+  })
+
+  test('a bot\u2019s working and waiting agents still count; only its done ones are left out', () => {
+    const lists = [{ workspaceId: 'bot', agents: [{ terminalId: 'w', state: 'working' }, { terminalId: 'b', state: 'blocked' }, done(1)], inBot: true }]
+    assert.deepEqual(countAgents(lists, NOW), { working: 1, waiting: 1, done: 0, capped: false })
+  })
+
+  test('the same agent in two lists counts once, the first list\u2019s place decides', () => {
+    const lists = [
+      { workspaceId: 'ws-a', agents: [done(1, 'same')] },
+      { workspaceId: 'ws-a', agents: [done(1, 'same')] }
+    ]
+    assert.equal(countAgents(lists, NOW).done, 1)
+  })
+
+  test('a path under .orca/bots/ is a bot\u2019s home, with either kind of slash, in any case', () => {
+    assert.equal(isBotPath('/home/u/.orca/bots/abc'), true)
+    assert.equal(isBotPath('C:\\Users\\u\\.orca\\bots\\abc'), true)
+    assert.equal(isBotPath('C:/Users/u/.ORCA/Bots/abc'), true)
+    assert.equal(isBotPath('/home/u/.orca/botsy/abc'), false)
+    assert.equal(isBotPath('/home/u/project/bots/abc'), false)
+    assert.equal(isBotPath('/home/u/.orca/bots'), false)
+    assert.equal(isBotPath(undefined), false)
+  })
+})
+
+describe('just finished: what the reader reads (no new calls)', () => {
+  // Real clock: the reader measures the 24 hours from Date.now().
+  const ago = (minutes: number) => Date.now() - minutes * MIN
+  const fleet = (workspaces: unknown[], agents: Record<string, unknown[]>) => {
+    const calls: string[] = []
     const call = async (method: string, params?: { workspaceId?: string }) => {
-      if (method === 'workspace.list') return { workspaces, truncated: false }
+      calls.push(method + (params?.workspaceId ? `:${params.workspaceId}` : ''))
+      if (method === 'workspace.list') return { workspaces, truncated: false, statusTruncated: false }
       if (method === 'agents.list') return { agents: agents[params!.workspaceId!] }
       throw new Error(method)
     }
-    const read = createReader({ call: call as never, isLocal: (r: { hostId: string | null }) => r.hostId === null })
-    const counts = await read(null)
-    assert.deepEqual(counts, { working: 1, waiting: 1, capped: false })
-    const text = tooltipText('ok', read.roster(), 'en', NOW)
-    assert.equal(text, 'Waiting for you: Team room 7 min | Working: feature-branch 2 min')
-    assert.ok(!text.includes('SECRET'), text)
-    // A rename is seen with the next read, from the same list: no other call is made for it.
-    workspaces[1].name = 'renamed'
-    await read({ all: true, ids: [] })
-    assert.equal(tooltipText('ok', read.roster(), 'en', NOW), 'Waiting for you: Team room 7 min | Working: renamed 2 min')
+    return { call, calls }
+  }
+  const row = (id: string, path: string, status: string) => ({ id, kind: 'worktree', hostId: 'local', path, status: { state: status, terminalCount: 0 } })
+
+  test('a done agent in a working workspace counts; the counts come from the same read', async () => {
+    const f = fleet([row('ws-1', '/p/one', 'working')], { 'ws-1': [{ terminalId: 't1', state: 'working', stateStartedAt: ago(1) }, { terminalId: 't2', state: 'done', stateStartedAt: ago(30) }] })
+    const counts = await createReader({ call: f.call as never })(null)
+    assert.deepEqual(counts, { working: 1, waiting: 0, done: 1, capped: false })
+    assert.equal(tooltipText(makeState(counts, Date.now()), 'en'), 'Waiting on you 0 · Working 1 · Just done 1')
+  })
+
+  test('a done agent in a bot\u2019s home is not counted, and its working sibling still is', async () => {
+    const f = fleet([row('bot-1', '/home/u/.orca/bots/x', 'working')], {
+      'bot-1': [{ terminalId: 't1', state: 'working', stateStartedAt: ago(1) }, { terminalId: 't2', state: 'done', stateStartedAt: ago(30) }]
+    })
+    const counts = await createReader({ call: f.call as never })(null)
+    assert.deepEqual(counts, { working: 1, waiting: 0, done: 0, capped: false })
+  })
+
+  test('a done agent in an inactive workspace is not read, so it is not counted (the known gap; see README)', async () => {
+    const f = fleet([row('ws-old', '/p/old', 'inactive')], { 'ws-old': [{ terminalId: 't1', state: 'done', stateStartedAt: ago(5) }] })
+    const counts = await createReader({ call: f.call as never })(null)
+    assert.deepEqual(counts, { working: 0, waiting: 0, done: 0, capped: false })
+    assert.deepEqual(f.calls, ['workspace.list'], 'no agents.list call for an inactive workspace')
+  })
+
+  test('what is kept is the three fields of each agent row, and no name, path or title', async () => {
+    const f = fleet(
+      [{ id: 'ws-1', kind: 'folder', name: 'SECRET-NAME', hostId: null, path: '/x/.orca/bots/SECRET', branch: null, status: { state: 'working', terminalCount: 0 } }],
+      { 'ws-1': [{ terminalId: 't1', title: 'SECRET-TITLE', agent: 'claude', state: 'blocked', stateStartedAt: ago(1), sessionId: 'SECRET-SESSION', task: { title: 'SECRET-TASK' } }] }
+    )
+    const read = createReader({ call: f.call as never, isLocal: (r: { hostId: string | null }) => r.hostId === null })
+    assert.deepEqual(await read(null), { working: 0, waiting: 1, done: 0, capped: false })
+    const kept = JSON.stringify(read.kept())
+    assert.deepEqual(Object.keys(read.kept()[0].agents[0]).sort(), ['state', 'stateStartedAt', 'terminalId'])
+    for (const secret of ['SECRET-NAME', 'SECRET-TITLE', 'SECRET-SESSION', 'SECRET-TASK', '/x/.orca']) assert.ok(!kept.includes(secret), secret)
   })
 })

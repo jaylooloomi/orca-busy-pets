@@ -4,7 +4,7 @@
 // only for workspaces still counted (see the reader). The pets themselves are in pets.js.
 
 import { DEFAULT_PET, PETS } from './pets.js'
-import { TABLE, pluralForm } from './i18n.js'
+import { TABLE } from './i18n.js'
 
 /** `agents.list` returns at most this many rows per workspace and does not say when it cut
  *  (stablyai/orca plugin-workspace-projection.ts, PLUGIN_AGENT_LIST_LIMIT = 50). */
@@ -67,21 +67,48 @@ export function animationFor(working) {
   return 'sprint'
 }
 
+//** A "just finished" agent: done, its state began no more than this long ago, and not in the future. */
+export const DONE_WINDOW_MS = 24 * 60 * 60 * 1000
+
+/**
+ * Whether a workspace path is inside a bot's home, `.orca/bots/` (Orca's bot home, bot-home.ts). An agent there
+ * that is done only means a chat turn ended, so it is never counted as just finished. Either kind of slash, any case.
+ */
+export function isBotPath(path) {
+  return typeof path === 'string' && /(^|\/)\.orca\/bots\//i.test(path.replace(/\\/g, '/'))
+}
+
+/** Whether a row is done and its state began within DONE_WINDOW_MS before `now`, and not after it. */
+export function isRecentDone(agent, now) {
+  const started = agent.stateStartedAt
+  return (
+    agent.state === 'done' &&
+    typeof started === 'number' &&
+    Number.isFinite(started) &&
+    started <= now &&
+    now - started <= DONE_WINDOW_MS
+  )
+}
+
 /**
  * Adds up the agent lists of several workspaces.
- * @param {{ workspaceId: string, agents: { terminalId: string | null, state: string }[] }[]} lists
- *   one entry per local workspace, as `agents.list({ workspaceId })` answered it.
- * @returns {{ working: number, waiting: number, capped: boolean }}
- *   `working` counts state "working"; `waiting` counts "blocked" and "waiting" (both need a person).
- *   "done" and unknown states are not counted. An agent that shows up twice is counted once.
+ * @param {{ workspaceId: string, agents: { terminalId: string | null, state: string, stateStartedAt?: number }[], inBot?: boolean }[]} lists
+ *   one entry per local workspace, as `agents.list({ workspaceId })` answered it. `inBot` is true when the
+ *   workspace's path is inside a bot's home (isBotPath).
+ * @param {number} now ms since the epoch; the "just finished" window is measured from it.
+ * @returns {{ working: number, waiting: number, done: number, capped: boolean }}
+ *   `working` counts state "working"; `waiting` counts "blocked" and "waiting" (both need a person); `done` counts
+ *   the agents isRecentDone and not in a bot's home. Other states and unknown states are not counted. An agent that
+ *   shows up twice is counted once.
  *   `capped` is true when a workspace returned the full cap, so the real total may be higher.
  *   Done rows fill that cap too: agents.list cannot filter by state, so a full list of done rows
  *   could hide a live one. Workspaces Orca reports as "inactive" are never read, so they never cap.
  */
-export function countAgents(lists) {
+export function countAgents(lists, now = Date.now()) {
   const seen = new Set()
   let working = 0
   let waiting = 0
+  let done = 0
   let capped = false
   for (const list of lists) {
     if (list.agents.length >= AGENT_LIST_CAP) capped = true
@@ -92,47 +119,27 @@ export function countAgents(lists) {
       seen.add(key)
       if (agent.state === 'working') working += 1
       else if (agent.state === 'blocked' || agent.state === 'waiting') waiting += 1
+      else if (list.inBot !== true && isRecentDone(agent, now)) done += 1
     })
   }
-  return { working, waiting, capped }
-}
-
-/**
- * The agents `countAgents` counts, one row each, with what the hover text names: the workspace name and when
- * the agent's state began (`stateStartedAt`). Same rules and same de-duplication as countAgents, so the hover
- * text and the counts come from the same rows. `names` maps a workspace id to its name.
- * @returns {{ workspaceId: string, name: string, group: 'working' | 'waiting', startedAt: number }[]}
- */
-export function rosterOf(lists, names) {
-  const seen = new Set()
-  const roster = []
-  for (const list of lists) {
-    list.agents.forEach((agent, index) => {
-      const key = agent.terminalId ?? `${list.workspaceId}#${index}`
-      if (seen.has(key)) return
-      seen.add(key)
-      const group = agent.state === 'working' ? 'working' : agent.state === 'blocked' || agent.state === 'waiting' ? 'waiting' : null
-      if (group === null) return
-      roster.push({ workspaceId: list.workspaceId, name: names.get(list.workspaceId) ?? '', group, startedAt: agent.stateStartedAt })
-    })
-  }
-  return roster
+  return { working, waiting, done, capped }
 }
 
 /**
  * The state the worker publishes. A read failure yields status "error" and no counts, so the
  * status bar can say "unable to read" and never show 0.
- * @param {{ working: number, waiting: number, capped: boolean } | null} counts null when unreadable
+ * @param {{ working: number, waiting: number, done: number, capped: boolean } | null} counts null when unreadable
  * @param {number} updatedAt ms since the epoch
  */
 export function makeState(counts, updatedAt) {
   if (!counts) {
-    return { status: 'error', working: 0, waiting: 0, capped: false, animation: 'sleep', updatedAt }
+    return { status: 'error', working: 0, waiting: 0, done: 0, capped: false, animation: 'sleep', updatedAt }
   }
   return {
     status: 'ok',
     working: counts.working,
     waiting: counts.waiting,
+    done: counts.done,
     capped: counts.capped === true,
     animation: animationFor(counts.working),
     updatedAt
@@ -247,7 +254,6 @@ function asRequest(request) {
  */
 export function createReader({ call, isLocal = isLocalRow, attempts = 2 }) {
   const cache = new Map()
-  let lastRoster = []
   // Calls not yet answered, with the time they were issued. A timed-out call is not cancelled, so it
   // keeps its slot until Orca answers it or TIMING.abandonAfterMs has passed (review L3).
   const pendingCalls = new Set()
@@ -304,6 +310,8 @@ export function createReader({ call, isLocal = isLocalRow, attempts = 2 }) {
     if (listed.truncated) throw UNREADABLE
     const hasStatus = 'statusTruncated' in listed
     const listedIds = new Set(listed.workspaces.map((ws) => ws.id))
+    // Workspaces whose path is inside a bot's home: their done agents never count as just finished (countAgents).
+    const botOf = new Set(listed.workspaces.filter((ws) => isBotPath(ws.path)).map((ws) => ws.id))
     // An event id that no listed workspace has cannot be placed: read every candidate instead (F1).
     const unplaced = [...request.ids].some((id) => !listedIds.has(id))
     const full = request.all || unplaced
@@ -332,8 +340,7 @@ export function createReader({ call, isLocal = isLocalRow, attempts = 2 }) {
     // Only the three fields the plugin uses are kept: never title, task or session id.
     toRead.forEach((ws, i) => cache.set(ws.id, answers[i].agents.map(keepAgent)))
     const lists = counted.map((ws) => ({ workspaceId: ws.id, agents: cache.get(ws.id) }))
-    lastRoster = rosterOf(lists, new Map(counted.map((ws) => [ws.id, ws.name])))
-    return countAgents(lists)
+    return countAgents(lists.map((list) => ({ ...list, inBot: botOf.has(list.workspaceId) })))
   }
 
   async function read(request = null) {
@@ -350,16 +357,12 @@ export function createReader({ call, isLocal = isLocalRow, attempts = 2 }) {
     }
     // Forget what was cached: the next read starts from Orca's answers again.
     cache.clear()
-    lastRoster = []
     return null
   }
 
   read.backoffLeftMs = () => Math.max(0, backoffUntil - performance.now())
   // What is kept between reads, for the tests: each workspace's agent rows with the kept fields only.
   read.kept = () => [...cache].map(([workspaceId, agents]) => ({ workspaceId, agents }))
-  // The roster of the last read that answered (empty after a failed one). Reads run one at a time, so a caller
-  // that asks right after `read` resolves gets that read's roster.
-  read.roster = () => lastRoster
   return read
 }
 
@@ -443,6 +446,14 @@ function fill(template, values) {
 }
 
 /**
+ * A count as the bar and the hover text show it: "+" when the total is a minimum (capped), and "9999+" above
+ * 9999, so the text stays within the status bar's 64 units.
+ */
+function countShown(value, capped) {
+  return value > 9999 ? '9999+' : `${value}${capped ? '+' : ''}`
+}
+
+/**
  * Status bar label. Loading and unreadable texts are plain, in the locale's words. An ok reading shows the
  * pet's track (at `position`) and the counts. The plugin name is in the loading and unreadable texts only;
  * the hover text (tooltipText) says what is going on. "loading" says loading, not unreadable (review L2).
@@ -451,128 +462,28 @@ export function statusText(state, locale = 'en', position = 0, petId = DEFAULT_P
   const T = TABLE[locale] ?? TABLE.en
   if (state.status === 'loading') return T.loading
   if (state.status !== 'ok') return T.unreadable
-  const plus = state.capped ? '+' : ''
-  // A count above 9999 shows as "9999+", so the text stays within the status bar's 64 units.
-  const shown = (value) => (value > 9999 ? '9999+' : `${value}${plus}`)
-  const counts = fill(T.count, { n: shown(state.working), m: shown(state.waiting) })
+  const counts = fill(T.count, { n: countShown(state.working, state.capped), m: countShown(state.waiting, state.capped) })
   return `${catTrack(position, petId)} ${counts}`
 }
 
-/** The most UTF-16 units the hover text may have (Orca's limit). Whole entries only. */
+/** The most UTF-16 units the hover text may have (Orca's limit). */
 export const TIP_MAX = 256
-/** A name longer than this many characters is cut, with "…" as its last character. */
-export const NAME_MAX = 40
-/** A start time older than this is absurd: the name is shown without a time. */
-export const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000
-
-const graphemes = typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null
-
-/** The same cut in UTF-16 units (the text's own measure), "…" included. At least one entry always fits in TIP_MAX. */
-export const NAME_MAX_UNITS = 60
-/** Orca's clean-up of plugin display text (safePluginDisplayText, shared/plugins/manifest/plugin-display-text.js). */
-const LINE_BREAKS = /[\t\n\v\f\r\u0085\u2028\u2029]+/g
-const UNSAFE_DISPLAY = /(?![\u200c\u200d])[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/gu
 
 /**
- * A workspace name as Orca shows it: line breaks become spaces, control, format, surrogate and line/paragraph
- * separator characters are removed (ZWJ and ZWNJ stay), runs of spaces become one, and the ends are trimmed.
- * "" when nothing is left: the caller shows the unnamed placeholder.
+ * The hover text. An ok reading gives three counts, always all three, zeros included, in this order: waiting for
+ * you (blocked or waiting), working, and just finished (done within DONE_WINDOW_MS, not in a bot's home). The
+ * numbers are the bar's (countShown). No names and no times. Loading and unreadable give their own texts.
+ * @param {{ status: string, working: number, waiting: number, done: number, capped: boolean }} state
  */
-export function cleanName(name) {
-  return String(name ?? '').replace(LINE_BREAKS, ' ').replace(UNSAFE_DISPLAY, '').replace(/\s+/g, ' ').trim()
-}
-
-/**
- * The name, or the name cut to NAME_MAX characters and NAME_MAX_UNITS units, with "…" when cut. Whole grapheme
- * clusters while they fit; if the first one alone is too long, whole code points (never half a surrogate pair).
- */
-export function shortName(name) {
-  const parts = graphemes ? [...graphemes.segment(name)].map((s) => s.segment) : [...name]
-  if (parts.length <= NAME_MAX && name.length <= NAME_MAX_UNITS) return name
-  let out = ''
-  let count = 0
-  for (const part of parts) {
-    if (count + 1 > NAME_MAX - 1 || out.length + part.length > NAME_MAX_UNITS - 1) break
-    out += part
-    count += 1
-  }
-  if (out === '') {
-    for (const codePoint of name) {
-      if (out.length + codePoint.length > NAME_MAX_UNITS - 1) break
-      out += codePoint
-    }
-  }
-  return out + '…'
-}
-
-/** A state start the hover text may show: a finite time, not in the future and not older than MAX_AGE_MS. */
-function plausibleStart(startedAt, now) {
-  return typeof startedAt === 'number' && Number.isFinite(startedAt) && startedAt <= now && now - startedAt <= MAX_AGE_MS
-}
-
-/** How long ago, in the locale's words: "under 1 min", "5 min", "1 h 5 min". Plural forms via Intl.PluralRules. */
-function durationText(ms, T, locale) {
-  if (ms < 60_000) return T.under
-  const minutes = Math.floor(ms / 60_000)
-  if (minutes < 60) return fill(T.durOne, { n: minutes, u: pluralForm(T.minute, minutes, locale) })
-  const hours = Math.floor(minutes / 60)
-  const rest = minutes % 60
-  if (rest === 0) return fill(T.durOne, { n: hours, u: pluralForm(T.hour, hours, locale) })
-  return fill(T.durHm, {
-    h: hours,
-    hu: pluralForm(T.hour, hours, locale),
-    m: rest,
-    mu: pluralForm(T.minute, rest, locale)
-  })
-}
-
-/**
- * The hover text: who waits for you, then who is working, by workspace name and how long each has been in
- * its state. `roster` is the agents of the newest reading (rosterOf). Agents of one state in one workspace are
- * one entry, with the longest time and "×N". Waiting comes first and each part is longest first. When the
- * text would be longer than TIP_MAX, the last entries are left out and "and N more" says how many.
- * No agent in either state: "No agents working". `status` other than ok gives the loading or unreadable text.
- */
-export function tooltipText(status, roster, locale = 'en', now = Date.now()) {
+export function tooltipText(state, locale = 'en') {
   const T = TABLE[locale] ?? TABLE.en
-  if (status === 'loading') return T.tipLoading
-  if (status !== 'ok') return T.tipUnreadable
-  const groups = new Map()
-  for (const agent of roster) {
-    const key = `${agent.group}\u0000${agent.workspaceId}`
-    let group = groups.get(key)
-    if (!group) groups.set(key, (group = { group: agent.group, name: agent.name, count: 0, since: null }))
-    group.count += 1
-    if (plausibleStart(agent.startedAt, now) && (group.since === null || agent.startedAt < group.since)) group.since = agent.startedAt
-  }
-  // Longest first; an entry with no usable time goes last.
-  const elapsed = (g) => (g.since === null ? -Infinity : now - g.since)
-  const longestFirst = (x, y) => (elapsed(x) === elapsed(y) ? 0 : elapsed(x) < elapsed(y) ? 1 : -1)
-  const all = [...groups.values()]
-  const waiting = all.filter((g) => g.group === 'waiting').sort(longestFirst)
-  const working = all.filter((g) => g.group === 'working').sort(longestFirst)
-  const entries = [...waiting, ...working].map((g) => {
-    const cleaned = cleanName(g.name)
-    const name = shortName(cleaned === '' ? T.unnamed : cleaned)
-    const text = g.since === null ? name : `${name} ${durationText(now - g.since, T, locale)}`
-    return { part: g.group, text: g.count > 1 ? `${text} ×${g.count}` : text }
-  })
-  if (entries.length === 0) return T.tipNone
-  const render = (k) => {
-    const shown = entries.slice(0, k)
-    const parts = []
-    const waits = shown.filter((e) => e.part === 'waiting').map((e) => e.text)
-    const works = shown.filter((e) => e.part === 'working').map((e) => e.text)
-    if (waits.length) parts.push(T.waitLabel + waits.join(T.entrySep))
-    if (works.length) parts.push(T.workLabel + works.join(T.entrySep))
-    const text = parts.join(T.partSep)
-    return k < entries.length ? text + T.entrySep + fill(T.more, { n: entries.length - k }) : text
-  }
-  for (let k = entries.length; k >= 1; k--) {
-    const text = render(k)
-    if (text.length <= TIP_MAX) return text
-  }
-  return fill(T.more, { n: entries.length })
+  if (state.status === 'loading') return T.tipLoading
+  if (state.status !== 'ok') return T.tipUnreadable
+  return [
+    fill(T.tipWait, { n: countShown(state.waiting, state.capped) }),
+    fill(T.tipWork, { n: countShown(state.working, state.capped) }),
+    fill(T.tipDone, { n: countShown(state.done, state.capped) })
+  ].join(T.tipSep)
 }
 
 /** The retryAfterMs a rate-limited host call gives, or null when it gives none. */

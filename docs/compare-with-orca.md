@@ -93,3 +93,33 @@ Note: the snapshot has no blocked or waiting agents, so the waiting path is chec
 and the unit tests, not by live data.
 
 Fourth round (after the L4 revert, folder rows answered with hostId null): 3 live runs over 76 local rows, 0 remote; visible working 8, waiting 0, done 65; all 3 agree. The synthetic fixture agrees too. This comparison cannot test the host rule: worktree ps fills in the host, so the agreement says nothing about folder hosts.
+
+## Just finished: the third count
+
+The tool also compares the "just finished" count: done agents whose state began within the last 24 hours,
+not in a bot's home (a path under `.orca/bots/`). The tool works this out from the rows itself, with its
+own copy of the rule, and compares it with the reader's count. The rule is the same as `src/busy-logic.js`.
+
+A live run (`node tools/compare-with-orca.mjs --runs 3 --gap-ms 5000`, counts only, three runs, same numbers
+each time; the owner's machine, 77 local workspaces):
+
+- Working and waiting: the reader's counts agree with Orca's rows in every run (working 6, waiting 0).
+- Just finished, in the workspaces the reader reads (`workspaceStatus` not `inactive`): the reader's 3 agree
+  with the rule's 3.
+- Just finished, in inactive workspaces: 15. The reader does not read those, so they are not counted. The
+  rule gives 3 + 15 = 18; the plugin shows 3.
+- Just finished, in bot homes: 21. Left out on purpose.
+
+Why the 15 are missed: the reader reads a workspace only when Orca's status for it is not `inactive`, or when an
+event names it. A done agent does not make its workspace active, so it stays out of the reads. An event for the
+done transition does name the workspace, so the count is right for agents that finished while the worker was
+running; the reader drops the workspace again at the next full read. The likely reason for the 15 is that they
+finished before the worker started reading, or their event did not reach it. That was not checked live.
+
+What it would cost to include them (not done; the owner decides):
+
+- Reading each inactive workspace on every full read: one `agents.list` per inactive workspace, 71 on this
+  machine. That is about 140 a minute at the 30 s idle reconcile and about 850 a minute at the 5 s active one.
+- One read of the inactive workspaces when the worker starts, and then keeping the workspaces that have a
+  just-finished agent in the cache until that agent is 24 hours old (no new calls after the start, and done
+  transitions keep arriving as events; not verified live). About 71 calls once per start.

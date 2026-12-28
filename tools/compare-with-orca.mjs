@@ -1,6 +1,6 @@
 // Read-only comparison (not part of the plugin). Runs the plugin's own reader (src/busy-logic.js)
 // over `orca worktree ps --json` data through a small adapter, then prints only counts beside
-// Orca's own agent states. It prints no workspace names, ids, paths, titles or prompts.
+// Orca's own agent states: working, waiting and just finished (done within 24 hours, not in a bot's home). It prints no workspace names, ids, paths, titles or prompts.
 //
 // Usage:
 //   node tools/compare-with-orca.mjs                 run `orca worktree ps --json` now (read-only)
@@ -34,6 +34,12 @@ function moduleUrl(file) {
   return `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`
 }
 const logic = await import(moduleUrl(path.join(root, 'src', 'busy-logic.js')))
+
+// The just-finished rule, written out again here so the check does not reuse the reader's own helpers.
+const DAY_MS = 24 * 60 * 60 * 1000
+const botHomePath = (p) => /(^|\/)\.orca\/bots\//i.test(String(p ?? '').replace(/\\/g, '/'))
+const justFinished = (agent, now) =>
+  agent.state === 'done' && typeof agent.stateStartedAt === 'number' && agent.stateStartedAt <= now && now - agent.stateStartedAt <= DAY_MS
 
 function loadWorktreePs() {
   if (inputFile) return JSON.parse(fs.readFileSync(inputFile, 'utf8'))
@@ -69,6 +75,7 @@ function adapter(result) {
       return {
         workspaces: rows.map((row) => ({
           id: listedIdOf(row),
+          path: row.path ?? '',
           // Folder rows: workspace.list reports executionHostId ?? null, so null (worktree ps fills in "local",
           // which would hide the difference; the adapter cannot verify the host of a folder).
           hostId: isFolderRow(row) ? null : (row.hostId ?? null),
@@ -112,6 +119,11 @@ function orcaSide(result) {
   let waitingVisible = 0
   // Agents the gate skips on purpose: working or waiting rows in an "inactive" workspace.
   let hiddenByGate = 0
+  // Just finished (done within 24 hours, not in a bot's home): the reader sees only the visible ones.
+  const now = Date.now()
+  let doneVisible = 0
+  let doneInactive = 0
+  let doneInBotHome = 0
   for (const row of rows) {
     workspaceStatus[row.status] = (workspaceStatus[row.status] ?? 0) + 1
     for (const agent of row.agents ?? []) {
@@ -124,6 +136,11 @@ function orcaSide(result) {
         if (working) workingVisible += 1
         if (waiting) waitingVisible += 1
       }
+      if (justFinished(agent, now)) {
+        if (botHomePath(row.path)) doneInBotHome += 1
+        else if (row.status === 'inactive') doneInactive += 1
+        else doneVisible += 1
+      }
     }
   }
   return {
@@ -133,7 +150,10 @@ function orcaSide(result) {
     workingVisible,
     waitingVisible,
     workspaceStatus,
-    hiddenByGate
+    hiddenByGate,
+    doneVisible,
+    doneInactive,
+    doneInBotHome
   }
 }
 
@@ -145,16 +165,19 @@ async function oneRun(index) {
   const plugin = logic.makeState(counts, Date.now())
   const orca = orcaSide(result)
   // Agreement is checked against what the plugin is able to see (non-inactive workspaces).
-  const agree = plugin.status === 'ok' && plugin.working === orca.workingVisible && plugin.waiting === orca.waitingVisible
+  const agree = plugin.status === 'ok' && plugin.working === orca.workingVisible && plugin.waiting === orca.waitingVisible && plugin.done === orca.doneVisible
   return {
     run: index,
-    plugin: { status: plugin.status, working: plugin.working, waiting: plugin.waiting, capped: plugin.capped, agentsListCalls: ad.agentCalls() },
+    plugin: { status: plugin.status, working: plugin.working, waiting: plugin.waiting, done: plugin.done, capped: plugin.capped, agentsListCalls: ad.agentCalls() },
     orca: {
       localWorkspaces: orca.localWorkspaces,
       remoteExcluded: orca.remoteWorkspacesExcluded,
       workingInVisibleWorkspaces: orca.workingVisible,
       waitingInVisibleWorkspaces: orca.waitingVisible,
       doneAgents: orca.agentStates.done ?? 0,
+      justFinishedInVisibleWorkspaces: orca.doneVisible,
+      justFinishedInInactiveWorkspaces: orca.doneInactive,
+      justFinishedInBotHomes: orca.doneInBotHome,
       workspaceStatus: orca.workspaceStatus,
       workingOrWaitingHiddenByGate: orca.hiddenByGate
     },
@@ -170,5 +193,5 @@ for (let i = 1; i <= runs; i++) {
   if (i < runs) await new Promise((resolve) => setTimeout(resolve, gapMs))
 }
 const allAgree = results.every((r) => r.agree)
-console.log(`agree on working and waiting in ${results.filter((r) => r.agree).length}/${results.length} runs`)
+console.log(`agree on working, waiting and just finished in ${results.filter((r) => r.agree).length}/${results.length} runs`)
 process.exitCode = allAgree ? 0 : 1

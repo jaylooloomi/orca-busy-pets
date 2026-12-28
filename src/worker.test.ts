@@ -576,7 +576,7 @@ test('a pet step carries the newest hover text too: every step is a whole state,
     await firstReading(s.worker)
     await wait(3200)
     assert.ok(bar.log.length >= 3, `steps went out: ${bar.log.length}`)
-    assert.ok(bar.log.every((call) => call.params.tooltip === 'Working: synthetic-raw-a'), 'every call carries the hover text')
+    assert.ok(bar.log.every((call) => call.params.tooltip === 'Waiting on you 0 · Working 1 · Just done 0'), 'every call carries the hover text')
   } finally {
     await s.close()
   }
@@ -611,9 +611,9 @@ test('every send names the newest state, and carries its hover text', async () =
     assert.ok(bar.log.length >= 2)
     // Every call carries the hover text of its own state: one working agent, then two in one workspace ("×2").
     // The start is the fixture's epoch, so no time is shown.
-    assert.equal(bar.log[0].params.tooltip, 'Working: synthetic-raw-a', 'the first send names the one working agent')
+    assert.equal(bar.log[0].params.tooltip, 'Waiting on you 0 · Working 1 · Just done 0', 'the first send names the one working agent')
     assert.ok(bar.log.every((call) => call.params.tooltip !== undefined), 'no call leaves the hover text out')
-    assert.equal(bar.log.at(-1)!.params.tooltip, 'Working: synthetic-raw-a ×2')
+    assert.equal(bar.log.at(-1)!.params.tooltip, 'Waiting on you 0 · Working 2 · Just done 0')
     assert.ok(bar.log.at(-1)!.params.text.endsWith('2 working · 0 waiting'), `newest: ${bar.log.at(-1)!.params.text}`)
   } finally {
     await s.close()

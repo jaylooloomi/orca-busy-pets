@@ -9,9 +9,9 @@ import { createFleet, pane, type WorkspaceSpec } from './test-fixtures'
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 const A: WorkspaceSpec = { raw: 'raw-a', identityKey: 'key-a' }
 const quiet = { activeReconcileMs: 60_000, idleReconcileMs: 60_000, watchdogMs: 60_000 }
-const IDLE = 'No agents working'
-const WAITING = 'Waiting for you: synthetic-raw-a'
-const WORKING = 'Working: synthetic-raw-a'
+const IDLE = 'Waiting on you 0 · Working 0 · Just done 0'
+const WAITING = 'Waiting on you 1 · Working 0 · Just done 0'
+const WORKING = 'Waiting on you 0 · Working 1 · Just done 0'
 
 type Call = { text: string; tooltip: string | undefined; t: number }
 
@@ -107,7 +107,7 @@ for (const kind of ['idle', 'working'] as const) {
   }
 }
 
-test('a change of hover text alone is sent with no pet moving: a workspace renamed while one agent waits', async () => {
+test('names are not in the hover text: a workspace renamed while one agent waits sends nothing', async () => {
   const fleet = createFleet([A], { 'raw-a': 'active' })
   fleet.setAgents('raw-a', [pane('b', 'blocked')])
   let label = 'synthetic-raw-a'
@@ -123,10 +123,10 @@ test('a change of hover text alone is sent with no pet moving: a workspace renam
     const before = o.calls.length
     label = 'renamed'
     void worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'blocked') as never)
-    for (let i = 0; i < 100 && o.calls.length === before; i++) await wait(10)
-    assert.ok(o.calls.length > before, 'the rename is sent although the counts, the text and the tone are unchanged')
-    assert.equal(o.calls.at(-1)!.tooltip, 'Waiting for you: renamed')
-    assert.equal(o.calls.at(-1)!.text, o.calls[before - 1].text, 'the bar text is the same')
+    await wait(400)
+    assert.equal(o.calls.length, before, 'a rename changes neither the counts nor the hover text, so nothing is sent')
+    assert.equal(o.orcaTip.value, WAITING)
+    assert.ok(!o.orcaTip.value?.includes('renamed'), 'no workspace name in the hover text')
   } finally {
     await worker.deactivate()
   }
