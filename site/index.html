@@ -27,6 +27,8 @@ h1{font-size:clamp(34px,5vw,72px);line-height:1.15;letter-spacing:-.052em;text-w
 :lang(zh-Hant) h1{letter-spacing:-.035em}
 em{font-style:normal;color:var(--blue)}
 p{color:var(--muted);text-wrap:pretty}
+header p span{display:inline-block}
+header p span:first-child{display:block}
 header p{margin:18px auto 0;max-width:680px;font-size:20px;text-wrap:balance}
 article{border:1px solid var(--line);border-radius:26px;box-shadow:0 12px 32px #073e5a0c}
 .scene{background:var(--sea);border-radius:25px 25px 0 0;padding:18px 3% 24px;text-align:center}
@@ -35,14 +37,14 @@ article{border:1px solid var(--line);border-radius:26px;box-shadow:0 12px 32px #
 #ocean{width:100%;height:auto;display:block;margin:8px auto}
 #counts{font-size:clamp(22px,3vw,36px);font-weight:700;letter-spacing:-.03em}
 .alert .scene,.alert #bar{background:var(--gold);color:var(--warn)}
-#bar{background:#103955;color:#edfaff;padding:9px 0;font:14px/1.5 Consolas,monospace}
+#bar{background:#103955;color:#edfaff;padding:9px 0;font-size:14px;line-height:1.5}
 #track{display:inline-block;margin-right:8px}
 [data-tip]:is(:hover,:focus-visible)::after{content:attr(data-tip);position:absolute;left:50%;transform:translateX(-50%);bottom:88%;background:#051824;color:white;font:14px/1.6 system-ui;padding:8px 12px;border-radius:9px;width:max-content;max-width:94%;z-index:1}
 .tools{padding:23px 4% 28px;gap:7%;font-weight:600}
 .scale{flex:1}
 input{margin:0;accent-color:var(--button)}
 input[type=range]{width:100%;height:34px;display:block}
-.ticks{display:flex;justify-content:space-between;font:13px monospace;color:var(--muted)}
+.ticks{display:flex;justify-content:space-between;font-size:13px;color:var(--muted)}
 .ticks span{width:20px;text-align:center}
 input[role=switch]{appearance:none;background:var(--muted);border-radius:30px;padding:4px;width:50px}
 input[role=switch]:before{content:"";display:block;background:white;width:21px;height:21px;border-radius:50%}
@@ -57,6 +59,7 @@ h2{font-size:clamp(27px,3vw,38px);letter-spacing:-.035em;margin-bottom:10px;line
 .pair{align-items:start;gap:6%}
 .pair>div{flex:1}
 h3{margin:12px 0 5px}
+code,.ticks,#bar{font-family:"Cascadia Mono",Consolas,Menlo,monospace;font-variant-numeric:tabular-nums}
 code{overflow-wrap:anywhere}
 ol{padding-left:26px}
 li{margin:12px 0}
@@ -72,6 +75,7 @@ nav .row{gap:5px}
 .cta{padding:7px 12px}
 header{margin:34px auto 26px}
 header p{font-size:17px}
+header p span{display:block}
 h1 em{display:block}
 .scene{padding:14px 10px 18px}
 .row,small{font-size:13px}
@@ -110,7 +114,7 @@ footer{flex-wrap:wrap}
 <main>
 <header>
 <h1 data-zh="Agent 有多忙？<em>一眼就知道</em>">Busy agents. <em>One glance.</em></h1>
-<p data-zh="同時跑很多 Agent，不用切換畫面。看看 Orca 底部的寵物，就知道有幾個在忙、誰在等你回覆。">See how many agents are working and whether anyone needs you, right in Orca’s status bar. No switching screens.</p>
+<p data-zh="<span>同時跑很多 Agent，不用切換畫面。</span><span>看看 Orca 底部的寵物，</span><span>就知道有幾個在忙、有沒有人在等你。</span>">See how many agents are working and whether anyone needs you, right in Orca’s status bar. No switching screens.</p>
 </header>
 <article>
 <div class="scene">
@@ -171,7 +175,7 @@ footer{flex-wrap:wrap}
       </ul></details>
 </section>
 </main>
-<footer><span data-zh="第三方外掛，非 Orca 官方產品。">Independent plugin. Not an official Orca product.</span><a id="docs" data-zh="GitHub 說明文件 ↗">GitHub README ↗</a></footer>
+<footer><strong data-zh="第一版 · 尚無授權條款">First version · No license yet</strong><span data-zh="第三方外掛，非 Orca 官方產品。">Independent plugin. Not an official Orca product.</span><a id="docs" data-zh="GitHub 說明文件 ↗">GitHub README ↗</a></footer>
 <script id="track-rules">
 // Rules copied from src/busy-logic.js and src/pets.js. site/tests/track.test.mjs checks that they agree.
 var PETS = {
