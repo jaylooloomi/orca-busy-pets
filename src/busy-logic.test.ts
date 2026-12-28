@@ -8,8 +8,7 @@ import {
   animationFor,
   catStepMs,
   catTrack,
-  framePauseFor,
-  fullPauseFor,
+  writerPauseFor,
   nextCatPosition,
   countAgents,
   createCoalescer,
@@ -829,38 +828,32 @@ describe('status bar cat: speed and stillness', () => {
   })
 })
 
-describe('status bar cat: failed frames', () => {
-  test('a failure pauses for the backoff, which doubles up to its cap', () => {
-    const base = TIMING.frameBackoffBaseMs
-    const first = framePauseFor(new Error('synthetic'), base)
-    assert.equal(first.pauseMs, base)
-    assert.equal(first.backoffMs, Math.min(base * 2, TIMING.frameBackoffMaxMs))
-    const capped = framePauseFor(new Error('synthetic'), TIMING.frameBackoffMaxMs)
-    assert.equal(capped.pauseMs, TIMING.frameBackoffMaxMs)
-    assert.equal(capped.backoffMs, TIMING.frameBackoffMaxMs)
+describe('status bar writer: pauses after a failed or timed-out call', () => {
+  test('the pause is at least statusPauseMinMs (1000 ms); the backoff doubles to statusBackoffMaxMs and resets on success', () => {
+    const base = TIMING.statusBackoffBaseMs
+    const first = writerPauseFor(new Error('synthetic'), base)
+    assert.equal(first.pauseMs, Math.max(base, TIMING.statusPauseMinMs))
+    assert.equal(first.backoffMs, Math.min(base * 2, TIMING.statusBackoffMaxMs))
+    const capped = writerPauseFor(new Error('synthetic'), TIMING.statusBackoffMaxMs)
+    assert.equal(capped.pauseMs, TIMING.statusBackoffMaxMs)
+    assert.equal(capped.backoffMs, TIMING.statusBackoffMaxMs)
   })
 
-  test('a rate limit waits exactly retryAfterMs when the host gives it, and the backoff restarts', () => {
-    const limited = framePauseFor(hostError('rate_limited', 'slow down', 7000), TIMING.frameBackoffMaxMs)
-    assert.equal(limited.pauseMs, 7000)
-    assert.equal(limited.backoffMs, TIMING.frameBackoffBaseMs)
-  })
-})
-
-describe('status bar: full updates and abandoned calls', () => {
-  test('a rejected full update backs off like a frame, bounded by fullBackoffMaxMs; retryAfterMs is respected', () => {
-    const base = TIMING.fullBackoffBaseMs
-    const first = fullPauseFor(new Error('synthetic'), base)
-    assert.equal(first.pauseMs, base)
-    assert.equal(first.backoffMs, Math.min(base * 2, TIMING.fullBackoffMaxMs))
-    const capped = fullPauseFor(new Error('synthetic'), TIMING.fullBackoffMaxMs)
-    assert.equal(capped.backoffMs, TIMING.fullBackoffMaxMs)
-    const limited = fullPauseFor(hostError('rate_limited', 'slow', 4000), TIMING.fullBackoffMaxMs)
-    assert.equal(limited.pauseMs, 4000)
-    assert.equal(limited.backoffMs, TIMING.fullBackoffBaseMs)
+  test('retryAfterMs 1 still waits the 1000 ms minimum', () => {
+    assert.equal(writerPauseFor(hostError('rate_limited', 'slow', 1), TIMING.statusBackoffBaseMs).pauseMs, TIMING.statusPauseMinMs)
   })
 
-  test('the abandoned-call caps are at least 1, so a hung host is never waited on without limit', () => {
-    assert.ok(TIMING.frameAbandonMax >= 1 && TIMING.fullAbandonMax >= 1)
+  test('retryAfterMs 5000 is respected', () => {
+    assert.equal(writerPauseFor(hostError('rate_limited', 'slow', 5000), TIMING.statusBackoffBaseMs).pauseMs, 5000)
+  })
+
+  test('retryAfterMs 10 minutes is capped at statusRetryAfterMaxMs (60 s)', () => {
+    const limited = writerPauseFor(hostError('rate_limited', 'slow', 600_000), TIMING.statusBackoffMaxMs)
+    assert.equal(limited.pauseMs, TIMING.statusRetryAfterMaxMs)
+    assert.equal(TIMING.statusRetryAfterMaxMs, 60_000)
+  })
+
+  test('the gap between calls is 250 ms', () => {
+    assert.equal(TIMING.statusGapMs, 250)
   })
 })

@@ -83,14 +83,7 @@ These are facts about what Orca's plugin API gives a plugin. They are not bugs t
   its place: an update cannot remove an icon the manifest declares.
 - **Reduced motion does not stop the status bar cat.** The worker cannot read the system's reduced-motion setting,
   so the status bar cat moves even when "Reduce motion" is on. The panel's cat still respects it.
-- **Status bar calls that hang or fail.** A cat frame or a count update with no answer within 4 s counts as
-  failed. After a failed frame the cat pauses: for `retryAfterMs` when the host gives it, otherwise 2 s, doubling up
-  to 30 s. A count update that fails is sent again with the newest counts, after a pause of 1 s doubling up to 30 s
-  (or `retryAfterMs`). While a count update is owed or in flight, no cat frame is sent. A call that answers late
-  never leaves an older text on the bar: a corrective update with the current counts follows it. A host that never
-  answers can hold at most 3 abandoned frames and 3 abandoned count updates; past that, the plugin makes no new call
-  of that kind until one of them answers, so the status bar keeps its last accepted text. The plugin cannot cancel
-  a call Orca has already received.
+- **Status bar calls that hang or fail.** All status bar updates (the cat's steps, and the count, error and language text) go through one writer. It keeps at most one call live, and each call carries the complete newest state: the text with the cat's position, and the tone. The tooltip goes only in the first accepted call. A call that is rejected, or has no answer within 4 s (`hostCallTimeoutMs`), counts as failed. The writer then waits max(`retryAfterMs`, 1 s) before the next call; without `retryAfterMs` the wait is 1 s, doubling to 30 s, and `retryAfterMs` is capped at 60 s. A count change during that pause does not shorten it. A call that times out is given up, which frees the slot, and sending carries on after the pause. There is no limit that stops sending for good, so a host that never answers gets about 2 calls a minute. A call that answers late causes one more send through the same gap, and late answers never chain. Every send starts at least 250 ms after the previous one started. The plugin cannot cancel a call Orca has already received.
 - **A worker that stops.** If the worker stops (Orca stops the plugin, or the worker crashes), nothing
   updates the panel or the status bar. The status bar keeps its last text. An open panel shows "unable to
   read" once its own check sees a reading older than 60 s. We have not verified what Orca does to the
@@ -169,15 +162,7 @@ Layout:
 
 Mostly simulated. A short live test of 4d99ed7 passed for counts, update time, motion and the status bar; see [docs/live-test.md](docs/live-test.md), section 4, for what was and was not checked.
 
-- `orca plugin test`: 107 tests. 74 are the earlier ones; 33 cover the status bar cat (23 first, then 10 for hung and rejected calls: a frame that times out and the cat carries on, the abandoned-call bound, a late abandoned frame, a rejected or timed-out count update retried until accepted, no frame while one is owed, no overlapped count update, and deactivate stopping the retry, plus two pure checks): the text in both languages at
-  every track position and within 64 characters even with large capped counts; the step rates (1000, 500 and 250 ms)
-  measured with real timers; no timer and no status bar call while asleep, loading, unable to read, or stale; a frame
-  that changes no count, `updatedAt` or read; one frame in flight (later frames are skipped); a late frame that does not
-  overwrite newer counts or an error; a failed frame and a rate-limited one pausing and recovering; the position kept
-  across speed and count changes; a frame carrying only `id` and `text`; and deactivate stopping the cat.
-  Ten mutants of the cat code (skipped frames off, no re-send after a late frame, sleep moving, stale ignored,
-  `retryAfterMs` ignored, sprint at 500 ms, a tooltip in frames, deactivate keeping frames, position reset, no pause
-  after a failure) each fail at least one of these tests. The 74 earlier tests all pass unchanged, apart from the
+- `orca plugin test`: 107 tests in all. The status bar cat and its writer have 20 tests in the cat section of `src/worker.test.ts` and 5 pause tests in `src/busy-logic.test.ts`. They use a fake host (`mockHost`) with real timers and cover: the step rates (1000, 500 and 250 ms); every send naming the newest state, with the tooltip only in the first accepted send; the 250 ms gap in a burst of count changes and steps; at most one live call; a host that never answers for a long run, then recovers (bounded calls, the newest text shown, the cat moving again); a host that always rejects; `retryAfterMs` of 1, 5000 and 10 minutes; every answer later than the timeout (no storm); counts changing during a live call and during a pause, ending on the newest state; language and error text during a pause; loading, asleep, unable to read and stale (no call and no cat timer); the position kept across changes; and deactivate at each stage (live call, pause, cat) leaving no call and no timer. The 74 earlier tests all pass unchanged, apart from the
   ok-state status bar texts this feature changes. (An earlier version of this section said 69; that count was out of date.) Built on one shared fixture (`src/test-fixtures.ts`) with Orca's real shapes:
   identity list ids that differ from the raw event id, folder rows, chat agents with no terminal, and a
   status that stays stale for 1 s. Each of F1 to F5 was reverted in a scratch copy: seven mutants, and each
@@ -196,24 +181,23 @@ Mostly simulated. A short live test of 4d99ed7 passed for counts, update time, m
   made during a read not lost; a host call that never settles giving up, a backoff with no new call, and
   the in-flight bound; loading not shown as an error; the locale sent by the panel; the call bound (idle
   and active); and a worker that leaves a timer running failing with a message.
-- Status bar cat, mock host, 20 s per state (`orca plugin test` in a scratch copy, not in the repo). Steady-state ceiling in brackets:
+- Status bar calls per minute, mock host, real timers. Each row is measured over 40 s (walk, trot, sprint) or 240 s (failure rows) after a 3 s warm-up, in a scratch copy of the plugin, not in the repo. The ceiling is in brackets:
 
-| State | Cat frames per minute | Full updates per minute |
-|---|---|---|
-| Sleeping (0 working) | 0 (no timer) | 3 in a 20 s window, from the first reading and the 30 s idle re-read |
-| Walking (1 working) | 57 (60) | 12 (the 5 s re-read while active) |
-| Trotting (3 working) | 117 (120) | 12 |
-| Sprinting (6 working) | 228 (240) | 12 |
+| State | Status bar calls per minute |
+|---|---|
+| Walking (1 working) | 58.5 (60) |
+| Trotting (3 working) | 118.5 (120) |
+| Sprinting (6 working) | 229.4 (240) |
+| Host never answers (6 working) | 2.5 over 4 min; the steady pause is 30 s after a 4 s timeout, about 2 a minute. 11 calls were still unanswered at the end |
+| Host always rejects (1 working) | 2.7 over 4 min |
+| Host always answers late (5 s, 6 working) | 2.5 over 4 min |
 
-  The frame rate is a little under the ceiling on this machine because of timer drift. Full updates are the existing
-  counts, not the cat.
+  The rates are a little under the ceiling on this machine because of timer drift. Unanswered calls are the host's: the plugin has given them up and no longer waits for them.
 - `node test/panel-checks.mjs`: 117 browser checks. Speeds, waiting (including "0 waiting"), error,
   a reading two minutes old shown as "unable to read", hidden panel stops animation, reduced motion,
   no frame skipped across a speed change, the "!" mirrored when the cat faces left, Traditional
   Chinese, light and dark, 320 px and 900 px, no horizontal overflow.
-- Cat frames (the status bar): a `statusBar.update` with only `id` and `text`, at most 4 a second: 1 a second while
-  walking, 2 while trotting, 4 while sprinting, and none while still. Frames make no agent or workspace calls, and
-  change neither the counts nor `updatedAt`.
+- Status bar cat steps: a `statusBar.update` with the full state (`id`, `text` with the cat's position, and `tone`), at most 4 a second: 1 a second while walking, 2 while trotting, 4 while sprinting, and none while still. A step that falls due while a call is live or the writer is pausing is skipped: the cat stays where it is and nothing queues. Steps make no agent or workspace calls, and change neither the counts nor `updatedAt`.
 - Calls to Orca, 77 local workspaces, measured over 65 s with real timers (`workspace.list` plus
   `agents.list`):
 
@@ -290,7 +274,7 @@ Agent 越忙，小貓跑越快。這是 Orca 的外掛：側邊面板裡有一�
 - **狀態列語言。** 外掛的 worker 讀不到 Orca 的語言設定。重新啟動後，狀態列先跟隨電腦的系統語言，直到面板開啟並回報 Orca 的語言；之後以面板回報的語言為準，直到下次重新啟動。因此若 Orca 的語言與系統語言不同，重新啟動後到面板開啟一次之前，狀態列可能是錯的語言。讀取中顯示 "Busy Pets: loading…"，這是中性色，不是錯誤。
 - **狀態列的小貓沒有腳。** Orca 的 `statusBar.update` 只接受文字、內建圖示名稱、色調、提示與是否顯示，不能放自訂的圖片或 SVG，所以狀態列的小貓是文字中的 emoji，腳不會動。面板裡的小貓仍有腳部動畫。我們從 manifest 移除了 `bot` 圖示，讓小貓取代它：更新無法移除 manifest 已宣告的圖示。
 - **減少動態效果不會讓狀態列的小貓停下。** worker 讀不到系統的「減少動態效果」設定，所以即使開啟「Reduce motion」，狀態列的小貓仍會動。面板裡的小貓仍會遵守這個設定。
-- **畫面更新逾時或失敗。** 小貓的畫面更新或數字更新在 4 秒內沒有回應，就視為失敗。畫面更新失敗後，小貓暫停：主機有給 `retryAfterMs` 時依其等待，否則等 2 秒，每次加倍，最多 30 秒。數字更新失敗後，會以最新的數字重送，等待 1 秒起算、每次加倍、最多 30 秒（有 `retryAfterMs` 時依其等待）。數字更新待送或在途時，不送小貓的畫面更新。遲到的回應不會讓狀態列留著舊文字：之後會以目前的數字再送一次。若主機一直不回應，最多只會有 3 個被放棄的畫面更新與 3 個被放棄的數字更新；超過後，外掛不再送出該種新呼叫，直到其中一個回應為止，因此狀態列會停在最後一次被接受的文字。已送到 Orca 的呼叫外掛無法取消。
+- **狀態列呼叫逾時或失敗。** 狀態列的所有更新（小貓的步進，以及數字、錯誤與語言文字）都經過同一個寫入器。同一時間最多只有一個呼叫在途，每個呼叫都帶完整的最新狀態：含小貓位置的文字與色調；提示只在第一次被接受的呼叫中送出。呼叫被拒絕，或 4 秒（`hostCallTimeoutMs`）內沒有回應，就視為失敗。之後寫入器等待 max(`retryAfterMs`, 1 秒) 再送；沒有 `retryAfterMs` 時，等待從 1 秒起算、每次加倍，最多 30 秒。`retryAfterMs` 的上限是 60 秒。暫停期間數字變動不會縮短等待。逾時的呼叫會被放棄並釋出位置，暫停後照常送出。外掛不會永久停止送出，因此永不回應的主機約每分鐘收到 2 次呼叫。遲到的回應會經過同樣的間隔再送一次，遲到的回應不會連鎖。每次送出與上一次開始的間隔至少 250 毫秒。已送到 Orca 的呼叫外掛無法取消。
 - **worker 停止時。** 如果 worker 停止（Orca 停用外掛，或 worker 當機），面板與狀態列都不會再更新。狀態列保留最後的文字；開啟中的面板在自己的檢查看到超過 60 秒的讀數時，才顯示「無法讀取」。我們尚未確認 Orca 在外掛停止時會如何處理狀態列文字。
 - **遠端與沒有工作區的 Agent。** 其他主機上的 Agent 不計入。Orca 沒有列出的工作區中的 Agent 也不計入。沒有主機（`null`）的工作區會計為本機，資料夾也一樣，因為 Orca 本身就把沒有 `executionHostId` 的資料夾視為本機（bot 的家目錄就是常見的例子）。罕見的已知限制是：遠端資料夾的主機沒有被 Orca 記錄，`workspace.list` 會把它列為 `null`，因此會被計為本機。
 - **面板可能空白。** 面板在 Orca 的隔離外掛框架中執行，預設開啟（Orca 的 `experimentalPluginIsolatedFrames` 設定，或環境變數 `ORCA_PLUGIN_ISOLATED_FRAMES=1`）。若有人關掉它（設為 false，或 `ORCA_PLUGIN_ISOLATED_FRAMES=0`），面板的內容安全政策會擋住它，面板可能空白。外掛本身無法改變這一點。
@@ -303,7 +287,7 @@ Agent 越忙，小貓跑越快。這是 Orca 的外掛：側邊面板裡有一�
 - 有東西被計入時每 5 秒完整重讀一次，沒有時每 30 秒一次。每次新讀數都會重新設定這個計時器，所以較短的間隔會取代已在等待的較長間隔。
 - 每個主機呼叫有 4 秒逾時，每次停滯加倍（最多 16 秒），所以比 4 秒慢的主機仍能讀到。Orca 不會取消逾時的呼叫，所以外掛仍把它計為進行中：同時最多 8 個未回應的呼叫。超過 30 秒仍未回應的呼叫不再計入。同時逾時的呼叫算作一次停滯：停滯後 2 秒內不發出新的主機呼叫；之後每再停滯一次加倍，最多 30 秒，收到回應即重設。這段時間內的讀取顯示「無法讀取」。
 - 超過 60 秒沒有更新的數字也顯示「無法讀取」。worker 每 5 秒檢查一次，所以讀取迴圈停住時數字不會凍結。
-- 狀態列小貓的畫面更新（frame）：只有 `id` 與 `text` 的 `statusBar.update`，每秒最多 4 次：走路時每秒 1 次，小跑時 2 次，衝刺時 4 次，不動時為 0。畫面更新不會讀取 Agent 或工作區，也不改變數字與 `updatedAt`。
+- 狀態列小貓的步進：只有完整狀態（`id`、含小貓位置的 `text`、`tone`）的 `statusBar.update`，每秒最多 4 次：走路時每秒 1 次，小跑時 2 次，衝刺時 4 次，不動時為 0。步進到期時若有呼叫在途或寫入器暫停，就略過：小貓留在原位，不會排隊。步進不讀取 Agent 或工作區，也不改變數字與 `updatedAt`。
 - 77 個本機工作區的實測呼叫量見〈驗證〉。
 
 ## 權限
@@ -330,17 +314,19 @@ node test/panel-checks.mjs      # 面板的瀏覽器檢查（需要 Microsoft Ed
 
 大多是模擬。4d99ed7 的短時間實機測試已通過數字、更新時間、動畫與狀態列；哪些驗證過、哪些沒有，見 [docs/live-test.md](docs/live-test.md) 第 4 節。
 
-- `orca plugin test`：107 項測試。其中 74 項是原本的；另外 33 項涵蓋狀態列的小貓（先前 23 項，之後加上 10 項處理逾時與被拒絕的呼叫：畫面更新逾時後小貓繼續走、被放棄呼叫的上限、遲到的被放棄畫面更新、被拒絕或逾時的數字更新會重試直到被接受、待送時不送畫面更新、數字更新不重疊、deactivate 停止重試，以及兩項純函式檢查）：兩種語言在每個位置的文字，並且在大量上限計數下仍不超過 64 字元；步進速度（1000、500、250 毫秒，以真實計時器量測）；睡覺、讀取中、無法讀取與過期時沒有計時器、也不發出狀態列呼叫；畫面更新不改變數字、`updatedAt` 或讀取；同時只有一個畫面更新在途（之後的略過）；延遲的畫面更新不會覆蓋較新的數字或錯誤；失敗與被限流的畫面更新會暫停並恢復；速度與數字改變時位置不跳格；畫面更新只帶 `id` 與 `text`；deactivate 會停止小貓。小貓程式碼的十個突變體（關掉略過、延遲後不重送、睡覺時會動、忽略過期、忽略 `retryAfterMs`、衝刺為 500 毫秒、畫面更新帶提示、deactivate 後仍發出畫面更新、位置重設、失敗後不暫停）各自至少讓其中一項測試失敗。先前的 74 項測試全部保留，只有本功能改變的 ok 狀態文字有更新。（舊版說明寫 69 項，那是過時的數字。）共用一組夾具（`src/test-fixtures.ts`），形狀與 Orca 相同：list id 與原始事件 id 不同的 identity、資料夾列、沒有終端機的 Chat 型 Agent，以及維持 1 秒過期的狀態。F1 到 F5 各自在暫存副本中還原，共七個突變，每一個都至少讓一項測試失敗。第三輪另外新增七個還原（M1、L1、L2、L3 兩種、L4 與讀取間隔），每一個同樣至少讓一項測試失敗；未突變的同一組測試 69 項全部通過。涵蓋：沒有存活終端機的 Chat 型 Agent 也會計入（工作中、等你）；完整讀取時不讀 inactive 工作區；計數；速度門檻 0/1/2/3/5/6；讀取失敗與重試一次；清單截斷；50 列上限（含已完成的列）；排除遠端；每個工作區依自己的列計數；事件連續湧入時仍在上限時間內更新；端到端，從閒置到工作中、等你、完成，在已快取的工作區與先前閒置的工作區中都在 2 秒內更新；事件只讀取它指名的工作區；資料夾事件；發布後重新設定定時重讀；沒有事件時定時重讀仍會修正；工作區移除事件；超過期限的讀數由看門狗改為「無法讀取」；讀取期間的請求不會遺失；永不回應的主機呼叫會放棄、逾時後的退避不發出新呼叫、未回應呼叫的上限；載入中不顯示為錯誤；面板傳來的語言；呼叫量上限（閒置與忙碌）；以及 worker 沒有清除計時器時會以訊息失敗。
-- 狀態列小貓，模擬主機，每種狀態 20 秒（在暫存副本中以 `orca plugin test` 量測，不在儲存庫中）。括號內為穩定狀態的上限：
+- `orca plugin test`：共 107 項測試。狀態列小貓與寫入器在 `src/worker.test.ts` 的小貓區段有 20 項，在 `src/busy-logic.test.ts` 有 5 項暫停測試。測試使用假的主機（`mockHost`）與真實計時器，涵蓋：步進速度（1000、500、250 毫秒）；每次送出都是最新狀態，提示只在第一次被接受的送出中；數字變動與步進連續發生時，250 毫秒間隔仍成立；同時最多一個呼叫在途；主機長時間不回應後恢復（呼叫次數有上限、顯示最新文字、小貓再次移動）；主機一直拒絕；`retryAfterMs` 為 1、5000 毫秒與 10 分鐘；所有回應都晚於逾時（沒有風暴）；呼叫在途與暫停期間數字變動，最後都停在最新狀態；暫停期間的語言與錯誤文字；載入中、睡覺、無法讀取與過期（不送呼叫、沒有小貓計時器）；位置在變動後保留；以及在每個階段（在途呼叫、暫停、小貓）deactivate，之後不再送出呼叫、也沒有計時器。先前的 74 項測試全部保留，只有本功能改變的 ok 狀態文字，以及 250 毫秒間隔需要的等待有更新。先前的 74 項測試全部保留，只有本功能改變的 ok 狀態文字有更新。（舊版說明寫 69 項，那是過時的數字。）共用一組夾具（`src/test-fixtures.ts`），形狀與 Orca 相同：list id 與原始事件 id 不同的 identity、資料夾列、沒有終端機的 Chat 型 Agent，以及維持 1 秒過期的狀態。F1 到 F5 各自在暫存副本中還原，共七個突變，每一個都至少讓一項測試失敗。第三輪另外新增七個還原（M1、L1、L2、L3 兩種、L4 與讀取間隔），每一個同樣至少讓一項測試失敗；未突變的同一組測試 69 項全部通過。涵蓋：沒有存活終端機的 Chat 型 Agent 也會計入（工作中、等你）；完整讀取時不讀 inactive 工作區；計數；速度門檻 0/1/2/3/5/6；讀取失敗與重試一次；清單截斷；50 列上限（含已完成的列）；排除遠端；每個工作區依自己的列計數；事件連續湧入時仍在上限時間內更新；端到端，從閒置到工作中、等你、完成，在已快取的工作區與先前閒置的工作區中都在 2 秒內更新；事件只讀取它指名的工作區；資料夾事件；發布後重新設定定時重讀；沒有事件時定時重讀仍會修正；工作區移除事件；超過期限的讀數由看門狗改為「無法讀取」；讀取期間的請求不會遺失；永不回應的主機呼叫會放棄、逾時後的退避不發出新呼叫、未回應呼叫的上限；載入中不顯示為錯誤；面板傳來的語言；呼叫量上限（閒置與忙碌）；以及 worker 沒有清除計時器時會以訊息失敗。
+- 狀態列每分鐘的呼叫次數，模擬主機，真實計時器。每列在 3 秒預熱後量測 40 秒（散步、小跑、衝刺）或 240 秒（失敗的各列），在暫存副本中以 `orca plugin test` 量測，不在儲存庫中。括號內為上限：
 
-| 狀態 | 每分鐘小貓畫面更新 | 每分鐘完整更新 |
-|---|---|---|
-| 睡覺（0 個工作中） | 0（沒有計時器） | 20 秒內 3 次，來自第一次讀取與閒置時每 30 秒的重讀 |
-| 散步（1 個工作中） | 57（60） | 12（工作中時每 5 秒重讀） |
-| 小跑（3 個工作中） | 117（120） | 12 |
-| 衝刺（6 個工作中） | 228（240） | 12 |
+| 狀態 | 每分鐘狀態列呼叫 |
+|---|---|
+| 散步（1 個工作中） | 58.5（60） |
+| 小跑（3 個工作中） | 118.5（120） |
+| 衝刺（6 個工作中） | 229.4（240） |
+| 主機永不回應（6 個工作中） | 4 分鐘內 2.5 次；穩定時的暫停為逾時 4 秒後再等 30 秒，約每分鐘 2 次。結束時仍有 11 個呼叫沒有回應 |
+| 主機一直拒絕（1 個工作中） | 4 分鐘內 2.7 次 |
+| 主機一直遲到（5 秒才回應，6 個工作中） | 4 分鐘內 2.5 次 |
 
-  這台電腦上畫面更新略低於上限，原因是計時器的誤差。完整更新是原本的數字更新，不是小貓造成的。
+  這台電腦上的次數略低於上限，原因是計時器的誤差。沒有回應的呼叫屬於主機：外掛已放棄它們，不再等待。
 - `node test/panel-checks.mjs`：117 項瀏覽器檢查（速度、等你（含「0 個等你」）、錯誤、兩分鐘前的讀數顯示「無法讀取」、面板隱藏、減少動態效果、速度改變不跳格、往左走時「！」跟著鏡像、繁體中文、深色與淺色、320 px 與 900 px、無水平捲動）。
 - 呼叫 Orca 的次數（77 個本機工作區，以真實計時器量測 65 秒，含 `workspace.list` 與 `agents.list`）：
 
