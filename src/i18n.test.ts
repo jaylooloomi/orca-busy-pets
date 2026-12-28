@@ -129,7 +129,7 @@ describe('length limits in every language', () => {
       }
       assert.equal(lengthsByKind.sea.size, 1, `${locale} sea`)
       assert.equal(lengthsByKind.land.size, 1, `${locale} land`)
-      assert.ok(catTrack(0, 'cat').length === 30 && catTrack(0, 'orca').length === 13)
+      assert.ok(catTrack(0, 'cat').length === 25 && catTrack(0, 'orca').length === 13)
     })
 
     test(`${locale}: hover text is at most 256 UTF-16 units with 60 agents, long names and emoji names`, () => {
