@@ -13,8 +13,7 @@ The user-facing description is in the [README](../README.md). Measurements and t
 - `src/worker.ts`: reads local agents, keeps the status bar item up to date and switches the pet. Orca runs it for as
   long as the plugin is enabled, because the manifest has `main` and a status bar item.
 - `src/*.test.ts`, `src/test-fixtures.ts`: the tests (see [verification.md](verification.md)).
-- `assets/` and the generators `tools/make-sprite.mjs` and `tools/make-orca-sprite.mjs`: pixel art of a cat and an orca
-  from the version that had a panel. Nothing shows them now; see [assets.md](assets.md).
+- `assets/readme/*.svg`: the status bar pictures in the READMEs. See [assets.md](assets.md).
 - `tools/compare-with-orca.mjs`: a read-only comparison of the counts with Orca's own agent states. See [compare-with-orca.md](compare-with-orca.md).
 - `docs/plan.md` (the approved scope, in Traditional Chinese), `docs/section8-findings.md` (what Orca's source says about the
   open questions), `docs/live-test.md` (steps for the live checks), `docs/assets.md` (image origin and licence status).
@@ -31,8 +30,6 @@ Needs Node 20 or newer for the tests. Nothing is installed from npm.
 orca plugin validate .               # manifest, offline
 orca plugin test .                   # unit and worker tests (node:test); runs unsandboxed, so only on code you trust
 orca plugin check .                  # Orca's check of panels and editors (there are none)
-node tools/make-sprite.mjs           # regenerate assets/cat-sheet.png (--preview also writes a 6x copy)
-node tools/make-orca-sprite.mjs      # regenerate assets/orca-sheet.png
 orca plugin dev load .               # load this folder as a development plugin; Orca reloads it on file changes
 orca plugin dev request . busy.state # print the counts and the pet from a loaded development plugin
 ```
