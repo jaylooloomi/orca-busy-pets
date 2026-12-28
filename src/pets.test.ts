@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { assert, describe, hostError, mockHost, mountWorker, test } from 'orca/testing'
 import * as main from './worker'
 import { CAT_STEP_MS, TIMING, TRACK_CELLS, catTrack, makeState, nextCatPosition, statusText } from './busy-logic.js'
+import { LOCALES } from './i18n.js'
 import { DEFAULT_PET, PETS, nextPet } from './pets.js'
 import { createFleet, pane, type WorkspaceSpec } from './test-fixtures'
 
@@ -52,25 +53,48 @@ describe('pet table', () => {
     }
   })
 
-  test('every pet: the same track ("~" in the eleven other cells), twelve cells, right to left, at most 64 characters in both languages', () => {
+  test('sea pets swim on "~" (eleven, the pet in one of twelve cells); land pets walk on "·" (26 dots, the pet among them, a no-break space at each end)', () => {
+    assert.deepEqual(PET_IDS.filter((id) => PETS[id].track === 'sea'), ['orca', 'fish', 'blowfish', 'turtle'])
+    assert.equal(PET_IDS.filter((id) => PETS[id].track === 'land').length, 11)
     for (const id of PET_IDS) {
-      assert.equal([...PETS[id].emoji].length, 1, id)
+      const emoji = PETS[id].emoji
+      assert.equal([...emoji].length, 1, id)
       assert.equal(PETS[id].barStep, -1, id)
       const seen = [0]
       for (let i = 0; i < 7; i++) seen.push(nextCatPosition(seen[seen.length - 1], id))
       assert.deepEqual(seen, [0, 11, 10, 9, 8, 7, 6, 5], id)
+      const befores: number[] = []
       for (let p = 0; p < TRACK_CELLS; p++) {
-        const track = [...catTrack(p, id)]
-        assert.equal(track.length, TRACK_CELLS, `${id} at ${p}`)
-        assert.equal(track.indexOf(PETS[id].emoji), p)
-        assert.equal(catTrack(p, id).replace(PETS[id].emoji, ''), '~'.repeat(TRACK_CELLS - 1), `${id} at ${p}`)
-        for (const locale of ['en', 'zh-TW']) {
-          // 14 digits each is the longest the English text gets: 62 code points, 63 UTF-16 units. 15 digits make it 65 units.
-          assert.ok(statusText(makeState({ working: 10 ** 14 - 1, waiting: 10 ** 14 - 1, capped: true }, 1), locale, p, id).length <= 64)
+        const track = catTrack(p, id)
+        assert.equal(track.indexOf(emoji) >= 0, true, `${id} at ${p}`)
+        assert.equal(track.includes(' '), false, `${id} at ${p}: no ASCII space`)
+        if (PETS[id].track === 'sea') {
+          assert.equal(track, '~'.repeat(p) + emoji + '~'.repeat(TRACK_CELLS - 1 - p), `${id} at ${p}`)
+          assert.equal(track.length, 13, `${id}: 11 "~" and the pet, in UTF-16 units`)
+        } else {
+          assert.equal(track[0], '\u00A0', `${id} at ${p}: a no-break space first`)
+          assert.equal(track.at(-1), '\u00A0', `${id} at ${p}: a no-break space last`)
+          const inner = track.slice(1, -1)
+          const dotsBefore = inner.indexOf(emoji)
+          assert.equal(inner.replace(emoji, '').split('').every((c) => c === '·'), true, `${id} at ${p}: only dots`)
+          assert.equal(inner.length - emoji.length, 26, `${id} at ${p}: 26 dots`)
+          assert.equal(dotsBefore, Math.round((p * 26) / 11), `${id} at ${p}: round(p * 26 / 11) dots before the pet`)
+          assert.equal(track.length, 30, `${id}: 26 dots, the pet and two no-break spaces, in UTF-16 units`)
+          befores.push(dotsBefore)
         }
+        for (const locale of LOCALES) {
+          // Largest counts (9999+, capped) in every language: at most 64 UTF-16 units with every pet and position.
+          assert.ok(statusText(makeState({ working: 9999, waiting: 9999, capped: true }, 1), locale, p, id).length <= 64, `${locale} ${id} at ${p}`)
+          assert.ok(statusText(makeState({ working: 9999, waiting: 9999, capped: false }, 1), locale, p, id).length <= 64, `${locale} ${id} at ${p}, uncapped`)
+        }
+      }
+      if (befores.length) {
+        assert.equal(befores.length, TRACK_CELLS)
+        for (let i = 1; i < befores.length; i++) assert.ok(befores[i] > befores[i - 1], `${id}: dots before the pet go up in order`)
       }
     }
   })
+
 })
 
 /** A worker on a fake Orca. No timed re-read, so every call after the first reading is the test's own. */
@@ -144,8 +168,9 @@ test('a press changes the pet only: same counts and tone, no reading published a
     assert.deepEqual(await s.worker.request('busy.state'), { ...before.state, pet: 'fish' })
     assert.equal(s.reads(), before.reads)
     assert.equal(s.readings.length, before.readings)
-    assert.equal(before.bar.tooltip, manifest.contributes.statusBarItems[0].tooltip, 'the tooltip is the same before and after the first reading')
-    assert.ok(before.bar.tooltip!.includes('Press to switch pet') && before.bar.tooltip!.includes('按一下換動物'))
+    // The hover text names who waits (the workspace's name; the fixture's start time is the epoch, so no time).
+    assert.equal(before.bar.tooltip, 'Waiting for you: synthetic-raw-a', 'the hover text is the reading, not the manifest text')
+    assert.equal(manifest.contributes.statusBarItems[0].tooltip, 'Busy Pets / 忙碌小寵物')
     assert.deepEqual(s.worker.refusals, [])
   } finally {
     await s.close()
@@ -307,7 +332,7 @@ test('many quick presses: calls keep the 250 ms gap and end on the right pet', a
     await wait(300)
     assert.ok(bar.calls.length >= 2, `calls: ${bar.calls.length}`)
     for (let i = 1; i < bar.calls.length; i++) assert.ok(bar.calls[i].t - bar.calls[i - 1].t >= 249, `gap ${bar.calls[i].t - bar.calls[i - 1].t} ms`)
-    assert.ok(bar.landed.at(-1)!.startsWith(PETS[PET_IDS[PRESSES % PET_IDS.length]].emoji), 'a long series of fast presses ends on the right pet')
+    assert.ok(bar.landed.at(-1)!.includes(PETS[PET_IDS[PRESSES % PET_IDS.length]].emoji), 'a long series of fast presses ends on the right pet')
   } finally {
     await s.close()
   }

@@ -13,20 +13,25 @@ import {
   makeState,
   nextCatPosition,
   nextReconcileMs,
-  pickLocale,
   statusText,
   toneFor,
+  tooltipText,
   withTimeout,
   writerPauseFor
 } from './busy-logic.js'
+import { localeFor } from './i18n.js'
 import { DEFAULT_PET, nextPet } from './pets.js'
 
 const STATUS_BAR_ID = 'busy'
 const SWITCH_PET_COMMAND = 'busy.switchPet'
-const TOOLTIP = 'Busy Pets: how busy your agents are on this computer. Press to switch pet. / 這台電腦上 Agent 的忙碌程度。按一下換動物。'
+// The tooltip before the worker's first send. It is the manifest's tooltip (orca-plugin.json), not a text.
+const MANIFEST_TOOLTIP = 'Busy Pets / 忙碌小寵物'
 
-/** One statusBar.update call the writer made, and the state version it carried. */
-type WriterCall = { version: number; timedOut: boolean; done: boolean }
+/** The agents of the newest reading, for the hover text (busy-logic.js rosterOf). Names are never stored. */
+type Roster = { workspaceId: string; name: string; group: 'working' | 'waiting'; startedAt: number }[]
+
+/** One statusBar.update call the writer made: the state version and the hover text it carried. */
+type WriterCall = { version: number; seq: number; tip: string; timedOut: boolean; done: boolean }
 
 // Counts and a status only. `busy.state` answers this and the pet.
 export type BusyState = {
@@ -74,7 +79,7 @@ export function readSystemLocale(): string {
 /** The locale to start with: the system's when it reads, English when it throws or is empty. */
 function startLocale(read: () => string): string {
   try {
-    return pickLocale(read())
+    return localeFor(read())
   } catch {
     return 'en'
   }
@@ -118,7 +123,12 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
   let lastStart = -Infinity
   let pauseUntil = 0
   let backoffMs = TIMING.statusBackoffBaseMs
-  let tooltipAccepted = false
+  // The hover text Orca shows now (the last accepted call's), and that call's sequence number. A late answer
+  // never replaces a newer one. The hover text is rebuilt at each send, from the newest roster and the clock.
+  let acceptedTip = MANIFEST_TOOLTIP
+  let acceptedSeq = 0
+  let sendSeq = 0
+  let roster: Roster = []
   let writerTimer: ReturnType<typeof setTimeout> | null = null
   let writerDueAt = 0
   let stepTimer: ReturnType<typeof setTimeout> | null = null
@@ -134,16 +144,18 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
       return reader(request)
     },
     (counts) => {
-      if (!stopped) publish(makeState(counts, Date.now()))
+      if (!stopped) publish(makeState(counts, Date.now()), counts === null ? [] : reader.roster())
     }
   )
 
-  function publish(next: BusyState): void {
-    // Only a change the bar shows asks for a send: a reading that leaves the bar's text and tone as they are sends nothing.
+  function publish(next: BusyState, nextRoster: Roster): void {
+    // Only a change the bar shows asks for a send: a reading that leaves the bar's text, tone and hover text as
+    // they are sends nothing. The hover text is compared with the one Orca shows, so a minute passing also counts.
     const barBefore = barLine(state)
     state = next
+    roster = nextRoster
     deps.onReading?.(next)
-    if (barLine(next) !== barBefore) statusChanged()
+    if (barLine(next) !== barBefore || hoverNow() !== acceptedTip) statusChanged()
     syncCat()
     // Whatever this reading says about the speed, the next full read follows it. A reading that
     // needs faster reads (agents appeared, or the read failed) shortens a longer wait already pending
@@ -153,6 +165,9 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
 
   /** What the bar shows apart from the cat's position: its text at position 0, and its tone. */
   const barLine = (s: BusyState): string => `${statusText(s, locale, 0, pet)}\u0000${toneFor(s)}`
+
+  /** The hover text for the newest reading, at this moment. */
+  const hoverNow = (): string => tooltipText(state.status, roster, locale, Date.now())
 
   /** The newest state changed: a count, error or pet change. Marks dirty and asks for a send. */
   function statusChanged(): void {
@@ -190,12 +205,14 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
     dirty = false
     live = true
     lastStart = performance.now()
-    const call: WriterCall = { version, timedOut: false, done: false }
+    const tip = hoverNow()
+    const call: WriterCall = { version, seq: ++sendSeq, tip, timedOut: false, done: false }
+    // The hover text goes only when Orca does not show it yet: it is part of this call, never a call of its own.
     const params = {
       id: STATUS_BAR_ID,
       text: statusText(state, locale, catPos, pet),
       tone: toneFor(state),
-      ...(tooltipAccepted ? {} : { tooltip: TOOLTIP })
+      ...(tip !== acceptedTip ? { tooltip: tip } : {})
     }
     let raw: Promise<unknown>
     try {
@@ -217,6 +234,11 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
 
   function answered(call: WriterCall, error: unknown): void {
     call.done = true
+    // Orca shows this call's hover text once it has accepted the call, even when it answers late.
+    if (error === null && call.seq > acceptedSeq) {
+      acceptedSeq = call.seq
+      acceptedTip = call.tip
+    }
     if (stopped) return
     if (call.timedOut) {
       // A late answer: one coalesced send, only if something it showed has since changed.
@@ -228,7 +250,6 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
     }
     live = false
     if (error === null) {
-      tooltipAccepted = true
       backoffMs = TIMING.statusBackoffBaseMs
       if (dirty) requestSend()
       return
@@ -354,7 +375,7 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
   // help when the worker itself has stopped: then nothing runs and the bar keeps its last text.
   watchdog = setInterval(() => {
     if (!stopped && state.status === 'ok' && effectiveState(state, Date.now()).status !== 'ok') {
-      publish(makeState(null, Date.now()))
+      publish(makeState(null, Date.now()), [])
     }
   }, TIMING.watchdogMs)
 

@@ -3,6 +3,7 @@
 // or terminal text is ever kept (plan section 4). The pets themselves are in pets.js.
 
 import { DEFAULT_PET, PETS } from './pets.js'
+import { TABLE, pluralForm } from './i18n.js'
 
 /** `agents.list` returns at most this many rows per workspace and does not say when it cut
  *  (stablyai/orca plugin-workspace-projection.ts, PLUGIN_AGENT_LIST_LIMIT = 50). */
@@ -93,6 +94,28 @@ export function countAgents(lists) {
     })
   }
   return { working, waiting, capped }
+}
+
+/**
+ * The agents `countAgents` counts, one row each, with what the hover text names: the workspace name and when
+ * the agent's state began (`stateStartedAt`). Same rules and same de-duplication as countAgents, so the hover
+ * text and the counts come from the same rows. `names` maps a workspace id to its name.
+ * @returns {{ workspaceId: string, name: string, group: 'working' | 'waiting', startedAt: number }[]}
+ */
+export function rosterOf(lists, names) {
+  const seen = new Set()
+  const roster = []
+  for (const list of lists) {
+    list.agents.forEach((agent, index) => {
+      const key = agent.terminalId ?? `${list.workspaceId}#${index}`
+      if (seen.has(key)) return
+      seen.add(key)
+      const group = agent.state === 'working' ? 'working' : agent.state === 'blocked' || agent.state === 'waiting' ? 'waiting' : null
+      if (group === null) return
+      roster.push({ workspaceId: list.workspaceId, name: names.get(list.workspaceId) ?? '', group, startedAt: agent.stateStartedAt })
+    })
+  }
+  return roster
 }
 
 /**
@@ -218,6 +241,7 @@ function asRequest(request) {
  */
 export function createReader({ call, isLocal = isLocalRow, attempts = 2 }) {
   const cache = new Map()
+  let lastRoster = []
   // Calls not yet answered, with the time they were issued. A timed-out call is not cancelled, so it
   // keeps its slot until Orca answers it or TIMING.abandonAfterMs has passed (review L3).
   const pendingCalls = new Set()
@@ -300,7 +324,9 @@ export function createReader({ call, isLocal = isLocalRow, attempts = 2 }) {
     const toRead = counted.filter((ws) => full || marked.has(ws.id) || !cache.has(ws.id))
     const answers = await mapLimit(toRead, READ_CONCURRENCY, (ws) => issue('agents.list', { workspaceId: ws.id }))
     toRead.forEach((ws, i) => cache.set(ws.id, answers[i].agents))
-    return countAgents(counted.map((ws) => ({ workspaceId: ws.id, agents: cache.get(ws.id) })))
+    const lists = counted.map((ws) => ({ workspaceId: ws.id, agents: cache.get(ws.id) }))
+    lastRoster = rosterOf(lists, new Map(counted.map((ws) => [ws.id, ws.name])))
+    return countAgents(lists)
   }
 
   async function read(request = null) {
@@ -317,10 +343,14 @@ export function createReader({ call, isLocal = isLocalRow, attempts = 2 }) {
     }
     // Forget what was cached: the next read starts from Orca's answers again.
     cache.clear()
+    lastRoster = []
     return null
   }
 
   read.backoffLeftMs = () => Math.max(0, backoffUntil - performance.now())
+  // The roster of the last read that answered (empty after a failed one). Reads run one at a time, so a caller
+  // that asks right after `read` resolves gets that read's roster.
+  read.roster = () => lastRoster
   return read
 }
 
@@ -361,17 +391,16 @@ export function createCoalescer(read, publish) {
   return { request }
 }
 
-/** en for everything except Traditional Chinese (zh-TW, zh-Hant*, or plain zh). */
-export function pickLocale(tag) {
-  const t = String(tag ?? '').toLowerCase()
-  return t.startsWith('zh') ? 'zh-TW' : 'en'
-}
-
 /**
- * The status bar pet: a track of TRACK_CELLS cells with the pet's emoji in one. The names below say "cat"
+ * The status bar pet: a track of TRACK_CELLS positions, the pet at one of them. The names below say "cat"
  * because it was first; every pet uses them, with the same steps.
  */
 export const TRACK_CELLS = 12
+
+/** The land track: this many dots, with the pet inserted among them. Counts in pets.js. */
+export const LAND_DOTS = 26
+
+const NBSP = '\u00A0'
 
 /**
  * Milliseconds per cat step while the cat moves; null when it stays still. Walk, trot and sprint step at
@@ -395,25 +424,126 @@ export function nextCatPosition(position, petId = DEFAULT_PET) {
   return (((position + PETS[petId].barStep) % TRACK_CELLS) + TRACK_CELLS) % TRACK_CELLS
 }
 
-/** The track: the pet in cell `position`, "~" in the others (sea waves, the same for every pet). Exactly TRACK_CELLS cells, no spaces. */
+/**
+ * The track at `position`, for the pet's kind (pets.js). Both are TRACK_CELLS positions, and the pet moves by
+ * one position per step, so both kinds move over the same distance.
+ * - sea: the pet in cell `position`, "~" in the other eleven cells. No spaces.
+ * - land: a no-break space, then LAND_DOTS "·" with the pet among them, then a no-break space. The pet has
+ *   round(position * 26 / 11) dots before it, so its place on the track follows the sea pet's. No-break
+ *   spaces are kept by Orca (Unicode Zs, not stripped by stripUnsafeDisplayCharacters).
+ */
 export function catTrack(position, petId = DEFAULT_PET) {
   const p = ((position % TRACK_CELLS) + TRACK_CELLS) % TRACK_CELLS
-  return '~'.repeat(p) + PETS[petId].emoji + '~'.repeat(TRACK_CELLS - 1 - p)
+  const pet = PETS[petId]
+  if (pet.track === 'land') {
+    const before = Math.round((p * LAND_DOTS) / (TRACK_CELLS - 1))
+    return NBSP + '·'.repeat(before) + pet.emoji + '·'.repeat(LAND_DOTS - before) + NBSP
+  }
+  return '~'.repeat(p) + pet.emoji + '~'.repeat(TRACK_CELLS - 1 - p)
+}
+
+/** Fills `{key}` placeholders of a locale template. */
+function fill(template, values) {
+  return template.replace(/\{(\w+)\}/g, (_, key) => String(values[key]))
 }
 
 /**
- * Status bar label. Loading and unreadable texts are plain. An ok reading shows the pet's track (at
- * `position`) and the counts, in the computer's language. The plugin name is
- * not in it: the tooltip keeps it. "loading" says loading, not unreadable (review L2).
+ * Status bar label. Loading and unreadable texts are plain, in the locale's words. An ok reading shows the
+ * pet's track (at `position`) and the counts. The plugin name is in the loading and unreadable texts only;
+ * the hover text (tooltipText) says what is going on. "loading" says loading, not unreadable (review L2).
  */
 export function statusText(state, locale = 'en', position = 0, petId = DEFAULT_PET) {
-  const zh = locale === 'zh-TW'
-  if (state.status === 'loading') return zh ? '忙碌小寵物：讀取中…' : 'Busy Pets: loading…'
-  if (state.status !== 'ok') return zh ? '忙碌小寵物：無法讀取' : 'Busy Pets: unable to read'
+  const T = TABLE[locale] ?? TABLE.en
+  if (state.status === 'loading') return T.loading
+  if (state.status !== 'ok') return T.unreadable
   const plus = state.capped ? '+' : ''
-  const track = catTrack(position, petId)
-  if (zh) return `${track} ${state.working}${plus} 個工作中・${state.waiting}${plus} 個等你`
-  return `${track} ${state.working}${plus} working · ${state.waiting}${plus} waiting`
+  const counts = fill(T.count, { n: `${state.working}${plus}`, m: `${state.waiting}${plus}` })
+  return `${catTrack(position, petId)} ${counts}`
+}
+
+/** The most UTF-16 units the hover text may have (Orca's limit). Whole entries only. */
+export const TIP_MAX = 256
+/** A name longer than this many characters is cut, with "…" as its last character. */
+export const NAME_MAX = 40
+/** A start time older than this is absurd: the name is shown without a time. */
+export const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000
+
+const graphemes = typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null
+
+/** The name, or the name cut to NAME_MAX characters (whole emoji and grapheme clusters) with "…" when cut. */
+export function shortName(name) {
+  const parts = graphemes ? [...graphemes.segment(name)].map((s) => s.segment) : [...name]
+  if (parts.length <= NAME_MAX) return name
+  return parts.slice(0, NAME_MAX - 1).join('') + '…'
+}
+
+/** A state start the hover text may show: a finite time, not in the future and not older than MAX_AGE_MS. */
+function plausibleStart(startedAt, now) {
+  return typeof startedAt === 'number' && Number.isFinite(startedAt) && startedAt <= now && now - startedAt <= MAX_AGE_MS
+}
+
+/** How long ago, in the locale's words: "under 1 min", "5 min", "1 h 5 min". Plural forms via Intl.PluralRules. */
+function durationText(ms, T, locale) {
+  if (ms < 60_000) return T.under
+  const minutes = Math.floor(ms / 60_000)
+  if (minutes < 60) return fill(T.durOne, { n: minutes, u: pluralForm(T.minute, minutes, locale) })
+  const hours = Math.floor(minutes / 60)
+  const rest = minutes % 60
+  if (rest === 0) return fill(T.durOne, { n: hours, u: pluralForm(T.hour, hours, locale) })
+  return fill(T.durHm, {
+    h: hours,
+    hu: pluralForm(T.hour, hours, locale),
+    m: rest,
+    mu: pluralForm(T.minute, rest, locale)
+  })
+}
+
+/**
+ * The hover text: who waits for you, then who is working, by workspace name and how long each has been in
+ * its state. `roster` is the agents of the newest reading (rosterOf). Agents of one state in one workspace are
+ * one entry, with the longest time and "×N". Waiting comes first and each part is longest first. When the
+ * text would be longer than TIP_MAX, the last entries are left out and "and N more" says how many.
+ * No agent in either state: "No agents working". `status` other than ok gives the loading or unreadable text.
+ */
+export function tooltipText(status, roster, locale = 'en', now = Date.now()) {
+  const T = TABLE[locale] ?? TABLE.en
+  if (status === 'loading') return T.tipLoading
+  if (status !== 'ok') return T.tipUnreadable
+  const groups = new Map()
+  for (const agent of roster) {
+    const key = `${agent.group}\u0000${agent.workspaceId}`
+    let group = groups.get(key)
+    if (!group) groups.set(key, (group = { group: agent.group, name: agent.name, count: 0, since: null }))
+    group.count += 1
+    if (plausibleStart(agent.startedAt, now) && (group.since === null || agent.startedAt < group.since)) group.since = agent.startedAt
+  }
+  // Longest first; an entry with no usable time goes last.
+  const elapsed = (g) => (g.since === null ? -Infinity : now - g.since)
+  const longestFirst = (x, y) => (elapsed(x) === elapsed(y) ? 0 : elapsed(x) < elapsed(y) ? 1 : -1)
+  const all = [...groups.values()]
+  const waiting = all.filter((g) => g.group === 'waiting').sort(longestFirst)
+  const working = all.filter((g) => g.group === 'working').sort(longestFirst)
+  const entries = [...waiting, ...working].map((g) => {
+    const name = shortName(g.name)
+    const text = g.since === null ? name : `${name} ${durationText(now - g.since, T, locale)}`
+    return { part: g.group, text: g.count > 1 ? `${text} ×${g.count}` : text }
+  })
+  if (entries.length === 0) return T.tipNone
+  const render = (k) => {
+    const shown = entries.slice(0, k)
+    const parts = []
+    const waits = shown.filter((e) => e.part === 'waiting').map((e) => e.text)
+    const works = shown.filter((e) => e.part === 'working').map((e) => e.text)
+    if (waits.length) parts.push(T.waitLabel + waits.join(T.entrySep))
+    if (works.length) parts.push(T.workLabel + works.join(T.entrySep))
+    const text = parts.join(T.partSep)
+    return k < entries.length ? text + T.entrySep + fill(T.more, { n: entries.length - k }) : text
+  }
+  for (let k = entries.length; k >= 1; k--) {
+    const text = render(k)
+    if (text.length <= TIP_MAX) return text
+  }
+  return fill(T.more, { n: entries.length })
 }
 
 /** The retryAfterMs a rate-limited host call gives, or null when it gives none. */
