@@ -4,6 +4,10 @@
 
 **同時跑很多 Agent，瞄一眼 Orca 底部的狀態列，就知道幾個在工作、幾個在等你回覆。** 不必開面板或切換畫面。工作中的 Agent 越多，寵物游得越快。只要有 Agent 在等你，狀態列上的項目就會變成警示色。
 
+[![忙碌小寵物在 Orca 狀態列顯示工作中和等待回覆的 Agent 數量。點開觀看完整示範。](docs/media/busy-pets-zh-TW.webp)](docs/media/busy-pets-zh-TW.mp4)
+
+點選預覽觀看 25 秒無聲介面示範。畫面為模擬動畫，並非實際螢幕錄影。
+
 <picture><source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="assets/readme/tw-dark-still.svg"><source media="(prefers-reduced-motion: reduce)" srcset="assets/readme/tw-light-still.svg"><source media="(prefers-color-scheme: dark)" srcset="assets/readme/tw-dark.svg"><img src="assets/readme/tw-light.svg" alt="兩個範例。6 個工作中、0 個等你時，一隻鯨魚往左游。23 個工作中、1 個等你時，兩隻長頸龍往左游。" width="100%"></picture>
 
 | 操作 | 狀態列上的變化 |
