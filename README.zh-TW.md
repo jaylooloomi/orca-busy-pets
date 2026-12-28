@@ -1,6 +1,6 @@
-[English](README.md) ? [??](#??)
+[English](README.md) · [安裝](#安裝)
 
-# Busy Pets???
+# Busy Pets（忙碌小寵物）
 
 **同時跑很多 Agent，瞄一眼 Orca 底部的狀態列，就知道幾個在工作、幾個在等你回覆。** 不必開面板或切換畫面。工作中的 Agent 越多，寵物游得越快。只要有 Agent 在等你，狀態列上的項目就會變成警示色。
 
@@ -73,9 +73,9 @@ orca plugin install ./orca-busy-pets
 
 開發時可用 `orca plugin dev load <資料夾>` 讓 Orca 在檔案變更時自動重新載入。執行測試需要 Node 20 以上版本。
 
-- [架構?????](docs/architecture.md)（英文）：讀取與儲存的內容、計數方式、Orca 外掛 API 的限制、狀態列的寫入程式、程式結構與開發命令。
-- [驗證?????](docs/verification.md)（英文）：測試結果、突變檢查、寬度、呼叫量的量測，以及尚未驗證的部分。
-- [實機測試步驟](docs/live-test.md)、[與 Orca 狀態的比對?????](docs/compare-with-orca.md)、[Orca 原始碼中的未解問題](docs/section8-findings.md)、[範圍計畫???????](docs/plan.md)、[圖片來源](docs/assets.md)。
+- [架構（僅英文）](docs/architecture.md)：讀取與儲存的內容、計數方式、Orca 外掛 API 的限制、狀態列的寫入程式、程式結構與開發命令。
+- [驗證（僅英文）](docs/verification.md)：測試結果、突變檢查、寬度、呼叫量的量測，以及尚未驗證的部分。
+- [實機測試步驟（僅英文）](docs/live-test.md)、[與 Orca 狀態的比對（僅英文）](docs/compare-with-orca.md)、[Orca 原始碼中的未解問題（僅英文）](docs/section8-findings.md)、[範圍計畫（僅繁體中文）](docs/plan.md)、[圖片來源](docs/assets.md)。
 
 </details>
 

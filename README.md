@@ -1,4 +1,4 @@
-[](README.zh-TW.md) ? [Install](#install)
+[繁體中文](README.zh-TW.md) · [Install](#install)
 
 # Busy Pets
 
@@ -74,7 +74,7 @@ Use `orca plugin dev load <folder>` for automatic reloads. Tests require Node 20
 
 - [Architecture (English only)](docs/architecture.md): what is read and kept, how the counts are made, Orca's API limits, the status bar writer, the code layout and the development commands.
 - [Verification (English only)](docs/verification.md): the test run, mutant checks, pet widths, call measurements, and what is not verified.
-- [Live test steps](docs/live-test.md), [comparison with Orca's states (English only)](docs/compare-with-orca.md), [open questions from Orca's source](docs/section8-findings.md), [scope plan (Traditional Chinese only)](docs/plan.md), [images and their origin](docs/assets.md).
+- [Live test steps (English only)](docs/live-test.md), [comparison with Orca's states (English only)](docs/compare-with-orca.md), [open questions from Orca's source (English only)](docs/section8-findings.md), [scope plan (Traditional Chinese only)](docs/plan.md), [images and their origin](docs/assets.md).
 
 </details>
 
