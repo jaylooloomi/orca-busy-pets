@@ -406,11 +406,6 @@ export function createCoalescer(read, publish) {
  */
 export const TRACK_CELLS = 12
 
-/** The land track: this many no-break spaces, with the pet inserted among them. Widths in pets.js. */
-export const LAND_CELLS = 23
-
-const NBSP = '\u00A0'
-
 /**
  * Milliseconds per cat step while the cat moves; null when it stays still. Walk, trot and sprint step at
  * 1000, 500 and 250 ms: 250 ms is the ceiling, 4 status bar updates a second. Sleep has no step.
@@ -434,21 +429,12 @@ export function nextCatPosition(position, petId = DEFAULT_PET) {
 }
 
 /**
- * The track at `position`, for the pet's kind (pets.js). Both are TRACK_CELLS positions, and the pet moves by
- * one position per step, so both kinds move over the same distance.
- * - sea: the pet in cell `position`, "~" in the other eleven cells. No spaces.
- * - land: LAND_CELLS no-break spaces (U+00A0), with the pet inserted after round(position * 23 / 11) of
- *   them, so its place on the track follows the sea pet's. No dots, no spaces of another kind. Orca keeps
- *   no-break spaces: they are Unicode Zs, not stripped by stripUnsafeDisplayCharacters or trimmed.
+ * The track at `position`: the pet in cell `position`, "~" in the other eleven cells. No spaces, so the text
+ * is the same width for every position and every pet (each emoji is as wide as 🐋, see pets.js).
  */
 export function catTrack(position, petId = DEFAULT_PET) {
   const p = ((position % TRACK_CELLS) + TRACK_CELLS) % TRACK_CELLS
-  const pet = PETS[petId]
-  if (pet.track === 'land') {
-    const before = Math.round((p * LAND_CELLS) / (TRACK_CELLS - 1))
-    return NBSP.repeat(before) + pet.emoji + NBSP.repeat(LAND_CELLS - before)
-  }
-  return '~'.repeat(p) + pet.emoji + '~'.repeat(TRACK_CELLS - 1 - p)
+  return '~'.repeat(p) + PETS[petId].emoji + '~'.repeat(TRACK_CELLS - 1 - p)
 }
 
 /** Fills `{key}` placeholders of a locale template. */

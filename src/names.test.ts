@@ -83,7 +83,7 @@ describe('name cap in UTF-16 units', () => {
 describe('counts above 9999', () => {
   test('a count above 9999 shows as "9999+" in every language, and the text stays within 64 units', () => {
     for (const locale of LOCALES) {
-      const text = statusText({ status: 'ok', working: 12345, waiting: 10000, capped: false, animation: 'sprint', updatedAt: 1 }, locale, 0, 'cat')
+      const text = statusText({ status: 'ok', working: 12345, waiting: 10000, capped: false, animation: 'sprint', updatedAt: 1 }, locale, 0, 'sauropod')
       assert.ok(text.includes('9999+'), `${locale}: ${text}`)
       assert.ok(!text.includes('12345') && !text.includes('10000'), locale)
       assert.ok(text.length <= 64, `${locale}: ${text.length}`)
