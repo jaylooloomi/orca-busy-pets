@@ -8,12 +8,21 @@ plugin. It has no sidebar tab or panel: the status bar item is all of it.
 
 ## What it shows
 
-`~~~~~🐋~~~~~~ 5 working · 0 waiting`
+`∿∿∿∿∿🐋∿∿∿∿∿∿ 5 working · 0 waiting`
 
 - How many agents are **working** on this computer, across all local workspaces.
 - How many agents are **waiting for you** (blocked, or waiting for input). Both numbers always show. Above 0, the item takes Orca's warning tone.
-- The pet, on a track of twelve places: the pet in one place and eleven `~` (sea waves) in the others. Both pets (🐋 orca and 🦕 sauropod) swim and face left, so they move from right to left and wrap around. It keeps its place
-  when the speed or the counts change. Its speed follows the working count:
+- The pets, on a track of `∿` (sea waves) with the pets swimming evenly spaced in it. The number of pets follows the working count (table below). Both pets (🐋 orca and 🦕 sauropod) swim and face left, so they move from right to left, one cell a step, and wrap around the whole track. The pets keep their place when the speed, the number of pets or the counts change; a change of pets comes in the same update as the count that caused it. Its speed follows the working count:
+
+| Working agents | Pets | Track (cells: `∿` and pets) |
+|---|---|---|
+| 0–10 | 1 | 12 (11 `∿`, 1 pet) |
+| 11–50 | 2 | 14 (12 `∿`, 2 pets, 7 cells apart) |
+| 51–100 | 3 | 15 (12 `∿`, 3 pets, 5 cells apart) |
+| 101–500 | 4 | 16 (12 `∿`, 4 pets, 4 cells apart) |
+| over 500 | 5 | 20 (15 `∿`, 5 pets, 4 cells apart) |
+
+Waiting agents do not count. With no agent working, the one pet stays still, as before. The speed:
 
 | Working agents | The pet |
 |---|---|
@@ -33,7 +42,7 @@ Press the status bar item: 🐋 becomes 🦕, normally within a quarter of a sec
 command, "Busy Pets: switch pet". The place on the track, the speed and the numbers stay, and a press reads nothing from
 Orca. A press while the item shows no pet (loading, or unable to read) counts too: the other pet shows with the next good reading.
 
-The pets, in the order a press goes through them. Both face left and swim on `~`. Each pet has the same width at every position (see Verification).
+The pets, in the order a press goes through them. Both face left and swim on `∿`. Each pet has the same width at every position (see Verification).
 
 | Pet | Name |
 |---|---|
@@ -164,11 +173,13 @@ Layout:
 
 Mostly simulated. A short live test of 4d99ed7 passed for counts, update time, motion and the status bar; see [docs/live-test.md](docs/live-test.md), section 4, for what was and was not checked.
 
-- Width: in Edge at 11 px, with Orca's own interface font, Geist, 🐋 and 🦕 are the same width at all 12 positions for the text "5 working · 0 waiting": 185.4375 px each (the emoji alone is 15.1094 px for both). In a text run, the eleven `~` are 63.2969 px; measured one character at a time, `·` is 2.2188 px. The measurement was made on a scratch page in headless Edge, outside the repo, with the Geist Latin subset from a deck's assets (not the font Orca ships), so it is not a check in Orca itself. 🐬, 🐧 and 🦖 measured narrower than 🐋 in the earlier font stack, so they are not in the table. Both pets face left.
+- Width: in headless Edge at 11 px, with Orca's interface font stack (`"Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`, using the Geist file Orca ships), 🐋 and 🦕 are 15.1094 px each, and they are the same width at every position of every track (1 to 5 pets). The wave `∿` (U+223F SINE WAVE) is not in Geist. On the Windows computer measured, it is drawn from the fallback font Cambria: 7.5625 px, the same as Cambria alone; `~` is 5.7656 px. The tracks are 98.2344, 120.9063, 136.0000, 151.1094 and 188.8750 px wide with `∿` for 1 to 5 pets (78.3906, 99.2500, 114.3594, 129.4531 and 161.8125 px with `~`), the same at every position. The measurement was made on a scratch page outside the repo, with the Geist file from Orca's bundle; it is not a check in Orca itself. Other computers may draw `∿` from another font, so its width may differ there. The two pets stay the same width at every position as long as their emoji are the same width in that font, as they are here. 🐬, 🐧 and 🦖 measured narrower than 🐋 in the earlier font stack, so they are not in the table. Both pets face left.
+- Five pets: the bar text at the largest counts (9999+, every language, every position) is at most 59 UTF-16 units, against the limit of 64. The pixel width of the 2- to 5-pet tracks in Edge was not measured; only the 12-cell track was (above).
 - Hover text, calls: seven steady working agents at sprint speed, 40 s after a 3 s warm-up, mock host, real timers: 229.4 status bar calls per minute before the hover text (main), 229.5 after. The hover text adds no call of its own.
 
-- `orca plugin test .`: 208 tests, all pass (`src/i18n.test.ts`: the table, the language matching and the length limits in every language; `src/tooltip.test.ts`: the three counts and their wording in every language, the minimum flag, the 24-hour window, bot homes, the reader's gate and what it keeps; `src/sweep.test.ts`: one sweep of N, steady-state calls, a change of activity gives one read, removal, a failed read, an event during the sweep, bot homes, the 24-hour edge with no call; `src/hover.test.ts`: late answers with idle and working agents, and a rename that sends nothing). They use a fake host with real timers. The mutant checks in earlier versions were not repeated for these changes.
-  - `src/pets.test.ts` (15 tests) covers the scope of this version: no panel in the manifest; an item whose press runs the
+- `orca plugin test .`: 218 tests, all pass (`src/i18n.test.ts`: the table, the language matching and the length limits in every language; `src/tooltip.test.ts`: the three counts and their wording in every language, the minimum flag, the 24-hour window, bot homes, the reader's gate and what it keeps; `src/sweep.test.ts`: one sweep of N, steady-state calls, a change of activity gives one read, removal, a failed read, an event during the sweep, bot homes, the 24-hour edge with no call; `src/hover.test.ts`: late answers with idle and working agents, and a rename that sends nothing). They use a fake host with real timers. The mutant checks in earlier versions were not repeated for these changes.
+  - Pets and tiers (`src/busy-logic.test.ts`, `src/worker.test.ts`, `src/pets.test.ts`): the tier at each boundary (0, 1, 10, 11, 50, 51, 100, 101, 500, 501, 9999 and above), in the number and in the text; the track lengths (12, 14, 15, 16 and 20 cells) and the even spacing; the wrap, one full lap of each track; a tier change up and down in the middle of a lap, with the place kept; the wave character (U+223F) and that Orca's cleaning keeps it; the bar text at five pets within 64 units in every language; worker tests with a fake host and real timers: a tier change in the same status bar update as the count that caused it, the place kept across it, and two pets making a whole lap without a jump. Mutant checks, one fault each in a scratch copy, before the wave character was changed (not repeated for it): no tiers (7 tests fail), `>=` at the boundaries (4), pets stacked on one cell (10), 5-pet waves 12 instead of 15 (3), no wrap (7), tier not in the text (7), one-pet track length at every tier (9), the worker stepping on a 12-cell track (1, the lap test), and the place reset on a tier change (1, the place test). Each one fails at least one test.
+  - `src/pets.test.ts` (16 tests) covers the scope of this version: no panel in the manifest; an item whose press runs the
     one command; the orca by default; a press to the sauropod and back while asleep, during a run at each speed, while loading and while unreadable;
     a press during a live call and during a pause; quick presses keeping the 250 ms gap; counts and tone unchanged and
     nothing read by a press; the orca again after a restart; and a timed-out call with the old pet not bringing it back.
@@ -241,11 +252,21 @@ Agent 越忙，小虎鯨（或蜥腳龍）動得越快。這是 Orca 的外掛�
 
 ## 顯示什麼
 
-`~~~🐋~~~~~~~~ 2 個工作中・0 個等你`
+`∿∿∿🐋∿∿∿∿∿∿∿∿ 2 個工作中・0 個等你`
 
 - 這台電腦上所有本機工作區中，**工作中**的 Agent 數量。
 - **等你**的 Agent 數量（被擋住，或在等你回覆）。兩個數字都會一直顯示；只要有 Agent 在等你，狀態列項目就會變成警示色。
-- 寵物在十二個位置的軌道上移動：一個位置是寵物，其餘十一個位置是 `~`（海浪）。小虎鯨（🐋）和蜥腳龍（🦕）都在海浪上游，都面向左邊，所以從右往左走，走到底會從右邊重新出現。速度或數字改變時，牠會從原來的位置繼續走。工作中的 Agent 越多，走得越快：
+- 寵物在一條由海浪（`∿`）組成的軌道上移動，寵物在軌道上平均分開排列。寵物數目跟著工作中的 Agent 數量變（見下表），等你回覆的不算。小虎鯨（🐋）和蜥腳龍（🦕）都在海浪上游，都面向左邊，所以從右往左走，每一步走一格，走到底會從右邊重新出現。速度或數字改變時，牠會從原來的位置繼續走；寵物數目改變時，新的數目和引起改變的那個數字在同一次更新中出現。工作中的 Agent 越多，寵物數目越多，走得也越快：
+
+| 工作中的 Agent | 寵物數目 | 軌道（格數：`∿` 和寵物） |
+|---|---|---|
+| 0～10 | 1 | 12（11 個 `∿`，1 隻寵物） |
+| 11～50 | 2 | 14（12 個 `∿`，2 隻，相隔 7 格） |
+| 51～100 | 3 | 15（12 個 `∿`，3 隻，相隔 5 格） |
+| 101～500 | 4 | 16（12 個 `∿`，4 隻，相隔 4 格） |
+| 超過 500 | 5 | 20（15 個 `∿`，5 隻，相隔 4 格） |
+
+沒有 Agent 工作中時，那一隻寵物不動，和以前一樣。走得多快：
 
 | 工作中的 Agent | 寵物 |
 |---|---|
@@ -332,8 +353,10 @@ orca plugin dev request . busy.state # 查數字（需先以開發外掛載入�
 
 大多是模擬測試。4d99ed7 做過短時間的實機測試，數字、更新時間、動畫與狀態列都正常；哪些驗證過、哪些沒有，見 [docs/live-test.md](docs/live-test.md) 第 4 節。
 
-- 寬度：在 Edge 以 11 像素、Orca 自己的介面字型 Geist 量測，🐋 和 🦕 在 12 個位置的文字（英文，「5 working · 0 waiting」）寬度都是 185.4375 像素（單獨一個表情符號為 15.1094 像素）。整段 11 個 `~` 在文字中為 63.2969 像素；逐字量測時，`·` 為 2.2188 像素。量測在暫存頁面以無介面的 Edge 進行，不在專案裡，使用的是某個文件專案資產中的 Geist 拉丁字集（不是 Orca 內附的字型），所以這不是在 Orca 裡的檢查。🐬、🐧 和 🦖 在較早的字型設定下比 🐋 窄，所以沒有放進表中。兩隻寵物都面向左邊。
-  - `src/pets.test.ts`（15 項）涵蓋這一版的範圍：manifest 裡沒有面板；按一下狀態列項目會執行唯一的命令；預設是小虎鯨；睡覺、以各種速度移動、讀取中、無法讀取、等待回應和暫停期間，按了都會換；連續快按仍保持 250 毫秒的間隔；按了不會改變數字和色調，也不會讀取資料；重新啟動後回到小虎鯨；逾時的舊呼叫不會把原來的寵物帶回來。我們另外在暫存副本裡，用十四種方式故意改壞程式（manifest、預設值、按下的行為，以及送出的方式），每一種都至少讓其中一項測試失敗（在兩隻寵物的改動之前；之後沒有重做）。
+- 五隻寵物：在最大的數字（9999+，每種語言、每個位置）時，狀態列文字最多 59 個 UTF-16 單位，上限是 64。2 到 5 隻寵物的軌道在 Edge 中的像素寬度沒有量測；上面的寬度量測只針對 12 格的軌道。
+- 寬度：在無介面的 Edge 以 11 像素量測，使用 Orca 自己的介面字型設定（`"Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`），Geist 檔案是 Orca 內附的那一個。🐋 和 🦕 都是 15.1094 像素，在 1 到 5 隻寵物的每一種軌道、每個位置都一樣寬。海浪字元 `∿`（U+223F SINE WAVE）不在 Geist 裡；在量測的這台 Windows 電腦上，它由備用字型 Cambria 繪製，寬 7.5625 像素，與單獨用 Cambria 時相同；`~` 寬 5.7656 像素。1 到 5 隻寵物的軌道用 `∿` 時寬 98.2344、120.9063、136.0000、151.1094 和 188.8750 像素（用 `~` 時為 78.3906、99.2500、114.3594、129.4531 和 161.8125 像素），每個位置都一樣。量測在暫存頁面進行，不在專案裡，也不是在 Orca 裡的檢查。其他電腦可能用別的字型繪製 `∿`，寬度可能不同；只要兩隻寵物的表情符號在該字型中寬度相同，兩隻寵物在每個位置就都一樣寬。🐬、🐧 和 🦖 在較早的字型設定下比 🐋 窄，所以沒有放進表中。兩隻寵物都面向左邊。
+  - 寵物數目與軌道（`src/busy-logic.test.ts`、`src/worker.test.ts`、`src/pets.test.ts`）：每個界線（0、1、10、11、50、51、100、101、500、501、9999 以上）的寵物數目，數字和文字都檢查；軌道長度（12、14、15、16、20 格）與寵物的平均間隔；繞圈，每種軌道走完一整圈；寵物數目在一圈中間增加與減少時，位置保持不變；海浪字元（U+223F）與 Orca 的文字清理相容；五隻寵物時，狀態列文字在每種語言都在 64 個單位以內；worker 測試（假主機、真實計時）：寵物數目改變與引起改變的數字在同一次狀態列更新中出現，位置在改變前後保持，兩隻寵物走完一整圈不跳動。突變檢查，在暫存副本中每次只改壞一處，是在改用海浪字元之前做的（之後沒有重做）：沒有分級（7 項測試失敗）、界線用 `>=`（4）、寵物疊在同一格（10）、五隻寵物的海浪是 12 而不是 15（3）、不繞圈（7）、寵物數目沒有放進文字（7）、每一級都用一隻寵物的軌道長度（9）、worker 在 12 格的軌道上走（1，整圈的測試）、寵物數目改變時位置歸零（1，位置的測試）。每一處至少讓一項測試失敗。
+  - `src/pets.test.ts`（16 項）涵蓋這一版的範圍：manifest 裡沒有面板；按一下狀態列項目會執行唯一的命令；預設是小虎鯨；睡覺、以各種速度移動、讀取中、無法讀取、等待回應和暫停期間，按了都會換；連續快按仍保持 250 毫秒的間隔；按了不會改變數字和色調，也不會讀取資料；重新啟動後回到小虎鯨；逾時的舊呼叫不會把原來的寵物帶回來。我們另外在暫存副本裡，用十四種方式故意改壞程式（manifest、預設值、按下的行為，以及送出的方式），每一種都至少讓其中一項測試失敗（在兩隻寵物的改動之前；之後沒有重做）。
   - `src/worker.test.ts` 和 `src/busy-logic.test.ts` 涵蓋狀態列的更新：移動速度；每次都送出最新內容；呼叫間隔；同時只有一個呼叫在等回應；Orca 一直不回應、一直拒絕或一直太晚回應；`retryAfterMs` 為 1 毫秒、5 秒和 10 分鐘；等待回應和暫停期間數字改變；讀取中、睡覺、無法讀取和資料過期時，寵物不動也不送出更新；以及在各個階段停用外掛。
   - 另有 15 項測試涵蓋執行途中把電腦時鐘調慢或調快一小時：呼叫間隔、暫停、重新讀取和移動速度都不受影響。狀態列可能會顯示幾秒「無法讀取」，下一次讀取後就會恢復。
   - 尚未在 Orca 裡實際驗證：真正按下去，以及狀態列實際畫出的 🐋。

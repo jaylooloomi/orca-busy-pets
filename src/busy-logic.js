@@ -588,10 +588,38 @@ export function createCoalescer(read, publish) {
 }
 
 /**
- * The status bar pet: a track of TRACK_CELLS positions, the pet at one of them. The names below say "cat"
- * because it was first; every pet uses them, with the same steps.
+ * How many pets swim on the track for a working count. Waiting does not count. Zero working is one pet, still.
+ * The tiers are the owner's: 1 to 10, 11 to 50, 51 to 100, 101 to 500, and above 500 (5).
+ * @param {number} working
+ * @returns {1 | 2 | 3 | 4 | 5}
  */
-export const TRACK_CELLS = 12
+export function petsFor(working) {
+  return working > 500 ? 5 : working > 100 ? 4 : working > 50 ? 3 : working > 10 ? 2 : 1
+}
+
+/**
+ * The sea-wave cell: U+223F SINE WAVE, not "~". It is a math symbol (category Sm), so Orca's display-text cleaning
+ * keeps it; Geist has no such glyph, so it is drawn from a fallback font (Cambria on Windows; see README). One
+ * UTF-16 unit, as "~" is.
+ */
+export const WAVE = '\u223F'
+
+/** Sea-wave cells (WAVE) on the track for each pet count. The track is pets + waves cells long. */
+export const TRACK_WAVES = { 1: 11, 2: 12, 3: 12, 4: 12, 5: 15 }
+
+/** Cells on the track for `pets` pets: 12 with one pet, as it always was. */
+export function trackCells(pets) {
+  return pets + TRACK_WAVES[pets]
+}
+
+/**
+ * The cell of each pet at position 0, evenly spaced (as the simulation's track() does, with gap = cells / pets).
+ * Every tier's gap is a whole number of cells.
+ */
+export function petStarts(pets) {
+  const gap = trackCells(pets) / pets
+  return Array.from({ length: pets }, (_, i) => Math.round(i * gap))
+}
 
 /**
  * Milliseconds per cat step while the cat moves; null when it stays still. Walk, trot and sprint step at
@@ -610,18 +638,29 @@ export function catStepMs(state, now) {
   return CAT_STEP_MS[state.animation] ?? null
 }
 
-/** The next cell, the way the pet faces (`barStep`), wrapping at the ends. Both pets move right to left. */
-export function nextCatPosition(position, petId = DEFAULT_PET) {
-  return (((position + PETS[petId].barStep) % TRACK_CELLS) + TRACK_CELLS) % TRACK_CELLS
+/**
+ * The next position, the way the pets face (`barStep`), wrapping round the whole track of `pets` pets. Every pet
+ * moves one cell per step, right to left. A position from another track length is taken modulo this one, so a
+ * change of pet count keeps the place on the lap.
+ */
+export function nextCatPosition(position, petId = DEFAULT_PET, pets = 1) {
+  const len = trackCells(pets)
+  return (((position + PETS[petId].barStep) % len) + len) % len
 }
 
 /**
- * The track at `position`: the pet in cell `position`, "~" in the other eleven cells. No spaces, so the text
- * is the same width for every position and every pet (each emoji is as wide as 🐋, see pets.js).
+ * The track at `position` with `pets` pets: each pet in its start cell shifted by `position`, wrapping, and WAVE
+ * in every other cell. With one pet the pet is in cell `position`, as it always was. No spaces, so the text is
+ * the same width for every position and every pet (each emoji is as wide as 🐋, see pets.js); a pet takes two
+ * UTF-16 units, so the track is trackCells(pets) + pets units.
  */
-export function catTrack(position, petId = DEFAULT_PET) {
-  const p = ((position % TRACK_CELLS) + TRACK_CELLS) % TRACK_CELLS
-  return '~'.repeat(p) + PETS[petId].emoji + '~'.repeat(TRACK_CELLS - 1 - p)
+export function catTrack(position, petId = DEFAULT_PET, pets = 1) {
+  const len = trackCells(pets)
+  const p = ((position % len) + len) % len
+  const at = new Set(petStarts(pets).map((start) => (start + p) % len))
+  let track = ''
+  for (let i = 0; i < len; i++) track += at.has(i) ? PETS[petId].emoji : WAVE
+  return track
 }
 
 /** Fills `{key}` placeholders of a locale template. */
@@ -639,7 +678,8 @@ function countShown(value, capped) {
 
 /**
  * Status bar label. Loading and unreadable texts are plain, in the locale's words. An ok reading shows the
- * pet's track (at `position`) and the counts. The plugin name is in the loading and unreadable texts only;
+ * pets' track (at `position`, with petsFor(working) pets, so a tier change is in the same text as its count) and
+ * the counts. The plugin name is in the loading and unreadable texts only;
  * the hover text (tooltipText) says what is going on. "loading" says loading, not unreadable (review L2).
  */
 export function statusText(state, locale = 'en', position = 0, petId = DEFAULT_PET) {
@@ -647,7 +687,7 @@ export function statusText(state, locale = 'en', position = 0, petId = DEFAULT_P
   if (state.status === 'loading') return T.loading
   if (state.status !== 'ok') return T.unreadable
   const counts = fill(T.count, { n: countShown(state.working, state.capped), m: countShown(state.waiting, state.capped) })
-  return `${catTrack(position, petId)} ${counts}`
+  return `${catTrack(position, petId, petsFor(state.working))} ${counts}`
 }
 
 /** The most UTF-16 units the hover text may have (Orca's limit). */

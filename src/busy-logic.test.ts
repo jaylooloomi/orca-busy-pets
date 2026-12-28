@@ -2,11 +2,15 @@
 import { assert, describe, hostError, test } from 'orca/testing'
 import {
   CAT_STEP_MS,
-  TRACK_CELLS,
+  TRACK_WAVES,
+  WAVE,
   TIMING,
   animationFor,
   catStepMs,
   catTrack,
+  petStarts,
+  petsFor,
+  trackCells,
   writerPauseFor,
   nextCatPosition,
   countAgents,
@@ -175,7 +179,7 @@ describe('published state', () => {
   test('an ok reading carries the speed bucket', () => {
     const state = makeState({ working: 6, waiting: 1, done: 0, capped: false }, 2)
     assert.deepEqual(state, { status: 'ok', working: 6, waiting: 1, done: 0, capped: false, doneCapped: false, animation: 'sprint', updatedAt: 2 })
-    assert.equal(statusText(state), '🐋~~~~~~~~~~~ 6 working · 1 waiting')
+    assert.equal(statusText(state), '🐋∿∿∿∿∿∿∿∿∿∿∿ 6 working · 1 waiting')
   })
 
 })
@@ -384,7 +388,7 @@ describe('cap and minimum totals', () => {
     const agents = Array.from({ length: 50 }, (_, i) => ({ terminalId: `t${i}`, state: 'working' }))
     const counts = countAgents([{ workspaceId: 'ws-a', agents }])
     assert.deepEqual(counts, { working: 50, waiting: 0, done: 0, capped: true })
-    assert.equal(statusText(makeState(counts, 1)), '🐋~~~~~~~~~~~ 50+ working · 0+ waiting')
+    assert.equal(statusText(makeState(counts, 1)), '🐋∿∿∿∿∿∿🐋∿∿∿∿∿∿ 50+ working · 0+ waiting', '50 is the top of the two-pet tier')
   })
 
   test('49 rows is not capped', () => {
@@ -761,7 +765,7 @@ describe('coalescing: a request during a read is not lost (review M3)', () => {
 describe('status text locale', () => {
   test('Traditional Chinese text for zh-Hant', () => {
     const state = makeState({ working: 2, waiting: 0, done: 0, capped: false }, 1)
-    assert.equal(statusText(state, 'zh-Hant'), '🐋~~~~~~~~~~~ 2 個工作中・0 個等你')
+    assert.equal(statusText(state, 'zh-Hant'), '🐋∿∿∿∿∿∿∿∿∿∿∿ 2 個工作中・0 個等你')
     assert.equal(statusText(makeState(null, 1), 'zh-Hant'), '忙碌小寵物：無法讀取')
   })
 })
@@ -770,11 +774,11 @@ describe('status bar cat: text', () => {
   const cats = (text: string) => [...text].filter((c) => c === PET).length
   const ok = (working: number, waiting: number, done: 0, capped = false) => makeState({ working, waiting, done: 0, capped }, 1)
 
-  test('the track is twelve cells: one pet (U+1F40B by default, one code point, no variation selector) and "~" in the rest', () => {
+  test('the track is twelve cells with one pet: one pet (U+1F40B by default, one code point, no variation selector) and "∿" in the rest', () => {
     assert.equal(PET.codePointAt(0), 0x1f40b)
     assert.equal([...PET].length, 1)
-    assert.equal(TRACK_CELLS, 12)
-    for (let p = 0; p < TRACK_CELLS; p++) {
+    assert.equal(trackCells(1), 12)
+    for (let p = 0; p < trackCells(1); p++) {
       const track = catTrack(p)
       assert.equal([...track].length, 12, `cells at ${p}`)
       assert.equal(cats(track), 1)
@@ -784,11 +788,113 @@ describe('status bar cat: text', () => {
     }
   })
 
+  test('the track has pets + waves cells for each pet count: 12, 14, 15, 16 and 20 cells, with that many pets', () => {
+    assert.deepEqual(TRACK_WAVES, { 1: 11, 2: 12, 3: 12, 4: 12, 5: 15 })
+    assert.deepEqual([1, 2, 3, 4, 5].map(trackCells), [12, 14, 15, 16, 20])
+    for (const pets of [1, 2, 3, 4, 5]) {
+      for (let p = 0; p < trackCells(pets); p++) {
+        const track = catTrack(p, DEFAULT_PET, pets)
+        assert.equal([...track].length, trackCells(pets), `${pets} pets at ${p}: cells`)
+        assert.equal(cats(track), pets, `${pets} pets at ${p}: pets`)
+        assert.equal(track.replaceAll(PET, '').length, trackCells(pets) - pets, `${pets} pets at ${p}: the rest is "∿"`)
+        assert.ok(/^[∿🐋]+$/u.test(track), `${pets} pets at ${p}: only "∿" and the pet`)
+        // Each pet is two UTF-16 units and each "∿" one: the same width as the cells and pets in the bar.
+        assert.equal(track.length, trackCells(pets) + pets, `${pets} pets at ${p}: UTF-16 units`)
+      }
+    }
+  })
+
+  test('the wave is U+223F SINE WAVE, one UTF-16 unit, and Orca\'s display-text cleaning keeps it (a math symbol, not a control, format or separator)', () => {
+    assert.equal(WAVE, '\u223F')
+    assert.equal(WAVE.length, 1)
+    assert.equal(WAVE.includes('~'), false)
+    assert.ok(/\p{Sm}/u.test(WAVE), 'category Sm')
+    // Orca's stripUnsafeDisplayCharacters (shared/text/display-text-safety.js) removes these categories only.
+    const orcaUnsafe = /(?![\u200c\u200d])[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/gu
+    assert.equal(WAVE.replace(orcaUnsafe, ''), WAVE)
+    assert.equal(catTrack(0, DEFAULT_PET, 1), `${PET}${WAVE.repeat(11)}`)
+  })
+
+  test('the tiers by working count: 1 to 10 is one pet, 11 to 50 two, 51 to 100 three, 101 to 500 four, over 500 five', () => {
+    const pairs: [number, number][] = [
+      [0, 1], [1, 1], [9, 1], [10, 1], [11, 2], [49, 2], [50, 2], [51, 3], [99, 3], [100, 3],
+      [101, 4], [499, 4], [500, 4], [501, 5], [9998, 5], [9999, 5], [10 ** 6, 5]
+    ]
+    for (const [working, pets] of pairs) assert.equal(petsFor(working), pets, `working ${working}`)
+    // The same at the text: each boundary's bar shows its tier's pets, and waiting does not change them.
+    for (const [working, pets] of pairs) {
+      const text = statusText(makeState({ working, waiting: 7, done: 0, capped: false }, 1))
+      assert.equal([...text].filter((c) => c === PET).length, pets, `text at working ${working}`)
+    }
+  })
+
+  test('the pets are evenly spaced on the track, as the simulation has them: whole-cell gaps for every pet count', () => {
+    assert.deepEqual(petStarts(1), [0])
+    assert.deepEqual(petStarts(2), [0, 7])
+    assert.deepEqual(petStarts(3), [0, 5, 10])
+    assert.deepEqual(petStarts(4), [0, 4, 8, 12])
+    assert.deepEqual(petStarts(5), [0, 4, 8, 12, 16])
+    assert.deepEqual(catTrack(0, DEFAULT_PET, 2), `${PET}∿∿∿∿∿∿${PET}∿∿∿∿∿∿`)
+    assert.deepEqual(catTrack(0, DEFAULT_PET, 5), `${PET}∿∿∿${PET}∿∿∿${PET}∿∿∿${PET}∿∿∿${PET}∿∿∿`)
+    for (const pets of [2, 3, 4, 5]) {
+      const len = trackCells(pets)
+      const gap = len / pets
+      for (let p = 0; p < len; p++) {
+        const at = [...catTrack(p, DEFAULT_PET, pets)].flatMap((c, i) => (c === PET ? [i] : []))
+        // Consecutive pets, round the ring (the last to the first): the same gap every time.
+        const steps = at.map((cell, i) => (at[(i + 1) % at.length] - cell + len) % len)
+        assert.deepEqual(steps, Array(pets).fill(gap), `${pets} pets at ${p}`)
+      }
+    }
+  })
+
+  test('the pets wrap round the whole track: a pet at cell 0 goes to the last cell, and every pet moves one cell a step', () => {
+    for (const pets of [1, 2, 3, 4, 5]) {
+      const len = trackCells(pets)
+      const cellsOf = (p: number) => [...catTrack(p, DEFAULT_PET, pets)].flatMap((c, i) => (c === PET ? [i] : []))
+      // The first step from 0 puts the pet at cell 0 into the last cell (wrapping), and the others move left too.
+      const first = cellsOf(0)
+      const next = cellsOf(nextCatPosition(0, DEFAULT_PET, pets))
+      assert.deepEqual(next, first.map((c) => (c - 1 + len) % len).sort((a, b) => a - b), `${pets} pets: one cell left, wrapping`)
+      assert.ok(next.includes(len - 1), `${pets} pets: a pet from cell 0 is in the last cell`)
+      // A full lap: the position returns to 0 after exactly `len` steps, and the track is the same as at the start.
+      let position = 0
+      const seen = [0]
+      for (let i = 0; i < len; i++) {
+        position = nextCatPosition(position, DEFAULT_PET, pets)
+        seen.push(position)
+      }
+      assert.equal(position, 0, `${pets} pets: back at 0 after ${len} steps`)
+      assert.deepEqual(seen.slice(0, len), Array.from({ length: len }, (_, i) => (len - i) % len), `${pets} pets: lap order`)
+      assert.equal(catTrack(position, DEFAULT_PET, pets), catTrack(0, DEFAULT_PET, pets))
+    }
+  })
+
+  test('a tier change mid-lap keeps the place: the new track is drawn at the same position, then one cell on', () => {
+    // Up: one pet (12 cells) at position 5 becomes three pets (15 cells) at the same position. The pets are at
+    // 5, 10 and 0 on the new track, and the text of that very call shows them.
+    assert.equal(catTrack(5, DEFAULT_PET, 1), `${'∿'.repeat(5)}${PET}${'∿'.repeat(6)}`)
+    const threeAt5 = `${PET}${'∿'.repeat(4)}${PET}${'∿'.repeat(4)}${PET}${'∿'.repeat(4)}`
+    assert.equal(catTrack(5, DEFAULT_PET, 3), threeAt5)
+    assert.equal(statusText(ok(60, 0), 'en', 5), `${threeAt5} 60 working · 0 waiting`)
+    // The next step, still three pets: the place is 4, so the pets are at 4, 9 and 14.
+    assert.equal(nextCatPosition(5, DEFAULT_PET, 3), 4)
+    assert.equal(catTrack(4, DEFAULT_PET, 3), `${'∿'.repeat(4)}${PET}${'∿'.repeat(4)}${PET}${'∿'.repeat(4)}${PET}`)
+    // Down: five pets (20 cells) at position 7, then two pets (14 cells). The place is kept as 7, so the pets are
+    // at 7 and 0 on the new track; the text of that call shows them, and the next step is 6.
+    assert.equal(catTrack(7, DEFAULT_PET, 5).length, 25)
+    assert.equal(catTrack(7, DEFAULT_PET, 2), `${PET}${'∿'.repeat(6)}${PET}${'∿'.repeat(6)}`)
+    assert.equal(statusText(ok(5, 0), 'en', 7), `${'∿'.repeat(7)}${PET}${'∿'.repeat(4)} 5 working · 0 waiting`)
+    assert.equal(nextCatPosition(7, DEFAULT_PET, 2), 6)
+    // The place is a cell of whichever track is drawn: 19 is 5 on a track of 14 cells.
+    assert.equal(catTrack(19, DEFAULT_PET, 2), catTrack(5, DEFAULT_PET, 2))
+  })
+
   test('ok text in both languages, at the start and in the middle of the track', () => {
-    assert.equal(statusText(ok(2, 0)), '🐋~~~~~~~~~~~ 2 working · 0 waiting')
-    assert.equal(statusText(ok(2, 0), 'zh-Hant'), '🐋~~~~~~~~~~~ 2 個工作中・0 個等你')
-    assert.equal(statusText(ok(0, 1), 'zh-Hant', 3), '~~~🐋~~~~~~~~ 0 個工作中・1 個等你')
-    assert.equal(statusText(ok(0, 1), 'en', 11), '~~~~~~~~~~~🐋 0 working · 1 waiting')
+    assert.equal(statusText(ok(2, 0)), '🐋∿∿∿∿∿∿∿∿∿∿∿ 2 working · 0 waiting')
+    assert.equal(statusText(ok(2, 0), 'zh-Hant'), '🐋∿∿∿∿∿∿∿∿∿∿∿ 2 個工作中・0 個等你')
+    assert.equal(statusText(ok(0, 1), 'zh-Hant', 3), '∿∿∿🐋∿∿∿∿∿∿∿∿ 0 個工作中・1 個等你')
+    assert.equal(statusText(ok(0, 1), 'en', 11), '∿∿∿∿∿∿∿∿∿∿∿🐋 0 working · 1 waiting')
   })
 
   test('every state in both languages is at most 64 characters, even with large capped counts', () => {
@@ -801,12 +907,12 @@ describe('status bar cat: text', () => {
       sprint: ok(6, 0),
       waiting: ok(0, 2),
       capped: ok(50, 50, true),
-      // 14 digits each: the longest English text, 62 code points (63 UTF-16 units). 15 digits make it 65 units.
+      // Counts above 9999 show as "9999+", so the largest working count is in the five-pet tier.
       huge: ok(10 ** 14 - 1, 10 ** 14 - 1, true)
     }
     for (const locale of ['en', 'zh-Hant']) {
       for (const [name, state] of Object.entries(states)) {
-        for (let p = 0; p < TRACK_CELLS; p++) {
+        for (let p = 0; p < trackCells(5); p++) {
           const text = statusText(state, locale, p)
           assert.ok([...text].length <= 64, `${locale} ${name} at ${p}: ${[...text].length} characters`)
           assert.ok(text.length <= 64, `${locale} ${name} at ${p}: ${text.length} UTF-16 units`)

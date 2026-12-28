@@ -1,7 +1,7 @@
 // The languages: every table entry has every key, the tag mapping follows Orca's matching, and the length
 // limits hold in every language. Synthetic data only.
 import { assert, describe, test } from 'orca/testing'
-import { TIP_MAX, catTrack, makeState, statusText, tooltipText } from './busy-logic.js'
+import { TIP_MAX, catTrack, makeState, statusText, trackCells, tooltipText } from './busy-logic.js'
 import { LOCALES, TABLE, localeFor } from './i18n.js'
 
 const KEYS = Object.keys(TABLE.en).sort()
@@ -95,7 +95,7 @@ describe('length limits in every language', () => {
       const pets = ['orca', 'sauropod']
       const lengths = new Set<number>()
       for (const pet of pets) {
-        for (let p = 0; p < 12; p++) {
+        for (let p = 0; p < trackCells(5); p++) {
           for (const capped of [true, false]) {
             const text = statusText(makeState({ ...big, capped }, 1), locale, p, pet)
             assert.ok(text.length <= 64, `${locale} ${pet} ${p} capped=${capped}: ${text.length}`)
