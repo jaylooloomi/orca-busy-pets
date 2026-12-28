@@ -83,9 +83,14 @@ These are facts about what Orca's plugin API gives a plugin. They are not bugs t
   its place: an update cannot remove an icon the manifest declares.
 - **Reduced motion does not stop the status bar cat.** The worker cannot read the system's reduced-motion setting,
   so the status bar cat moves even when "Reduce motion" is on. The panel's cat still respects it.
-- **One status bar frame at a time.** A frame waits for the answer to the previous one. If the host never answers,
-  the status bar cat stays where it is until it does, while the counts keep updating. After a failed or rate-limited
-  frame, the cat pauses: for `retryAfterMs` when the host gives it, otherwise 2 s, doubling up to 30 s.
+- **Status bar calls that hang or fail.** A cat frame or a count update with no answer within 4 s counts as
+  failed. After a failed frame the cat pauses: for `retryAfterMs` when the host gives it, otherwise 2 s, doubling up
+  to 30 s. A count update that fails is sent again with the newest counts, after a pause of 1 s doubling up to 30 s
+  (or `retryAfterMs`). While a count update is owed or in flight, no cat frame is sent. A call that answers late
+  never leaves an older text on the bar: a corrective update with the current counts follows it. A host that never
+  answers can hold at most 3 abandoned frames and 3 abandoned count updates; past that, the plugin makes no new call
+  of that kind until one of them answers, so the status bar keeps its last accepted text. The plugin cannot cancel
+  a call Orca has already received.
 - **A worker that stops.** If the worker stops (Orca stops the plugin, or the worker crashes), nothing
   updates the panel or the status bar. The status bar keeps its last text. An open panel shows "unable to
   read" once its own check sees a reading older than 60 s. We have not verified what Orca does to the
@@ -164,7 +169,7 @@ Layout:
 
 Mostly simulated. A short live test of 4d99ed7 passed for counts, update time, motion and the status bar; see [docs/live-test.md](docs/live-test.md), section 4, for what was and was not checked.
 
-- `orca plugin test`: 97 tests. 74 are the earlier ones; 23 cover the status bar cat: the text in both languages at
+- `orca plugin test`: 107 tests. 74 are the earlier ones; 33 cover the status bar cat (23 first, then 10 for hung and rejected calls: a frame that times out and the cat carries on, the abandoned-call bound, a late abandoned frame, a rejected or timed-out count update retried until accepted, no frame while one is owed, no overlapped count update, and deactivate stopping the retry, plus two pure checks): the text in both languages at
   every track position and within 64 characters even with large capped counts; the step rates (1000, 500 and 250 ms)
   measured with real timers; no timer and no status bar call while asleep, loading, unable to read, or stale; a frame
   that changes no count, `updatedAt` or read; one frame in flight (later frames are skipped); a late frame that does not
@@ -285,7 +290,7 @@ Agent 越忙，小貓跑越快。這是 Orca 的外掛：側邊面板裡有一�
 - **狀態列語言。** 外掛的 worker 讀不到 Orca 的語言設定。重新啟動後，狀態列先跟隨電腦的系統語言，直到面板開啟並回報 Orca 的語言；之後以面板回報的語言為準，直到下次重新啟動。因此若 Orca 的語言與系統語言不同，重新啟動後到面板開啟一次之前，狀態列可能是錯的語言。讀取中顯示 "Busy Pets: loading…"，這是中性色，不是錯誤。
 - **狀態列的小貓沒有腳。** Orca 的 `statusBar.update` 只接受文字、內建圖示名稱、色調、提示與是否顯示，不能放自訂的圖片或 SVG，所以狀態列的小貓是文字中的 emoji，腳不會動。面板裡的小貓仍有腳部動畫。我們從 manifest 移除了 `bot` 圖示，讓小貓取代它：更新無法移除 manifest 已宣告的圖示。
 - **減少動態效果不會讓狀態列的小貓停下。** worker 讀不到系統的「減少動態效果」設定，所以即使開啟「Reduce motion」，狀態列的小貓仍會動。面板裡的小貓仍會遵守這個設定。
-- **狀態列一次只有一個畫面更新在途。** 每一步都要等前一步得到回應。若主機一直不回應，狀態列的小貓會停在原位，直到回應為止；數字仍會更新。畫面更新失敗或被限流後，小貓會暫停：主機有給 `retryAfterMs` 時依其等待，否則等 2 秒，每次加倍，最多 30 秒。
+- **畫面更新逾時或失敗。** 小貓的畫面更新或數字更新在 4 秒內沒有回應，就視為失敗。畫面更新失敗後，小貓暫停：主機有給 `retryAfterMs` 時依其等待，否則等 2 秒，每次加倍，最多 30 秒。數字更新失敗後，會以最新的數字重送，等待 1 秒起算、每次加倍、最多 30 秒（有 `retryAfterMs` 時依其等待）。數字更新待送或在途時，不送小貓的畫面更新。遲到的回應不會讓狀態列留著舊文字：之後會以目前的數字再送一次。若主機一直不回應，最多只會有 3 個被放棄的畫面更新與 3 個被放棄的數字更新；超過後，外掛不再送出該種新呼叫，直到其中一個回應為止，因此狀態列會停在最後一次被接受的文字。已送到 Orca 的呼叫外掛無法取消。
 - **worker 停止時。** 如果 worker 停止（Orca 停用外掛，或 worker 當機），面板與狀態列都不會再更新。狀態列保留最後的文字；開啟中的面板在自己的檢查看到超過 60 秒的讀數時，才顯示「無法讀取」。我們尚未確認 Orca 在外掛停止時會如何處理狀態列文字。
 - **遠端與沒有工作區的 Agent。** 其他主機上的 Agent 不計入。Orca 沒有列出的工作區中的 Agent 也不計入。沒有主機（`null`）的工作區會計為本機，資料夾也一樣，因為 Orca 本身就把沒有 `executionHostId` 的資料夾視為本機（bot 的家目錄就是常見的例子）。罕見的已知限制是：遠端資料夾的主機沒有被 Orca 記錄，`workspace.list` 會把它列為 `null`，因此會被計為本機。
 - **面板可能空白。** 面板在 Orca 的隔離外掛框架中執行，預設開啟（Orca 的 `experimentalPluginIsolatedFrames` 設定，或環境變數 `ORCA_PLUGIN_ISOLATED_FRAMES=1`）。若有人關掉它（設為 false，或 `ORCA_PLUGIN_ISOLATED_FRAMES=0`），面板的內容安全政策會擋住它，面板可能空白。外掛本身無法改變這一點。
@@ -325,7 +330,7 @@ node test/panel-checks.mjs      # 面板的瀏覽器檢查（需要 Microsoft Ed
 
 大多是模擬。4d99ed7 的短時間實機測試已通過數字、更新時間、動畫與狀態列；哪些驗證過、哪些沒有，見 [docs/live-test.md](docs/live-test.md) 第 4 節。
 
-- `orca plugin test`：97 項測試。其中 74 項是原本的；另外 23 項涵蓋狀態列的小貓：兩種語言在每個位置的文字，並且在大量上限計數下仍不超過 64 字元；步進速度（1000、500、250 毫秒，以真實計時器量測）；睡覺、讀取中、無法讀取與過期時沒有計時器、也不發出狀態列呼叫；畫面更新不改變數字、`updatedAt` 或讀取；同時只有一個畫面更新在途（之後的略過）；延遲的畫面更新不會覆蓋較新的數字或錯誤；失敗與被限流的畫面更新會暫停並恢復；速度與數字改變時位置不跳格；畫面更新只帶 `id` 與 `text`；deactivate 會停止小貓。小貓程式碼的十個突變體（關掉略過、延遲後不重送、睡覺時會動、忽略過期、忽略 `retryAfterMs`、衝刺為 500 毫秒、畫面更新帶提示、deactivate 後仍發出畫面更新、位置重設、失敗後不暫停）各自至少讓其中一項測試失敗。先前的 74 項測試全部保留，只有本功能改變的 ok 狀態文字有更新。（舊版說明寫 69 項，那是過時的數字。）共用一組夾具（`src/test-fixtures.ts`），形狀與 Orca 相同：list id 與原始事件 id 不同的 identity、資料夾列、沒有終端機的 Chat 型 Agent，以及維持 1 秒過期的狀態。F1 到 F5 各自在暫存副本中還原，共七個突變，每一個都至少讓一項測試失敗。第三輪另外新增七個還原（M1、L1、L2、L3 兩種、L4 與讀取間隔），每一個同樣至少讓一項測試失敗；未突變的同一組測試 69 項全部通過。涵蓋：沒有存活終端機的 Chat 型 Agent 也會計入（工作中、等你）；完整讀取時不讀 inactive 工作區；計數；速度門檻 0/1/2/3/5/6；讀取失敗與重試一次；清單截斷；50 列上限（含已完成的列）；排除遠端；每個工作區依自己的列計數；事件連續湧入時仍在上限時間內更新；端到端，從閒置到工作中、等你、完成，在已快取的工作區與先前閒置的工作區中都在 2 秒內更新；事件只讀取它指名的工作區；資料夾事件；發布後重新設定定時重讀；沒有事件時定時重讀仍會修正；工作區移除事件；超過期限的讀數由看門狗改為「無法讀取」；讀取期間的請求不會遺失；永不回應的主機呼叫會放棄、逾時後的退避不發出新呼叫、未回應呼叫的上限；載入中不顯示為錯誤；面板傳來的語言；呼叫量上限（閒置與忙碌）；以及 worker 沒有清除計時器時會以訊息失敗。
+- `orca plugin test`：107 項測試。其中 74 項是原本的；另外 33 項涵蓋狀態列的小貓（先前 23 項，之後加上 10 項處理逾時與被拒絕的呼叫：畫面更新逾時後小貓繼續走、被放棄呼叫的上限、遲到的被放棄畫面更新、被拒絕或逾時的數字更新會重試直到被接受、待送時不送畫面更新、數字更新不重疊、deactivate 停止重試，以及兩項純函式檢查）：兩種語言在每個位置的文字，並且在大量上限計數下仍不超過 64 字元；步進速度（1000、500、250 毫秒，以真實計時器量測）；睡覺、讀取中、無法讀取與過期時沒有計時器、也不發出狀態列呼叫；畫面更新不改變數字、`updatedAt` 或讀取；同時只有一個畫面更新在途（之後的略過）；延遲的畫面更新不會覆蓋較新的數字或錯誤；失敗與被限流的畫面更新會暫停並恢復；速度與數字改變時位置不跳格；畫面更新只帶 `id` 與 `text`；deactivate 會停止小貓。小貓程式碼的十個突變體（關掉略過、延遲後不重送、睡覺時會動、忽略過期、忽略 `retryAfterMs`、衝刺為 500 毫秒、畫面更新帶提示、deactivate 後仍發出畫面更新、位置重設、失敗後不暫停）各自至少讓其中一項測試失敗。先前的 74 項測試全部保留，只有本功能改變的 ok 狀態文字有更新。（舊版說明寫 69 項，那是過時的數字。）共用一組夾具（`src/test-fixtures.ts`），形狀與 Orca 相同：list id 與原始事件 id 不同的 identity、資料夾列、沒有終端機的 Chat 型 Agent，以及維持 1 秒過期的狀態。F1 到 F5 各自在暫存副本中還原，共七個突變，每一個都至少讓一項測試失敗。第三輪另外新增七個還原（M1、L1、L2、L3 兩種、L4 與讀取間隔），每一個同樣至少讓一項測試失敗；未突變的同一組測試 69 項全部通過。涵蓋：沒有存活終端機的 Chat 型 Agent 也會計入（工作中、等你）；完整讀取時不讀 inactive 工作區；計數；速度門檻 0/1/2/3/5/6；讀取失敗與重試一次；清單截斷；50 列上限（含已完成的列）；排除遠端；每個工作區依自己的列計數；事件連續湧入時仍在上限時間內更新；端到端，從閒置到工作中、等你、完成，在已快取的工作區與先前閒置的工作區中都在 2 秒內更新；事件只讀取它指名的工作區；資料夾事件；發布後重新設定定時重讀；沒有事件時定時重讀仍會修正；工作區移除事件；超過期限的讀數由看門狗改為「無法讀取」；讀取期間的請求不會遺失；永不回應的主機呼叫會放棄、逾時後的退避不發出新呼叫、未回應呼叫的上限；載入中不顯示為錯誤；面板傳來的語言；呼叫量上限（閒置與忙碌）；以及 worker 沒有清除計時器時會以訊息失敗。
 - 狀態列小貓，模擬主機，每種狀態 20 秒（在暫存副本中以 `orca plugin test` 量測，不在儲存庫中）。括號內為穩定狀態的上限：
 
 | 狀態 | 每分鐘小貓畫面更新 | 每分鐘完整更新 |

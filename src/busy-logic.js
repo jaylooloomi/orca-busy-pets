@@ -41,7 +41,16 @@ export const TIMING = {
   // Status bar cat: after a failed frame, no frame until the pause ends. The pause is retryAfterMs when
   // the host gives one; otherwise it starts at frameBackoffBaseMs and doubles up to frameBackoffMaxMs.
   frameBackoffBaseMs: 2000,
-  frameBackoffMaxMs: 30000
+  frameBackoffMaxMs: 30000,
+  // Status bar calls (cat frames and full updates) time out after hostCallTimeoutMs and count as failed.
+  // A timed-out call may still answer later, so it is "abandoned". At most frameAbandonMax abandoned frames
+  // and fullAbandonMax abandoned full updates are waited on; past that, no new call of that kind is made
+  // until one answers (a hung host then gets a bounded number of calls, never more).
+  frameAbandonMax: 3,
+  fullAbandonMax: 3,
+  // A rejected or timed-out full update is retried after fullBackoffBaseMs, doubling up to fullBackoffMaxMs.
+  fullBackoffBaseMs: 1000,
+  fullBackoffMaxMs: 30000
 }
 
 /** The message of the error `withTimeout` rejects with. */
@@ -465,9 +474,18 @@ export function retryAfterMsOf(error) {
  * to use next time.
  */
 export function framePauseFor(error, backoffMs) {
+  return pauseFor(error, backoffMs, TIMING.frameBackoffBaseMs, TIMING.frameBackoffMaxMs)
+}
+
+/** The same rule for a full update that was rejected or timed out (TIMING.fullBackoff*). */
+export function fullPauseFor(error, backoffMs) {
+  return pauseFor(error, backoffMs, TIMING.fullBackoffBaseMs, TIMING.fullBackoffMaxMs)
+}
+
+function pauseFor(error, backoffMs, base, max) {
   const retry = retryAfterMsOf(error)
-  if (retry !== null) return { pauseMs: retry, backoffMs: TIMING.frameBackoffBaseMs }
-  return { pauseMs: backoffMs, backoffMs: Math.min(backoffMs * 2, TIMING.frameBackoffMaxMs) }
+  if (retry !== null) return { pauseMs: retry, backoffMs: base }
+  return { pauseMs: backoffMs, backoffMs: Math.min(backoffMs * 2, max) }
 }
 
 /** Status bar tone for a state. */

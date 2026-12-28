@@ -9,6 +9,7 @@ import {
   catStepMs,
   catTrack,
   framePauseFor,
+  fullPauseFor,
   nextCatPosition,
   countAgents,
   createCoalescer,
@@ -843,5 +844,23 @@ describe('status bar cat: failed frames', () => {
     const limited = framePauseFor(hostError('rate_limited', 'slow down', 7000), TIMING.frameBackoffMaxMs)
     assert.equal(limited.pauseMs, 7000)
     assert.equal(limited.backoffMs, TIMING.frameBackoffBaseMs)
+  })
+})
+
+describe('status bar: full updates and abandoned calls', () => {
+  test('a rejected full update backs off like a frame, bounded by fullBackoffMaxMs; retryAfterMs is respected', () => {
+    const base = TIMING.fullBackoffBaseMs
+    const first = fullPauseFor(new Error('synthetic'), base)
+    assert.equal(first.pauseMs, base)
+    assert.equal(first.backoffMs, Math.min(base * 2, TIMING.fullBackoffMaxMs))
+    const capped = fullPauseFor(new Error('synthetic'), TIMING.fullBackoffMaxMs)
+    assert.equal(capped.backoffMs, TIMING.fullBackoffMaxMs)
+    const limited = fullPauseFor(hostError('rate_limited', 'slow', 4000), TIMING.fullBackoffMaxMs)
+    assert.equal(limited.pauseMs, 4000)
+    assert.equal(limited.backoffMs, TIMING.fullBackoffBaseMs)
+  })
+
+  test('the abandoned-call caps are at least 1, so a hung host is never waited on without limit', () => {
+    assert.ok(TIMING.frameAbandonMax >= 1 && TIMING.fullAbandonMax >= 1)
   })
 })
