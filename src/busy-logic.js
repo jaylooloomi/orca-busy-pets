@@ -371,7 +371,7 @@ export function pickLocale(tag) {
  * The status bar pet: a track of TRACK_CELLS cells with the pet's emoji in one. The names below say "cat"
  * because it was first; every pet uses them, with the same steps.
  */
-export const TRACK_CELLS = 6
+export const TRACK_CELLS = 12
 
 /**
  * Milliseconds per cat step while the cat moves; null when it stays still. Walk, trot and sprint step at
@@ -395,10 +395,11 @@ export function nextCatPosition(position, petId = DEFAULT_PET) {
   return (((position + PETS[petId].barStep) % TRACK_CELLS) + TRACK_CELLS) % TRACK_CELLS
 }
 
-/** The track: the pet in cell `position`, "·" in the others. Exactly TRACK_CELLS cells, no spaces. */
+/** The track: the pet in cell `position`, the pet's track character in the others. Exactly TRACK_CELLS cells, no spaces. */
 export function catTrack(position, petId = DEFAULT_PET) {
   const p = ((position % TRACK_CELLS) + TRACK_CELLS) % TRACK_CELLS
-  return '·'.repeat(p) + PETS[petId].emoji + '·'.repeat(TRACK_CELLS - 1 - p)
+  const fill = PETS[petId].track
+  return fill.repeat(p) + PETS[petId].emoji + fill.repeat(TRACK_CELLS - 1 - p)
 }
 
 /**

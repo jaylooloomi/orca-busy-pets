@@ -40,16 +40,17 @@ describe('pet table', () => {
     assert.equal(nextPet('cat'), 'orca')
   })
 
-  test('every pet: one character, six cells, right to left, at most 64 characters in both languages', () => {
+  test('every pet: one character, twelve cells, right to left, at most 64 characters in both languages', () => {
     for (const id of PET_IDS) {
       assert.equal([...PETS[id].emoji].length, 1, id)
       const seen = [0]
       for (let i = 0; i < 7; i++) seen.push(nextCatPosition(seen[seen.length - 1], id))
-      assert.deepEqual(seen, [0, 5, 4, 3, 2, 1, 0, 5], id)
+      assert.deepEqual(seen, [0, 11, 10, 9, 8, 7, 6, 5], id)
       for (let p = 0; p < TRACK_CELLS; p++) {
         assert.equal([...catTrack(p, id)].indexOf(PETS[id].emoji), p)
         for (const locale of ['en', 'zh-TW']) {
-          assert.ok(statusText(makeState({ working: 10 ** 15, waiting: 10 ** 15, capped: true }, 1), locale, p, id).length <= 64)
+          // 14 digits each is the longest the English text gets: 62 code points, 63 UTF-16 units. 15 digits make it 65 units.
+          assert.ok(statusText(makeState({ working: 10 ** 14 - 1, waiting: 10 ** 14 - 1, capped: true }, 1), locale, p, id).length <= 64)
         }
       }
     }
@@ -104,11 +105,11 @@ test('asleep: starts as the orca; a press shows the cat at once, the next one th
   for (const [system, counts] of [['en-US', '0 working · 1 waiting'], ['zh-TW', '0 個工作中・1 個等你']]) {
     const s = await start({ blocked: 1, system })
     try {
-      assert.equal(s.text(), `${ORCA}····· ${counts}`)
+      assert.equal(s.text(), `${ORCA}~~~~~~~~~~~ ${counts}`)
       await s.press()
-      assert.equal(s.text(), `${CAT}····· ${counts}`)
+      assert.equal(s.text(), `${CAT}··········· ${counts}`)
       await s.press()
-      assert.equal(s.text(), `${ORCA}····· ${counts}`)
+      assert.equal(s.text(), `${ORCA}~~~~~~~~~~~ ${counts}`)
     } finally {
       await s.close()
     }
@@ -123,7 +124,7 @@ test('a press changes the pet only: same counts and tone, no reading published a
     // Orca shows a command's text result as a message; a press should say nothing.
     assert.equal(await s.press(), undefined)
     // The tooltip was accepted with the first send, so the writer does not repeat it.
-    assert.deepEqual(s.bars().at(-1), { id: 'busy', text: before.bar.text.replace(ORCA, CAT), tone: 'warning' })
+    assert.deepEqual(s.bars().at(-1), { id: 'busy', text: before.bar.text.replace(ORCA + '~'.repeat(11), CAT + '·'.repeat(11)), tone: 'warning' })
     assert.deepEqual(await s.worker.request('busy.state'), { ...before.state, pet: 'cat' })
     assert.equal(s.reads(), before.reads)
     assert.equal(s.readings.length, before.readings)
@@ -180,7 +181,7 @@ test('loading: a press is kept, and the first reading shows the other pet', asyn
     await pressed
     for (let i = 0; i < 100 && s.readings.length === 0; i++) await wait(10)
     await wait(TIMING.statusGapMs + 30)
-    assert.equal(s.text(), `${CAT}····· 0 working · 1 waiting`)
+    assert.equal(s.text(), `${CAT}··········· 0 working · 1 waiting`)
   } finally {
     await s.close()
   }
@@ -203,7 +204,7 @@ test('unreadable: a press is kept, the text stays "unable to read", and the next
     await s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'blocked') as never)
     for (let i = 0; i < 250 && s.readings.at(-1)?.status !== 'ok'; i++) await wait(10)
     await wait(TIMING.statusGapMs + 30)
-    assert.equal(s.text(), `${CAT}····· 0 working · 1 waiting`)
+    assert.equal(s.text(), `${CAT}··········· 0 working · 1 waiting`)
   } finally {
     await s.close()
   }

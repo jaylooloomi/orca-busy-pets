@@ -5,10 +5,12 @@
  * - emoji: the pet in the status bar, one code point without a variation selector.
  * - barStep: which way it moves along the track: -1 left, 1 right. It must match the way the emoji faces
  *   on Windows (Segoe UI Emoji), or the pet moves backwards.
+ * - track: the character for every other cell of the track, one code point of narrow width (see
+ *   TRACK_CELLS in busy-logic.js). The orca swims over sea waves, "~"; the cat walks on "·".
  */
 export const PETS = {
-  orca: { emoji: '\u{1F40B}', barStep: -1 },
-  cat: { emoji: '\u{1F408}', barStep: -1 }
+  orca: { emoji: '\u{1F40B}', barStep: -1, track: '~' },
+  cat: { emoji: '\u{1F408}', barStep: -1, track: '\u00B7' }
 }
 
 /** The pet a new worker starts with. The choice is kept in memory only. */
