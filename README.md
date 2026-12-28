@@ -56,8 +56,11 @@ These are facts about what Orca's plugin API gives a plugin. They are not bugs t
   A workspace Orca does not report as inactive that returns 50 rows shows "50+". Done rows fill that cap
   too, since `agents.list` cannot filter by state, so "50+" can appear when only done rows were returned.
   A workspace Orca reports as inactive is never read, so it never shows "50+".
-- **Status bar language.** The worker cannot read Orca's locale. The status bar says English until the
-  panel opens and reports its locale. Loading shows "Busy Pets: loading…", which is neutral, not an error.
+- **Status bar language.** The worker cannot read Orca's language setting. After a restart, the status bar
+  follows the computer's system language until the panel opens and reports Orca's language; then the panel's
+  language wins until the next restart. So if Orca's language differs from the system's, the status bar can
+  show the wrong language until the panel is opened once after a restart. Loading shows "Busy Pets: loading…",
+  which is neutral, not an error.
 - **A worker that stops.** If the worker stops (Orca stops the plugin, or the worker crashes), nothing
   updates the panel or the status bar. The status bar keeps its last text. An open panel shows "unable to
   read" once its own check sees a reading older than 60 s. We have not verified what Orca does to the
@@ -220,7 +223,7 @@ Agent 越忙，小貓跑越快。這是 Orca 的外掛：側邊面板裡有一�
 - **重啟後還原的 Agent。** Orca 重啟後，從磁碟還原的 Agent 列可能在 Agent 本身確認前就出現在 `agents.list`。Orca 不會把這類列送給外掛的事件，但 `agents.list` 沒有對應的旗標，也沒有其他欄位可分辨。外掛不用逾時猜測，因為那也會漏掉真正的 Agent。Orca 自己的狀態不計入還原或過期的列（`isAgentStatusFresh`），所以外掛只跳過 Orca 顯示為「inactive」的工作區，那裡 Orca 本身也不顯示工作中或等待中的 Agent。在 Orca 顯示為 active 或 working 的工作區裡，還原列在 Agent 回報前仍可能被計入。重啟後一段時間內，數字可能偏高。
 - **關閉的窗格。** Orca 關閉窗格時不送事件，外掛也看不到 Orca 內部的對應訊號。被關閉的 Agent 會一直計入，直到下一次重新讀取：有東西被計入時最多 5 秒，沒有時最多 30 秒。
 - **50 列上限。** `agents.list` 每個工作區最多回傳 50 列，而且不說明是否被截斷。Orca 狀態不是 inactive 的工作區若回傳 50 列，會顯示「50+」。已完成的列也會佔用這 50 列，因為 `agents.list` 不能依狀態篩選，所以只回傳已完成的列時也可能出現「50+」。Orca 顯示為 inactive 的工作區不會被讀取，所以不會顯示「50+」。
-- **狀態列語言。** 外掛的 worker 讀不到 Orca 的語言設定。面板開啟並回報語言前，狀態列是英文。讀取中顯示 "Busy Pets: loading…"，這是中性色，不是錯誤。
+- **狀態列語言。** 外掛的 worker 讀不到 Orca 的語言設定。重新啟動後，狀態列先跟隨電腦的系統語言，直到面板開啟並回報 Orca 的語言；之後以面板回報的語言為準，直到下次重新啟動。因此若 Orca 的語言與系統語言不同，重新啟動後到面板開啟一次之前，狀態列可能是錯的語言。讀取中顯示 "Busy Pets: loading…"，這是中性色，不是錯誤。
 - **worker 停止時。** 如果 worker 停止（Orca 停用外掛，或 worker 當機），面板與狀態列都不會再更新。狀態列保留最後的文字；開啟中的面板在自己的檢查看到超過 60 秒的讀數時，才顯示「無法讀取」。我們尚未確認 Orca 在外掛停止時會如何處理狀態列文字。
 - **遠端與沒有工作區的 Agent。** 其他主機上的 Agent 不計入。Orca 沒有列出的工作區中的 Agent 也不計入。沒有主機（`null`）的工作區會計為本機，資料夾也一樣，因為 Orca 本身就把沒有 `executionHostId` 的資料夾視為本機（bot 的家目錄就是常見的例子）。罕見的已知限制是：遠端資料夾的主機沒有被 Orca 記錄，`workspace.list` 會把它列為 `null`，因此會被計為本機。
 - **面板可能空白。** 面板在 Orca 的隔離外掛框架中執行，預設開啟（Orca 的 `experimentalPluginIsolatedFrames` 設定，或環境變數 `ORCA_PLUGIN_ISOLATED_FRAMES=1`）。若有人關掉它（設為 false，或 `ORCA_PLUGIN_ISOLATED_FRAMES=0`），面板的內容安全政策會擋住它，面板可能空白。外掛本身無法改變這一點。

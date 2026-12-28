@@ -43,13 +43,24 @@ globalThis.clearInterval = ((handle: any) => {
   realClearInterval(handle)
 }) as typeof clearInterval
 
-/** Starts a worker with optional timing overrides. Pair with `close`, always, in a finally. */
-async function start(results: Record<string, unknown>, timing: Partial<typeof TIMING> = {}) {
+/**
+ * Starts a worker with optional timing overrides. `system` is the computer's language the worker
+ * reads at start (default en-US, so the tests do not depend on the machine they run on). Pair with
+ * `close`, always, in a finally.
+ */
+async function start(
+  results: Record<string, unknown>,
+  timing: Partial<typeof TIMING> = {},
+  system: () => string = () => 'en-US'
+) {
   const saved = { ...TIMING }
   Object.assign(TIMING, timing)
   const before = new Set(live)
   const host = mockHost({ results: results as never })
-  const worker = await mountWorker(main, { host })
+  const worker = await mountWorker(
+    { default: (orca) => main.activateWith(orca, { systemLocale: system }), deactivate: main.deactivate },
+    { host }
+  )
   return {
     host,
     worker,
@@ -428,4 +439,60 @@ test('events 300 ms apart cause about one read per minimum gap, not one per even
   } finally {
     await s.close()
   }
+})
+
+// Start language (the worker reads the computer's language itself; no storage, no permission).
+// The zh-TW text for a 'blocked' agent in one workspace: 0 working, 1 waiting.
+const ZH_BLOCKED = '忙碌小寵物：0 個工作中・1 個等你'
+const EN_BLOCKED = 'Busy Pets: 0 working · 1 waiting'
+
+async function firstTextWithSystem(system: () => string, panelLocale?: string) {
+  const fleet = createFleet([LEGACY], { 'raw-legacy': 'permission' })
+  fleet.setAgents('raw-legacy', [pane('t1', 'blocked')])
+  const s = await start(fleet.results, {}, system)
+  try {
+    await firstReading(s.worker)
+    const first = lastBar(s.host).text
+    if (panelLocale !== undefined) {
+      await s.worker.request('busy.locale', { locale: panelLocale })
+      await wait(20)
+      return { first, after: lastBar(s.host).text }
+    }
+    return { first, after: first }
+  } finally {
+    await s.close()
+  }
+}
+
+test('restart with a zh-TW computer: the first status bar text is Chinese, with no panel open', async () => {
+  const { first } = await firstTextWithSystem(() => 'zh-TW')
+  assert.equal(first, ZH_BLOCKED)
+})
+
+test('restart with an en-US computer: the first status bar text is English, with no panel open', async () => {
+  const { first } = await firstTextWithSystem(() => 'en-US')
+  assert.equal(first, EN_BLOCKED)
+})
+
+test('an unknown computer language (ja-JP) starts in English', async () => {
+  const { first } = await firstTextWithSystem(() => 'ja-JP')
+  assert.equal(first, EN_BLOCKED)
+})
+
+test('a locale that throws or is empty starts in English and still counts', async () => {
+  const throws = await firstTextWithSystem(() => {
+    throw new Error('no locale')
+  })
+  assert.equal(throws.first, EN_BLOCKED)
+  const empty = await firstTextWithSystem(() => '')
+  assert.equal(empty.first, EN_BLOCKED)
+})
+
+test('the panel locale overrides the computer locale in both directions', async () => {
+  const zhThenEn = await firstTextWithSystem(() => 'zh-TW', 'en-US')
+  assert.equal(zhThenEn.first, ZH_BLOCKED)
+  assert.equal(zhThenEn.after, EN_BLOCKED)
+  const enThenZh = await firstTextWithSystem(() => 'en-US', 'zh-TW')
+  assert.equal(enThenZh.first, EN_BLOCKED)
+  assert.equal(enThenZh.after, ZH_BLOCKED)
 })

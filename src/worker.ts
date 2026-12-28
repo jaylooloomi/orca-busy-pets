@@ -39,11 +39,42 @@ function eventWorkspaceId(payload: unknown): string | null {
   return typeof event?.workspaceId === 'string' ? event.workspaceId : null
 }
 
+export type WorkerDeps = {
+  /** The computer's language tag. Injected by tests; Orca uses the system locale. */
+  systemLocale?: () => string
+}
+
+/**
+ * The computer's language, read from the worker's own runtime (Node). OrcaWorkerApi has no locale
+ * field, so this is the only way the worker can start in the user's language. Empty when it cannot
+ * be read; never throws.
+ */
+export function readSystemLocale(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().locale || ''
+  } catch {
+    return ''
+  }
+}
+
+/** The locale to start with: the system's when it reads, English when it throws or is empty. */
+function startLocale(read: () => string): string {
+  try {
+    return pickLocale(read())
+  } catch {
+    return 'en'
+  }
+}
+
 export default function activate(orca: OrcaWorkerApi): void {
+  activateWith(orca, {})
+}
+
+export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
   let state: BusyState = { status: 'loading', working: 0, waiting: 0, capped: false, animation: 'sleep', updatedAt: null }
-  // The panel reports its locale once; the status bar text follows it. The worker cannot read
-  // Orca's locale itself (OrcaWorkerApi has no locale field).
-  let locale = 'en'
+  // Starts from the computer's language, so the first status bar text is not English by default.
+  // The panel's reported locale wins from then on (busy.locale), in either direction.
+  let locale = startLocale(deps.systemLocale ?? readSystemLocale)
   let stopped = false
   let debounce: ReturnType<typeof setTimeout> | null = null
   let firstUnreadAt: number | null = null
