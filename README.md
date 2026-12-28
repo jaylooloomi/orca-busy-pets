@@ -1,56 +1,43 @@
 # Busy Pets
 
-A pet that runs faster as more of your agents work. An Orca plugin: a cat in a sidebar panel, plus a
-status bar item with the same numbers.
+A little orca (or a cat) in Orca's status bar that moves faster as more of your agents work, next to the numbers. An Orca
+plugin. It has no sidebar tab or panel: the status bar item is all of it.
 
-> **Status: first version, under test.** An earlier commit (4d99ed7) passed a short live test in Orca 1.4.322; later commits have not run live. Not published.
+> **Status: first version, under test.** An earlier commit (4d99ed7), which still had a panel, passed a short live test in Orca 1.4.322; later commits have not run live. Not published.
 > Verified only on Windows, and only in simulation so far (see [Verification](#verification)).
-
-| Sleeping, 0 working | Sprinting, 7 working, 3 waiting |
-|---|---|
-| ![Sleeping cat, light, wide](screenshots/panel-sleep-light-900.png) | ![Sprinting cat with the waiting mark, light, narrow](screenshots/panel-sprint-light-320.png) |
-
-| Walking, dark, narrow | Error, light, narrow |
-|---|---|
-| ![Walking cat, dark, narrow](screenshots/panel-walk-dark-320.png) | ![Unable to read, light, narrow](screenshots/panel-error-light-320.png) |
 
 ## What it shows
 
+`🐋····· 2 working · 0 waiting`
+
 - How many agents are **working** on this computer, across all local workspaces.
-- How many agents are **waiting for you** (blocked, or waiting for input). Both numbers always show; "0 waiting" is neutral, anything above 0 is highlighted.
-- The cat's speed follows the working count:
+- How many agents are **waiting for you** (blocked, or waiting for input). Both numbers always show. Above 0, the item takes Orca's warning tone.
+- The pet, on a track of six cells. It faces left, so it moves from right to left and wraps around. It keeps its place
+  when the speed or the counts change. Its speed follows the working count:
 
-| Working agents | Cat |
-|---|---|
-| 0 | sleeps (curled up, a small "z") |
-| 1–2 | walks |
-| 3–5 | trots |
-| 6 or more | sprints (a stretched gallop with speed lines) |
-
-When something waits for you, the cat keeps its speed and shows a "!" above its head, on the side it faces.
-If the plugin cannot read agent status, it shows **unable to read**. It never shows 0.
-
-The status bar item shows the same numbers, with a second cat on a track of six cells, for example
-`🐈····· 2 working · 0 waiting`. The cat faces left, so it walks from right to left and wraps around. It keeps its
-place when the speed or the counts change. Its speed follows the working count, and it never steps more than
-four times a second:
-
-| Working agents | Status bar cat |
+| Working agents | The pet |
 |---|---|
 | 0 | still (no timer at all) |
 | 1–2 | one step a second |
 | 3–5 | one step every 500 ms |
 | 6 or more | one step every 250 ms (the ceiling) |
 
-While someone waits, the status bar keeps its warning tone. If nothing is working, the cat is still. Loading and
-"unable to read" show their usual text, with no cat, and stop it. A reading older than 60 s stops the cat too.
-The tooltip still names the plugin; the text does not.
+Loading and "unable to read" show text with no pet. If the plugin cannot read agent status, it shows
+**unable to read**, never 0. The same goes for a reading older than 60 s. The tooltip names the plugin; the text does not.
+
+### Switch pet
+
+Press the status bar item: 🐋 becomes 🐈, normally within a quarter of a second, and the next press brings 🐋 back. The command palette has the same
+command, "Busy Pets: switch pet". The place on the track, the speed and the numbers stay, and a press reads nothing from
+Orca. A press while the item shows no pet (loading, or unable to read) counts too: the other pet shows with the next good reading.
+
+**The choice is not stored.** It is kept in memory only, so after Orca or the plugin restarts it is the orca again.
 
 If the count is a minimum (one workspace returned the full 50 rows that `agents.list` allows), it shows as "50+".
 
 It measures how busy your agents are, not how far along they are.
 
-Not in this version: other animals, percentages, sounds, notifications, clicking to jump to an agent,
+Not in this version: a panel, more pets, a stored choice of pet, percentages, sounds, notifications, clicking to jump to an agent,
 and agents on remote machines (SSH or a paired Orca server).
 
 ## Limits
@@ -72,32 +59,30 @@ These are facts about what Orca's plugin API gives a plugin. They are not bugs t
   A workspace Orca does not report as inactive that returns 50 rows shows "50+". Done rows fill that cap
   too, since `agents.list` cannot filter by state, so "50+" can appear when only done rows were returned.
   A workspace Orca reports as inactive is never read, so it never shows "50+".
-- **Status bar language.** The worker cannot read Orca's language setting. After a restart, the status bar
-  follows the computer's system language until the panel opens and reports Orca's language; then the panel's
-  language wins until the next restart. So if Orca's language differs from the system's, the status bar can
-  show the wrong language until the panel is opened once after a restart. Loading shows "Busy Pets: loading…",
-  which is neutral, not an error.
-- **The status bar cat has no legs.** Orca's `statusBar.update` takes only text, a built-in icon name, a tone, a
-  tooltip and visibility. It cannot take a custom sprite or SVG, so the status bar cat is an emoji in text and its
-  legs do not move. The panel's cat keeps its leg animation. The manifest's `bot` icon was removed so the cat takes
-  its place: an update cannot remove an icon the manifest declares.
-- **Reduced motion does not stop the status bar cat.** The worker cannot read the system's reduced-motion setting,
-  so the status bar cat moves even when "Reduce motion" is on. The panel's cat still respects it.
-- **Status bar calls that hang or fail.** All status bar updates (the cat's steps, and the count, error and language text) go through one writer. It keeps at most one call live, and each call carries the complete newest state: the text with the cat's position, and the tone. The tooltip goes only in the first accepted call. A call that is rejected, or has no answer within 4 s (`hostCallTimeoutMs`), counts as failed. The writer then waits max(`retryAfterMs`, 1 s) before the next call; without `retryAfterMs` the wait is 1 s, doubling to 30 s, and `retryAfterMs` is capped at 60 s. A count change during that pause does not shorten it. A call that times out is given up, which frees the slot, and sending carries on after the pause. There is no limit that stops sending for good, so a host that never answers gets about 2 calls a minute. A call that answers late causes one more send through the same gap, and late answers never chain. Every send starts at least 250 ms after the previous one started. The plugin cannot cancel a call Orca has already received.
+- **Language.** The text follows the computer's system language: Traditional or other Chinese gives Traditional Chinese,
+  everything else English. The plugin cannot read Orca's own language setting, so if the two differ, the status bar
+  follows the system. The tooltip and the command's title are in both languages.
+- **The pet has no moving parts.** Orca's `statusBar.update` takes only text, a built-in icon name, a tone, a
+  tooltip and visibility. It cannot take a custom sprite or SVG, so the pet is an emoji in text: it changes place, but its
+  tail or legs do not move. How it looks depends on the system font. The manifest declares no icon, so that the pet takes its place.
+- **Reduced motion does not stop the pet.** The worker cannot read the system's reduced-motion setting,
+  so the pet moves even when "Reduce motion" is on.
+- **Status bar calls that hang or fail.** Everything the item shows (the pet's steps, the counts, an error, a switch of pet)
+  goes through one writer. It has at most one call live, starts calls at least 250 ms apart, and each call carries the
+  complete newest state: the text with the pet's position, and the tone. The tooltip goes only until one call is accepted.
+  A call that is rejected, or has no answer within 4 s, counts as failed. The writer then pauses: 1 s, doubling to 30 s, or
+  the host's `retryAfterMs`, kept between 1 s and 60 s. **A new count or a press during a pause does not shorten it; the
+  newest state shows when it ends.** The writer never gives up for good, so a host that never answers gets about 2 calls a
+  minute. A late answer causes at most one more call, and only when the counts, the error or the pet have changed since.
+  The plugin cannot cancel a call Orca has already received.
 - **A worker that stops.** If the worker stops (Orca stops the plugin, or the worker crashes), nothing
-  updates the panel or the status bar. The status bar keeps its last text. An open panel shows "unable to
-  read" once its own check sees a reading older than 60 s. We have not verified what Orca does to the
+  updates the status bar, and a press cannot switch the pet. We have not verified what Orca does to the
   status bar text when a plugin stops.
 - **Remote and folder-less agents.** Agents on other hosts are not counted. Agents in a workspace that
   Orca does not list are not counted either. A workspace with no host counts as local, as Orca does: a
   folder with no host is local in Orca's own code, and bot-home folders are the usual case. The rare known
   limit is a remote folder whose host Orca does not record: `workspace.list` reports it as `null`, so it
   is counted as local.
-- **The panel can stay blank.** The panel runs in Orca's isolated plugin frame. That is on by default
-  (Orca's `experimentalPluginIsolatedFrames` setting, or `ORCA_PLUGIN_ISOLATED_FRAMES=1`). If someone has
-  turned it off (`experimentalPluginIsolatedFrames` set to false, or `ORCA_PLUGIN_ISOLATED_FRAMES=0`),
-  the panel's content security policy blocks it and the panel can stay blank. Nothing in the plugin can
-  change this.
 
 ## How much it asks Orca
 
@@ -138,23 +123,24 @@ or terminal text. It makes no network requests and controls no agent.
 
 ## Development
 
-Needs Node 20 or newer, and Microsoft Edge for the browser checks. Nothing is installed from npm.
+Needs Node 20 or newer. Nothing is installed from npm.
 
 ```sh
 orca plugin validate .               # manifest
 orca plugin test .                   # unit and worker tests (node:test)
-orca plugin check .                  # Orca's own check (the panel is HTML, so it is not rendered here)
+orca plugin check .                  # Orca's own check of panels and editors (there are none)
 node tools/make-sprite.mjs           # regenerate assets/cat-sheet.png (--preview also writes a 6x copy)
-node test/panel-checks.mjs           # browser checks of the panel (needs Microsoft Edge)
-node test/panel-checks.mjs --shots   # the same, plus screenshots into screenshots/
+node tools/make-orca-sprite.mjs      # the same for assets/orca-sheet.png
+orca plugin dev request . busy.state # the counts, from a copy loaded as a development plugin
 ```
 
 Layout:
 
 - `src/busy-logic.js`: counting, caps, the read with one retry, speed rules and text, shared by the worker and the tests.
-- `src/worker.ts`: reads local agents, publishes counts to the panel and the status bar.
-- `panel/`: the sidebar panel (HTML, CSS and a small script).
-- `assets/cat-sheet.png`: the sprite sheet. Origin and licence: [docs/assets.md](docs/assets.md).
+- `src/pets.js`: the pets, one table entry each: emoji and direction. A press goes through the table in order.
+- `src/worker.ts`: reads local agents, keeps the status bar item up to date and switches the pet. Orca runs it for as long as the
+  plugin is enabled, because the manifest has `main` and a status bar item.
+- `assets/`, and the generators in `tools/`: pixel art of both pets from the version with a panel. Nothing shows it now: [docs/assets.md](docs/assets.md).
 - `docs/plan.md`: the approved scope (Traditional Chinese). `docs/section8-findings.md`: what the
   source says about the open questions. `docs/live-test.md`: steps for the live checks.
 
@@ -162,8 +148,21 @@ Layout:
 
 Mostly simulated. A short live test of 4d99ed7 passed for counts, update time, motion and the status bar; see [docs/live-test.md](docs/live-test.md), section 4, for what was and was not checked.
 
-- `orca plugin test`: 107 tests in all. The status bar cat and its writer have 20 tests in the cat section of `src/worker.test.ts` and 5 pause tests in `src/busy-logic.test.ts`. They use a fake host (`mockHost`) with real timers and cover: the step rates (1000, 500 and 250 ms); every send naming the newest state, with the tooltip only in the first accepted send; the 250 ms gap in a burst of count changes and steps; at most one live call; a host that never answers for a long run, then recovers (bounded calls, the newest text shown, the cat moving again); a host that always rejects; `retryAfterMs` of 1, 5000 and 10 minutes; every answer later than the timeout (no storm); counts changing during a live call and during a pause, ending on the newest state; language and error text during a pause; loading, asleep, unable to read and stale (no call and no cat timer); the position kept across changes; and deactivate at each stage (live call, pause, cat) leaving no call and no timer. The 74 earlier tests all pass unchanged, apart from the
-  ok-state status bar texts this feature changes. (An earlier version of this section said 69; that count was out of date.) Built on one shared fixture (`src/test-fixtures.ts`) with Orca's real shapes:
+- `orca plugin test .`: 135 tests, all pass. They use a fake host with real timers.
+  - `src/pets.test.ts` (14 tests) covers the scope of this version: no panel in the manifest; an item whose press runs the
+    one command; the orca by default; a press while asleep, during a run at each speed, while loading and while unreadable;
+    a press during a live call and during a pause; quick presses keeping the 250 ms gap; counts and tone unchanged and
+    nothing read by a press; the orca again after a restart; and a timed-out call with the old pet not bringing it back.
+    Fourteen mutants (of the manifest, the default, the press and how it reaches the writer), each in a scratch copy, fail
+    at least one of these.
+  - `src/worker.test.ts` and `src/busy-logic.test.ts` cover the writer: the step rates; every call with the newest state;
+    the gap; one live call; a host that never answers, always rejects or always answers late; `retryAfterMs` of 1 ms, 5 s and
+    10 minutes; changes during a live call and during a pause; no call and no timer for the pet while loading, asleep,
+    unreadable or stale; and deactivate at each stage.
+  - 15 tests set the computer's clock back or forward by an hour while the plugin runs. Gaps, pauses, re-reads and speeds do not
+    change. The item can show "unable to read" for a few seconds, until the next read.
+  - Not run in Orca itself: a real press, and how the real status bar draws 🐋.
+- The counting and the reads, in the same files, are built on one shared fixture (`src/test-fixtures.ts`) with Orca's real shapes:
   identity list ids that differ from the raw event id, folder rows, chat agents with no terminal, and a
   status that stays stale for 1 s. Each of F1 to F5 was reverted in a scratch copy: seven mutants, and each
   one fails at least one test. Review 3 added a second set: M1 (one stall, one backoff), L1 (an event's
@@ -179,7 +178,7 @@ Mostly simulated. A short live test of 4d99ed7 passed for counts, update time, m
   folder event; the reconcile timer re-armed after a publish; the reconcile timer correcting without an
   event; a workspace removed event; a stale reading turned to "unable to read" by the watchdog; a request
   made during a read not lost; a host call that never settles giving up, a backoff with no new call, and
-  the in-flight bound; loading not shown as an error; the locale sent by the panel; the call bound (idle
+  the in-flight bound; loading not shown as an error; the call bound (idle
   and active); and a worker that leaves a timer running failing with a message.
 - Status bar calls per minute, mock host, real timers. Each row is measured over 40 s (walk, trot, sprint) or 240 s (failure rows) after a 3 s warm-up, in a scratch copy of the plugin, not in the repo. The ceiling is in brackets:
 
@@ -193,11 +192,8 @@ Mostly simulated. A short live test of 4d99ed7 passed for counts, update time, m
 | Host always answers late (5 s, 6 working) | 2.5 over 4 min |
 
   The rates are a little under the ceiling on this machine because of timer drift. Unanswered calls are the host's: the plugin has given them up and no longer waits for them.
-- `node test/panel-checks.mjs`: 117 browser checks. Speeds, waiting (including "0 waiting"), error,
-  a reading two minutes old shown as "unable to read", hidden panel stops animation, reduced motion,
-  no frame skipped across a speed change, the "!" mirrored when the cat faces left, Traditional
-  Chinese, light and dark, 320 px and 900 px, no horizontal overflow.
-- Status bar cat steps: a `statusBar.update` with the full state (`id`, `text` with the cat's position, and `tone`), at most 4 a second: 1 a second while walking, 2 while trotting, 4 while sprinting, and none while still. A step that falls due while a call is live or the writer is pausing is skipped: the cat stays where it is and nothing queues. Steps make no agent or workspace calls, and change neither the counts nor `updatedAt`.
+- The pet's steps: one call each, at most 4 a second. A step that falls due while a call is live or the writer is pausing is
+  skipped: the pet stays where it is and nothing queues. Steps make no agent or workspace calls, and change neither the counts nor `updatedAt`.
 - Calls to Orca, 77 local workspaces, measured over 65 s with real timers (`workspace.list` plus
   `agents.list`):
 
@@ -216,53 +212,42 @@ Mostly simulated. A short live test of 4d99ed7 passed for counts, update time, m
   and waiting counts (earlier versions: 5 of 5 live runs). Counts only.
   It checks the counting, not the plugin's host calls.
 
-## Traditional Chinese
-
-Those same screenshots, in Traditional Chinese:
-
-| 小跑，淺色，寬 | 等你，深色，窄 |
-|---|---|
-| ![小跑，淺色，寬](screenshots/panel-zh-trot-light-900.png) | ![等你，深色，窄](screenshots/panel-zh-waiting-dark-320.png) |
-
 ---
 
 # 忙碌小寵物（Busy Pets）
 
-Agent 越忙，小貓跑越快。這是 Orca 的外掛：側邊面板裡有一隻小貓，狀態列則顯示同樣的數字。
+Agent 越忙，小虎鯨（或小貓）動得越快。這是 Orca 的外掛，寵物和數字都顯示在底部的狀態列，沒有側邊分頁或面板。
 
-> **狀態：第一版，測試中。** 較早的提交 4d99ed7 已在 Orca 1.4.322 通過短時間實機測試，之後的提交尚未實機執行。尚未發佈。目前只在 Windows 上驗證（見〈驗證〉）。
+> **狀態：第一版，測試中。** 較早的提交 4d99ed7（當時還有面板）已在 Orca 1.4.322 通過短時間實機測試，之後的提交尚未實機執行。尚未發佈。目前只在 Windows 上驗證（見〈驗證〉）。
 
 ## 顯示什麼
 
+`🐋····· 2 個工作中・0 個等你`
+
 - 這台電腦上所有本機工作區中，**工作中**的 Agent 數量。
-- **等你**的 Agent 數量（被擋住，或在等你回覆）。兩個數字都會顯示；「0 個等你」是中性色，大於 0 時會醒目標示。
-- 小貓的速度跟著工作中的數量：
+- **等你**的 Agent 數量（被擋住，或在等你回覆）。兩個數字都會一直顯示；只要有 Agent 在等你，狀態列項目就會變成警示色。
+- 寵物在六格長的軌道上移動。牠面向左邊，所以從右往左走，走到底會從右邊重新出現。速度或數字改變時，牠會從原來的位置繼續走。工作中的 Agent 越多，走得越快：
 
-| 工作中的 Agent | 小貓 |
+| 工作中的 Agent | 寵物 |
 |---|---|
-| 0 | 睡覺（捲成一團，旁邊一個小「z」） |
-| 1～2 | 散步 |
-| 3～5 | 小跑 |
-| 6 以上 | 衝刺（拉長的奔跑姿勢，帶速度線） |
-
-有 Agent 在等你時，小貓維持原本的速度，頭上（面向的那一側）會出現「！」。讀不到資料時顯示「無法讀取」，不會顯示 0。
-
-狀態列也顯示同樣的數字，並附上第二隻小貓，走在六格的軌道上，例如 `🐈····· 2 個工作中・0 個等你`。小貓面向左邊，所以從右往左走，走到尾端會繞回來。速度改變或數字改變時，它會維持原來的位置。速度跟著工作中的數量，每秒最多走四步：
-
-| 工作中的 Agent | 狀態列的小貓 |
-|---|---|
-| 0 | 不動（完全沒有計時器） |
+| 0 | 不動 |
 | 1～2 | 每秒一步 |
 | 3～5 | 每 500 毫秒一步 |
 | 6 以上 | 每 250 毫秒一步（上限） |
 
-有 Agent 在等你時，狀態列維持警示色。沒有工作中的 Agent 時，小貓不動。讀取中與「無法讀取」顯示原本的文字，不帶小貓，也會讓小貓停下。超過 60 秒的讀數也會讓小貓停下。提示（tooltip）仍會寫出外掛名稱，文字裡則沒有。
+讀取中和無法讀取時，只顯示文字，沒有寵物。讀不到資料，或資料超過 60 秒沒有更新時，會顯示「無法讀取」，不會顯示 0。外掛名稱寫在提示裡（把游標移到項目上就會出現），平常的文字裡沒有。
+
+### 換動物
+
+按一下狀態列項目，🐋 就會換成 🐈，通常不到四分之一秒；再按一次就換回來。也可以在命令面板執行「忙碌小寵物：換動物」。換動物時，位置、速度和數字都不變，也不會重新讀取資料。讀取中或無法讀取時，畫面上雖然沒有寵物，按了一樣有效，等讀到資料就會顯示另一隻。
+
+**外掛不會儲存你的選擇。** Orca 或外掛重新啟動後，會回到小虎鯨。
 
 如果數字是下限（有一個工作區回傳了 `agents.list` 允許的 50 列），會顯示為「50+」。
 
 它表示的是忙碌程度，不是完成百分比。
 
-第一版不包含：其他動物、完成百分比、音效、通知、點擊跳到 Agent，以及遠端電腦（SSH 或配對的 Orca 伺服器）上的 Agent。
+這一版不包含：面板、更多寵物、記住選擇的寵物、完成百分比、音效、通知、點擊跳到 Agent，以及遠端電腦（SSH 或配對的 Orca 伺服器）上的 Agent。
 
 ## 限制
 
@@ -271,13 +256,14 @@ Agent 越忙，小貓跑越快。這是 Orca 的外掛：側邊面板裡有一�
 - **重啟後還原的 Agent。** Orca 重啟後，從磁碟還原的 Agent 列可能在 Agent 本身確認前就出現在 `agents.list`。Orca 不會把這類列送給外掛的事件，但 `agents.list` 沒有對應的旗標，也沒有其他欄位可分辨。外掛不用逾時猜測，因為那也會漏掉真正的 Agent。Orca 自己的狀態不計入還原或過期的列（`isAgentStatusFresh`），所以外掛只跳過 Orca 顯示為「inactive」的工作區，那裡 Orca 本身也不顯示工作中或等待中的 Agent。在 Orca 顯示為 active 或 working 的工作區裡，還原列在 Agent 回報前仍可能被計入。重啟後一段時間內，數字可能偏高。
 - **關閉的窗格。** Orca 關閉窗格時不送事件，外掛也看不到 Orca 內部的對應訊號。被關閉的 Agent 會一直計入，直到下一次重新讀取：有東西被計入時最多 5 秒，沒有時最多 30 秒。
 - **50 列上限。** `agents.list` 每個工作區最多回傳 50 列，而且不說明是否被截斷。Orca 狀態不是 inactive 的工作區若回傳 50 列，會顯示「50+」。已完成的列也會佔用這 50 列，因為 `agents.list` 不能依狀態篩選，所以只回傳已完成的列時也可能出現「50+」。Orca 顯示為 inactive 的工作區不會被讀取，所以不會顯示「50+」。
-- **狀態列語言。** 外掛的 worker 讀不到 Orca 的語言設定。重新啟動後，狀態列先跟隨電腦的系統語言，直到面板開啟並回報 Orca 的語言；之後以面板回報的語言為準，直到下次重新啟動。因此若 Orca 的語言與系統語言不同，重新啟動後到面板開啟一次之前，狀態列可能是錯的語言。讀取中顯示 "Busy Pets: loading…"，這是中性色，不是錯誤。
-- **狀態列的小貓沒有腳。** Orca 的 `statusBar.update` 只接受文字、內建圖示名稱、色調、提示與是否顯示，不能放自訂的圖片或 SVG，所以狀態列的小貓是文字中的 emoji，腳不會動。面板裡的小貓仍有腳部動畫。我們從 manifest 移除了 `bot` 圖示，讓小貓取代它：更新無法移除 manifest 已宣告的圖示。
-- **減少動態效果不會讓狀態列的小貓停下。** worker 讀不到系統的「減少動態效果」設定，所以即使開啟「Reduce motion」，狀態列的小貓仍會動。面板裡的小貓仍會遵守這個設定。
-- **狀態列呼叫逾時或失敗。** 狀態列的所有更新（小貓的步進，以及數字、錯誤與語言文字）都經過同一個寫入器。同一時間最多只有一個呼叫在途，每個呼叫都帶完整的最新狀態：含小貓位置的文字與色調；提示只在第一次被接受的呼叫中送出。呼叫被拒絕，或 4 秒（`hostCallTimeoutMs`）內沒有回應，就視為失敗。之後寫入器等待 max(`retryAfterMs`, 1 秒) 再送；沒有 `retryAfterMs` 時，等待從 1 秒起算、每次加倍，最多 30 秒。`retryAfterMs` 的上限是 60 秒。暫停期間數字變動不會縮短等待。逾時的呼叫會被放棄並釋出位置，暫停後照常送出。外掛不會永久停止送出，因此永不回應的主機約每分鐘收到 2 次呼叫。遲到的回應會經過同樣的間隔再送一次，遲到的回應不會連鎖。每次送出與上一次開始的間隔至少 250 毫秒。已送到 Orca 的呼叫外掛無法取消。
-- **worker 停止時。** 如果 worker 停止（Orca 停用外掛，或 worker 當機），面板與狀態列都不會再更新。狀態列保留最後的文字；開啟中的面板在自己的檢查看到超過 60 秒的讀數時，才顯示「無法讀取」。我們尚未確認 Orca 在外掛停止時會如何處理狀態列文字。
+- **語言。** 文字跟隨電腦的系統語言：系統是中文就顯示繁體中文，其他語言一律顯示英文。外掛讀不到 Orca 自己的語言設定，所以兩者不同時，以系統語言為準。提示和命令名稱則是中英並列。
+- **寵物只會移動，身體不會動。** Orca 的 `statusBar.update` 只接受文字、內建圖示、色調、提示，以及是否顯示，不能放自訂的圖片。所以寵物是文字裡的 emoji：位置會變，但尾巴和腳不會動，長相也由系統字型決定。manifest 沒有設定圖示，把位置留給寵物。
+- **「減少動態效果」不會讓寵物停下。** 外掛讀不到系統的這項設定，所以就算開啟了，寵物還是會動。
+- **狀態列更新失敗或沒有回應時。** 寵物的移動、數字、錯誤訊息和換動物，都由同一個程式依序送出。同一時間最多只有一個呼叫在等回應，兩次呼叫至少相隔 250 毫秒，而且每次都送出最新的完整內容。提示只要成功送出一次，之後就不再重送。
+  呼叫被拒絕，或 4 秒內沒有回應，都算失敗，之後會先暫停再重試：第一次停 1 秒，之後每次加倍，最多 30 秒。如果 Orca 指定了等待時間（`retryAfterMs`），就照它的時間，但最短 1 秒、最長 60 秒。**暫停期間就算數字變了，或你按了換動物，也不會提早送出；暫停結束後會直接顯示最新的內容。**
+  外掛不會就此放棄，所以如果 Orca 一直沒有回應，大約每分鐘會再試 2 次。逾時的呼叫如果後來才得到回應，而這段期間數字、錯誤狀態或寵物已經改變，外掛會再補送一次最新內容。已經送到 Orca 的呼叫無法取消。
+- **外掛停止時。** 如果外掛的背景程式停止（Orca 停用外掛，或程式當掉），狀態列就不會再更新，按了也不能換動物。我們還沒確認 Orca 這時會怎麼處理狀態列上的文字。
 - **遠端與沒有工作區的 Agent。** 其他主機上的 Agent 不計入。Orca 沒有列出的工作區中的 Agent 也不計入。沒有主機（`null`）的工作區會計為本機，資料夾也一樣，因為 Orca 本身就把沒有 `executionHostId` 的資料夾視為本機（bot 的家目錄就是常見的例子）。罕見的已知限制是：遠端資料夾的主機沒有被 Orca 記錄，`workspace.list` 會把它列為 `null`，因此會被計為本機。
-- **面板可能空白。** 面板在 Orca 的隔離外掛框架中執行，預設開啟（Orca 的 `experimentalPluginIsolatedFrames` 設定，或環境變數 `ORCA_PLUGIN_ISOLATED_FRAMES=1`）。若有人關掉它（設為 false，或 `ORCA_PLUGIN_ISOLATED_FRAMES=0`），面板的內容安全政策會擋住它，面板可能空白。外掛本身無法改變這一點。
 
 ## 呼叫量
 
@@ -286,8 +272,8 @@ Agent 越忙，小貓跑越快。這是 Orca 的外掛：側邊面板裡有一�
 - 兩次讀取之間至少相隔 1 秒。事件相隔 300 毫秒時，大約每秒讀取一次，而不是每個事件一次。事件仍在約 1.1 秒內顯示，符合 2 秒的規則。
 - 有東西被計入時每 5 秒完整重讀一次，沒有時每 30 秒一次。每次新讀數都會重新設定這個計時器，所以較短的間隔會取代已在等待的較長間隔。
 - 每個主機呼叫有 4 秒逾時，每次停滯加倍（最多 16 秒），所以比 4 秒慢的主機仍能讀到。Orca 不會取消逾時的呼叫，所以外掛仍把它計為進行中：同時最多 8 個未回應的呼叫。超過 30 秒仍未回應的呼叫不再計入。同時逾時的呼叫算作一次停滯：停滯後 2 秒內不發出新的主機呼叫；之後每再停滯一次加倍，最多 30 秒，收到回應即重設。這段時間內的讀取顯示「無法讀取」。
-- 超過 60 秒沒有更新的數字也顯示「無法讀取」。worker 每 5 秒檢查一次，所以讀取迴圈停住時數字不會凍結。
-- 狀態列小貓的步進：只有完整狀態（`id`、含小貓位置的 `text`、`tone`）的 `statusBar.update`，每秒最多 4 次：走路時每秒 1 次，小跑時 2 次，衝刺時 4 次，不動時為 0。步進到期時若有呼叫在途或寫入器暫停，就略過：小貓留在原位，不會排隊。步進不讀取 Agent 或工作區，也不改變數字與 `updatedAt`。
+- 超過 60 秒沒有更新的數字也顯示「無法讀取」。外掛每 5 秒檢查一次，所以就算讀取卡住，也不會一直顯示舊的數字。
+- 寵物每走一步，就呼叫一次 `statusBar.update`，每秒最多 4 次；不動時不會因此呼叫。輪到走下一步時，如果上一個呼叫還沒有得到回應，或外掛正在暫停送出，這一步就略過，寵物留在原位，不會累積。移動時不會讀取 Agent 或工作區，也不會改變數字。
 - 77 個本機工作區的實測呼叫量見〈驗證〉。
 
 ## 權限
@@ -305,29 +291,34 @@ Agent 越忙，小貓跑越快。這是 Orca 的外掛：側邊面板裡有一�
 ```sh
 orca plugin validate .          # 檢查 manifest
 orca plugin test .              # 單元與 worker 測試
-orca plugin check .             # Orca 自己的檢查（面板是 HTML，這裡不會渲染）
+orca plugin check .             # Orca 對面板與編輯器的檢查（這裡沒有）
 node tools/make-sprite.mjs      # 重新產生 assets/cat-sheet.png
-node test/panel-checks.mjs      # 面板的瀏覽器檢查（需要 Microsoft Edge）
+node tools/make-orca-sprite.mjs # 重新產生 assets/orca-sheet.png
+orca plugin dev request . busy.state # 查數字（需先以開發外掛載入）
 ```
 
 ## 驗證
 
-大多是模擬。4d99ed7 的短時間實機測試已通過數字、更新時間、動畫與狀態列；哪些驗證過、哪些沒有，見 [docs/live-test.md](docs/live-test.md) 第 4 節。
+大多是模擬測試。4d99ed7 做過短時間的實機測試，數字、更新時間、動畫與狀態列都正常；哪些驗證過、哪些沒有，見 [docs/live-test.md](docs/live-test.md) 第 4 節。
 
-- `orca plugin test`：共 107 項測試。狀態列小貓與寫入器在 `src/worker.test.ts` 的小貓區段有 20 項，在 `src/busy-logic.test.ts` 有 5 項暫停測試。測試使用假的主機（`mockHost`）與真實計時器，涵蓋：步進速度（1000、500、250 毫秒）；每次送出都是最新狀態，提示只在第一次被接受的送出中；數字變動與步進連續發生時，250 毫秒間隔仍成立；同時最多一個呼叫在途；主機長時間不回應後恢復（呼叫次數有上限、顯示最新文字、小貓再次移動）；主機一直拒絕；`retryAfterMs` 為 1、5000 毫秒與 10 分鐘；所有回應都晚於逾時（沒有風暴）；呼叫在途與暫停期間數字變動，最後都停在最新狀態；暫停期間的語言與錯誤文字；載入中、睡覺、無法讀取與過期（不送呼叫、沒有小貓計時器）；位置在變動後保留；以及在每個階段（在途呼叫、暫停、小貓）deactivate，之後不再送出呼叫、也沒有計時器。先前的 74 項測試全部保留，只有本功能改變的 ok 狀態文字，以及 250 毫秒間隔需要的等待有更新。先前的 74 項測試全部保留，只有本功能改變的 ok 狀態文字有更新。（舊版說明寫 69 項，那是過時的數字。）共用一組夾具（`src/test-fixtures.ts`），形狀與 Orca 相同：list id 與原始事件 id 不同的 identity、資料夾列、沒有終端機的 Chat 型 Agent，以及維持 1 秒過期的狀態。F1 到 F5 各自在暫存副本中還原，共七個突變，每一個都至少讓一項測試失敗。第三輪另外新增七個還原（M1、L1、L2、L3 兩種、L4 與讀取間隔），每一個同樣至少讓一項測試失敗；未突變的同一組測試 69 項全部通過。涵蓋：沒有存活終端機的 Chat 型 Agent 也會計入（工作中、等你）；完整讀取時不讀 inactive 工作區；計數；速度門檻 0/1/2/3/5/6；讀取失敗與重試一次；清單截斷；50 列上限（含已完成的列）；排除遠端；每個工作區依自己的列計數；事件連續湧入時仍在上限時間內更新；端到端，從閒置到工作中、等你、完成，在已快取的工作區與先前閒置的工作區中都在 2 秒內更新；事件只讀取它指名的工作區；資料夾事件；發布後重新設定定時重讀；沒有事件時定時重讀仍會修正；工作區移除事件；超過期限的讀數由看門狗改為「無法讀取」；讀取期間的請求不會遺失；永不回應的主機呼叫會放棄、逾時後的退避不發出新呼叫、未回應呼叫的上限；載入中不顯示為錯誤；面板傳來的語言；呼叫量上限（閒置與忙碌）；以及 worker 沒有清除計時器時會以訊息失敗。
-- 狀態列每分鐘的呼叫次數，模擬主機，真實計時器。每列在 3 秒預熱後量測 40 秒（散步、小跑、衝刺）或 240 秒（失敗的各列），在暫存副本中以 `orca plugin test` 量測，不在儲存庫中。括號內為上限：
+- `orca plugin test .`：共 135 項測試，全部通過。測試使用模擬的 Orca 和真實的計時器。
+  - `src/pets.test.ts`（14 項）涵蓋這一版的範圍：manifest 裡沒有面板；按一下狀態列項目會執行唯一的命令；預設是小虎鯨；睡覺、以各種速度移動、讀取中、無法讀取、等待回應和暫停期間，按了都會換；連續快按仍保持 250 毫秒的間隔；按了不會改變數字和色調，也不會讀取資料；重新啟動後回到小虎鯨；逾時的舊呼叫不會把原來的寵物帶回來。我們另外在暫存副本裡，用十四種方式故意改壞程式（manifest、預設值、按下的行為，以及送出的方式），每一種都至少讓其中一項測試失敗。
+  - `src/worker.test.ts` 和 `src/busy-logic.test.ts` 涵蓋狀態列的更新：移動速度；每次都送出最新內容；呼叫間隔；同時只有一個呼叫在等回應；Orca 一直不回應、一直拒絕或一直太晚回應；`retryAfterMs` 為 1 毫秒、5 秒和 10 分鐘；等待回應和暫停期間數字改變；讀取中、睡覺、無法讀取和資料過期時，寵物不動也不送出更新；以及在各個階段停用外掛。
+  - 另有 15 項測試涵蓋執行途中把電腦時鐘調慢或調快一小時：呼叫間隔、暫停、重新讀取和移動速度都不受影響。狀態列可能會顯示幾秒「無法讀取」，下一次讀取後就會恢復。
+  - 尚未在 Orca 裡實際驗證：真正按下去，以及狀態列實際畫出的 🐋。
+- 計數與讀取的測試也在這兩個檔案裡，共用一組夾具（`src/test-fixtures.ts`），形狀與 Orca 相同：list id 與原始事件 id 不同的 identity、資料夾列、沒有終端機的 Chat 型 Agent，以及維持 1 秒過期的狀態。F1 到 F5 各自在暫存副本中還原，共七個突變，每一個都至少讓一項測試失敗。第三輪另外新增七個還原（M1、L1、L2、L3 兩種、L4 與讀取間隔），每一個同樣至少讓一項測試失敗；未突變的同一組測試 69 項全部通過。涵蓋：沒有存活終端機的 Chat 型 Agent 也會計入（工作中、等你）；完整讀取時不讀 inactive 工作區；計數；速度門檻 0/1/2/3/5/6；讀取失敗與重試一次；清單截斷；50 列上限（含已完成的列）；排除遠端；每個工作區依自己的列計數；事件連續湧入時仍在上限時間內更新；端到端，從閒置到工作中、等你、完成，在已快取的工作區與先前閒置的工作區中都在 2 秒內更新；事件只讀取它指名的工作區；資料夾事件；發布後重新設定定時重讀；沒有事件時定時重讀仍會修正；工作區移除事件；超過期限的讀數由看門狗改為「無法讀取」；讀取期間的請求不會遺失；永不回應的主機呼叫會放棄、逾時後的退避不發出新呼叫、未回應呼叫的上限；讀取中不顯示為錯誤；呼叫量上限（閒置與忙碌）；以及 worker 沒有清除計時器時會以訊息失敗。
+- 狀態列每分鐘的呼叫次數，使用模擬的 Orca 和真實的計時器。先等 3 秒，再量測 40 秒（散步、小跑、衝刺）或 240 秒（失敗的情況）。這是在暫存副本裡量的，程式不在儲存庫中。括號內是上限：
 
-| 狀態 | 每分鐘狀態列呼叫 |
+| 狀態 | 每分鐘呼叫次數 |
 |---|---|
 | 散步（1 個工作中） | 58.5（60） |
 | 小跑（3 個工作中） | 118.5（120） |
 | 衝刺（6 個工作中） | 229.4（240） |
-| 主機永不回應（6 個工作中） | 4 分鐘內 2.5 次；穩定時的暫停為逾時 4 秒後再等 30 秒，約每分鐘 2 次。結束時仍有 11 個呼叫沒有回應 |
-| 主機一直拒絕（1 個工作中） | 4 分鐘內 2.7 次 |
-| 主機一直遲到（5 秒才回應，6 個工作中） | 4 分鐘內 2.5 次 |
+| Orca 一直不回應（6 個工作中） | 2.5（4 分鐘的平均）。穩定後每次等 4 秒逾時，再暫停 30 秒，約每分鐘 2 次。結束時有 11 個呼叫始終沒有回應 |
+| Orca 一直拒絕（1 個工作中） | 2.7（4 分鐘的平均） |
+| Orca 每次都晚 5 秒才回應（6 個工作中） | 2.5（4 分鐘的平均） |
 
-  這台電腦上的次數略低於上限，原因是計時器的誤差。沒有回應的呼叫屬於主機：外掛已放棄它們，不再等待。
-- `node test/panel-checks.mjs`：117 項瀏覽器檢查（速度、等你（含「0 個等你」）、錯誤、兩分鐘前的讀數顯示「無法讀取」、面板隱藏、減少動態效果、速度改變不跳格、往左走時「！」跟著鏡像、繁體中文、深色與淺色、320 px 與 900 px、無水平捲動）。
+  次數略低於上限，是因為這台電腦的計時器有些誤差。沒有得到回應的呼叫，外掛已經放棄，不會再等。
 - 呼叫 Orca 的次數（77 個本機工作區，以真實計時器量測 65 秒，含 `workspace.list` 與 `agents.list`）：
 
 | 情況 | bae5487（之前） | 這一版 |

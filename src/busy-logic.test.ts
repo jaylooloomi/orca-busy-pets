@@ -1,7 +1,6 @@
 // Counting, reading and speed rules (plan sections 3 and 6). Synthetic data only.
 import { assert, describe, hostError, test } from 'orca/testing'
 import {
-  CAT,
   CAT_STEP_MS,
   TRACK_CELLS,
   TIMING,
@@ -14,16 +13,18 @@ import {
   createCoalescer,
   createReader,
   effectiveState,
-  frameAfterSwitch,
   isLocalRow,
   makeState,
   nextReconcileMs,
   pickLocale,
   statusText,
   toneFor,
-  withTimeout,
-  TEXT
+  withTimeout
 } from './busy-logic.js'
+import { DEFAULT_PET, PETS } from './pets.js'
+
+/** The default pet's emoji: these rules are the same for every pet (pets.test.ts). */
+const PET = PETS[DEFAULT_PET].emoji
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
 const isLocal = (row: { hostId: string | null }) => row.hostId === null || row.hostId === 'local'
@@ -175,7 +176,7 @@ describe('published state', () => {
   test('an ok reading carries the speed bucket', () => {
     const state = makeState({ working: 6, waiting: 1, capped: false }, 2)
     assert.deepEqual(state, { status: 'ok', working: 6, waiting: 1, capped: false, animation: 'sprint', updatedAt: 2 })
-    assert.equal(statusText(state), '🐈····· 6 working · 1 waiting')
+    assert.equal(statusText(state), '🐋····· 6 working · 1 waiting')
   })
 
   test('locale: Traditional Chinese for zh tags, English otherwise', () => {
@@ -209,6 +210,16 @@ describe('staleness (review M2)', () => {
     assert.equal(effectiveState(fresh, now).status, 'ok')
     assert.equal(effectiveState(stale, now).status, 'error')
     assert.equal(effectiveState(stale, now).working, 2, 'the stored numbers stay; only the status changes')
+  })
+
+  test('a reading far in the future (the clock was set back) is unable to read; a small correction is not', () => {
+    const now = 10_000_000
+    const busy = { working: 6, waiting: 0, capped: false }
+    const slightly = makeState(busy, now + 2000)
+    const hour = makeState(busy, now + 3_600_000)
+    assert.equal(effectiveState(slightly, now).status, 'ok')
+    assert.equal(effectiveState(hour, now).status, 'error')
+    assert.equal(catStepMs(hour, now), null, 'the pet stops too')
   })
 
   test('reconcile runs fast while agents are counted and slow while none are', () => {
@@ -380,9 +391,7 @@ describe('cap and minimum totals', () => {
     const agents = Array.from({ length: 50 }, (_, i) => ({ terminalId: `t${i}`, state: 'working' }))
     const counts = countAgents([{ workspaceId: 'ws-a', agents }])
     assert.deepEqual(counts, { working: 50, waiting: 0, capped: true })
-    assert.equal(statusText(makeState(counts, 1)), '🐈····· 50+ working · 0+ waiting')
-    assert.equal(TEXT.en.working(50, true), '50+ working')
-    assert.equal(TEXT['zh-TW'].waiting(50, true), '50+ 個等你')
+    assert.equal(statusText(makeState(counts, 1)), '🐋····· 50+ working · 0+ waiting')
   })
 
   test('49 rows is not capped', () => {
@@ -580,6 +589,40 @@ describe('reading: which workspaces are asked (review H2)', () => {
     }
   })
 
+  for (const [label, shift] of [['back', -3_600_000], ['forward', 3_600_000]] as const) {
+    test(`the clock set ${label} an hour does not change the backoff or the abandoned calls' slots`, async () => {
+      const saved = { ...TIMING }
+      const real = Date.now
+      Object.assign(TIMING, { hostCallTimeoutMs: 30, hostCallTimeoutMaxMs: 30, backoffBaseMs: 300, maxInFlight: 1, abandonAfterMs: 500 })
+      try {
+        const listed = { workspaces: [{ id: 'ws-0', hostId: 'local', status: { state: 'working', terminalCount: 1 } }], truncated: false, statusTruncated: false }
+        let hang = true
+        let calls = 0
+        const call = (method: string) => {
+          calls += 1
+          if (method === 'workspace.list') return Promise.resolve(listed)
+          return hang ? new Promise(() => {}) : Promise.resolve({ agents: [{ terminalId: 't1', state: 'working' }] })
+        }
+        const read = createReader({ call, isLocal })
+        assert.equal(await read(null), null, 'agents.list hangs: a backoff starts and the one slot stays taken')
+        hang = false
+        Date.now = () => real() + shift
+        assert.equal(calls, 2)
+        const left = read.backoffLeftMs()
+        assert.ok(left > 200 && left <= 300, `backoff left ${left} ms`)
+        await new Promise((resolve) => setTimeout(resolve, 350))
+        assert.equal(read.backoffLeftMs(), 0)
+        assert.equal(await read(null), null)
+        assert.equal(calls, 2, 'the backoff is over, but the unanswered call still holds its slot')
+        await new Promise((resolve) => setTimeout(resolve, 250))
+        assert.equal((await read(null))?.working, 1, 'the slot is free after abandonAfterMs')
+      } finally {
+        Date.now = real
+        Object.assign(TIMING, saved)
+      }
+    })
+  }
+
   test('a host without status (before host API 1.7) reads every local workspace', async () => {
     const f = fleet(3, 1)
     const host = fakeHost({ ...f, noStatus: true })
@@ -722,45 +765,37 @@ describe('coalescing: a request during a read is not lost (review M3)', () => {
   })
 })
 
-describe('speed changes keep the frame sequence', () => {
-  test('the frame index carries across a switch and wraps into the new frame count', () => {
-    assert.equal(frameAfterSwitch(3, 'walk'), 3) // walk has 4 frames
-    assert.equal(frameAfterSwitch(3, 'sleep'), 1) // sleep has 2 frames
-    assert.equal(frameAfterSwitch(0, 'sprint'), 0)
-  })
-})
-
 describe('status text locale', () => {
-  test('Traditional Chinese text when the panel reported zh-TW', () => {
+  test('Traditional Chinese text for zh-TW', () => {
     const state = makeState({ working: 2, waiting: 0, capped: false }, 1)
-    assert.equal(statusText(state, 'zh-TW'), '🐈····· 2 個工作中・0 個等你')
+    assert.equal(statusText(state, 'zh-TW'), '🐋····· 2 個工作中・0 個等你')
     assert.equal(statusText(makeState(null, 1), 'zh-TW'), '忙碌小寵物：無法讀取')
   })
 })
 
 describe('status bar cat: text', () => {
-  const cats = (text: string) => [...text].filter((c) => c === CAT).length
+  const cats = (text: string) => [...text].filter((c) => c === PET).length
   const ok = (working: number, waiting: number, capped = false) => makeState({ working, waiting, capped }, 1)
 
-  test('the track is six cells: one cat (U+1F408, one code point, no variation selector) and "·" in the rest', () => {
-    assert.equal(CAT.codePointAt(0), 0x1f408)
-    assert.equal([...CAT].length, 1)
+  test('the track is six cells: one pet (U+1F40B by default, one code point, no variation selector) and "·" in the rest', () => {
+    assert.equal(PET.codePointAt(0), 0x1f40b)
+    assert.equal([...PET].length, 1)
     assert.equal(TRACK_CELLS, 6)
     for (let p = 0; p < TRACK_CELLS; p++) {
       const track = catTrack(p)
       assert.equal([...track].length, 6, `cells at ${p}`)
       assert.equal(cats(track), 1)
-      assert.equal([...track][p], CAT)
+      assert.equal([...track][p], PET)
       assert.equal(track.includes('\uFE0F'), false)
       assert.equal(track.includes(' '), false, 'a space would collapse in the status bar')
     }
   })
 
   test('ok text in both languages, at the start and in the middle of the track', () => {
-    assert.equal(statusText(ok(2, 0)), '🐈····· 2 working · 0 waiting')
-    assert.equal(statusText(ok(2, 0), 'zh-TW'), '🐈····· 2 個工作中・0 個等你')
-    assert.equal(statusText(ok(0, 1), 'zh-TW', 3), '···🐈·· 0 個工作中・1 個等你')
-    assert.equal(statusText(ok(0, 1), 'en', 5), '·····🐈 0 working · 1 waiting')
+    assert.equal(statusText(ok(2, 0)), '🐋····· 2 working · 0 waiting')
+    assert.equal(statusText(ok(2, 0), 'zh-TW'), '🐋····· 2 個工作中・0 個等你')
+    assert.equal(statusText(ok(0, 1), 'zh-TW', 3), '···🐋·· 0 個工作中・1 個等你')
+    assert.equal(statusText(ok(0, 1), 'en', 5), '·····🐋 0 working · 1 waiting')
   })
 
   test('every state in both languages is at most 64 characters, even with large capped counts', () => {

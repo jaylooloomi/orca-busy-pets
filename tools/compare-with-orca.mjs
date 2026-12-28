@@ -25,9 +25,15 @@ const inputFile = opt('--input', null)
 const runs = Number(opt('--runs', '1'))
 const gapMs = Number(opt('--gap-ms', '10000'))
 
-// Load the plugin's own pure logic from source. It has no imports, so a data URL is enough.
-const logicSource = fs.readFileSync(path.join(root, 'src', 'busy-logic.js'), 'utf8')
-const logic = await import(`data:text/javascript;base64,${Buffer.from(logicSource).toString('base64')}`)
+// Load the plugin's own pure logic from source, as data URLs: the repo has no package.json, so Node 20 would
+// not read a .js file as a module. A data URL cannot resolve a relative import, so each one is loaded the same way.
+function moduleUrl(file) {
+  const source = fs
+    .readFileSync(file, 'utf8')
+    .replace(/from '(\.[^']+)'/g, (_, spec) => `from '${moduleUrl(path.resolve(path.dirname(file), spec))}'`)
+  return `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`
+}
+const logic = await import(moduleUrl(path.join(root, 'src', 'busy-logic.js')))
 
 function loadWorktreePs() {
   if (inputFile) return JSON.parse(fs.readFileSync(inputFile, 'utf8'))

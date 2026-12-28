@@ -1,6 +1,8 @@
-// Pure counting, reading and speed rules for Busy Pets. No Orca API here, so the worker, the panel
+// Pure counting, reading and speed rules for Busy Pets. No Orca API here, so the worker, the tools
 // and the tests all share one implementation. Only agent `state` is read; no title, task, session
-// or terminal text is ever kept (plan section 4).
+// or terminal text is ever kept (plan section 4). The pets themselves are in pets.js.
+
+import { DEFAULT_PET, PETS } from './pets.js'
 
 /** `agents.list` returns at most this many rows per workspace and does not say when it cut
  *  (stablyai/orca plugin-workspace-projection.ts, PLUGIN_AGENT_LIST_LIMIT = 50). */
@@ -95,7 +97,7 @@ export function countAgents(lists) {
 
 /**
  * The state the worker publishes. A read failure yields status "error" and no counts, so the
- * panel can say "unable to read" and never show 0.
+ * status bar can say "unable to read" and never show 0.
  * @param {{ working: number, waiting: number, capped: boolean } | null} counts null when unreadable
  * @param {number} updatedAt ms since the epoch
  */
@@ -115,10 +117,11 @@ export function makeState(counts, updatedAt) {
 
 /**
  * A reading older than TIMING.staleAfterMs is shown as unreadable: the worker may have stopped
- * reading (review M2). "loading" is not an error and stays loading.
+ * reading (review M2). So is one further than that in the future: the computer's clock was set back since, and
+ * the next read replaces it. "loading" is not an error and stays loading.
  */
 export function effectiveState(state, now) {
-  if (state.status === 'ok' && now - state.updatedAt > TIMING.staleAfterMs) {
+  if (state.status === 'ok' && Math.abs(now - state.updatedAt) > TIMING.staleAfterMs) {
     return { ...state, status: 'error' }
   }
   return state
@@ -225,7 +228,7 @@ export function createReader({ call, isLocal = isLocalRow, attempts = 2 }) {
   const stalls = { 'workspace.list': 0, 'agents.list': 0 }
 
   function slotsTaken() {
-    const now = Date.now()
+    const now = performance.now()
     for (const record of pendingCalls) {
       if (now - record.at >= TIMING.abandonAfterMs) pendingCalls.delete(record)
     }
@@ -233,8 +236,8 @@ export function createReader({ call, isLocal = isLocalRow, attempts = 2 }) {
   }
 
   function issue(method, params) {
-    if (Date.now() < backoffUntil || slotsTaken() >= TIMING.maxInFlight) throw BLOCKED
-    const record = { at: Date.now() }
+    if (performance.now() < backoffUntil || slotsTaken() >= TIMING.maxInFlight) throw BLOCKED
+    const record = { at: performance.now() }
     pendingCalls.add(record)
     let pending
     try {
@@ -255,8 +258,8 @@ export function createReader({ call, isLocal = isLocalRow, attempts = 2 }) {
       },
       (error) => {
         // Calls that time out together are one stall (review M1): only a timeout outside a backoff starts one.
-        if (error?.message === TIMEOUT_MESSAGE && Date.now() >= backoffUntil) {
-          backoffUntil = Date.now() + backoffMs
+        if (error?.message === TIMEOUT_MESSAGE && performance.now() >= backoffUntil) {
+          backoffUntil = performance.now() + backoffMs
           backoffMs = Math.min(backoffMs * 2, TIMING.backoffMaxMs)
           stalls[method] = (stalls[method] ?? 0) + 1
         }
@@ -317,7 +320,7 @@ export function createReader({ call, isLocal = isLocalRow, attempts = 2 }) {
     return null
   }
 
-  read.backoffLeftMs = () => Math.max(0, backoffUntil - Date.now())
+  read.backoffLeftMs = () => Math.max(0, backoffUntil - performance.now())
   return read
 }
 
@@ -358,61 +361,16 @@ export function createCoalescer(read, publish) {
   return { request }
 }
 
-/** Frame timing and travel per animation. `row` is the sprite sheet row (plan section 5). */
-export const ANIMATIONS = {
-  sleep: { row: 0, frames: 2, frameMs: 900, pxPerSec: 0 },
-  walk: { row: 1, frames: 4, frameMs: 220, pxPerSec: 22 },
-  trot: { row: 2, frames: 4, frameMs: 140, pxPerSec: 46 },
-  sprint: { row: 3, frames: 4, frameMs: 80, pxPerSec: 96 }
-}
-
-/** The "!" mark sits in sheet row 4, frame 0. */
-export const BANG_ROW = 4
-
-/**
- * Keeps the frame index when the speed changes, so the switch does not skip or repeat a frame.
- * The index is only wrapped into the new animation's frame count.
- */
-export function frameAfterSwitch(frame, nextAnimation) {
-  return ((frame % ANIMATIONS[nextAnimation].frames) + ANIMATIONS[nextAnimation].frames) % ANIMATIONS[nextAnimation].frames
-}
-
-/** Visible text for the panel, per locale. `n` is shown with "+" when the count is a minimum. */
-export const TEXT = {
-  en: {
-    title: 'Busy Pets',
-    working: (n, capped) => `${n}${capped ? '+' : ''} working`,
-    waiting: (n, capped) => `${n}${capped ? '+' : ''} waiting for you`,
-    error: 'unable to read',
-    loading: 'Loading…',
-    sleep: 'Sleeping',
-    walk: 'Walking',
-    trot: 'Trotting',
-    sprint: 'Sprinting',
-    note: 'Shows how busy your agents are, not how far along they are.'
-  },
-  'zh-TW': {
-    title: '忙碌小寵物',
-    working: (n, capped) => `${n}${capped ? '+' : ''} 個工作中`,
-    waiting: (n, capped) => `${n}${capped ? '+' : ''} 個等你`,
-    error: '無法讀取',
-    loading: '讀取中…',
-    sleep: '睡覺',
-    walk: '散步',
-    trot: '小跑',
-    sprint: '衝刺',
-    note: '表示 Agent 有多忙，不是完成進度。'
-  }
-}
-
 /** en for everything except Traditional Chinese (zh-TW, zh-Hant*, or plain zh). */
 export function pickLocale(tag) {
   const t = String(tag ?? '').toLowerCase()
   return t.startsWith('zh') ? 'zh-TW' : 'en'
 }
 
-/** The status bar cat: a track of TRACK_CELLS cells with one cat (U+1F408, one code point, no variation selector). */
-export const CAT = '\u{1F408}'
+/**
+ * The status bar pet: a track of TRACK_CELLS cells with the pet's emoji in one. The names below say "cat"
+ * because it was first; every pet uses them, with the same steps.
+ */
 export const TRACK_CELLS = 6
 
 /**
@@ -432,28 +390,28 @@ export function catStepMs(state, now) {
   return CAT_STEP_MS[state.animation] ?? null
 }
 
-/** The next cat cell. The cat faces left, so it moves right to left and wraps from the first cell to the last. */
-export function nextCatPosition(position) {
-  return (((position - 1) % TRACK_CELLS) + TRACK_CELLS) % TRACK_CELLS
+/** The next cell, the way the pet faces (`barStep`), wrapping at the ends. Both pets move right to left. */
+export function nextCatPosition(position, petId = DEFAULT_PET) {
+  return (((position + PETS[petId].barStep) % TRACK_CELLS) + TRACK_CELLS) % TRACK_CELLS
 }
 
-/** The track: the cat in cell `position`, "·" in the others. Exactly TRACK_CELLS cells, no spaces. */
-export function catTrack(position) {
+/** The track: the pet in cell `position`, "·" in the others. Exactly TRACK_CELLS cells, no spaces. */
+export function catTrack(position, petId = DEFAULT_PET) {
   const p = ((position % TRACK_CELLS) + TRACK_CELLS) % TRACK_CELLS
-  return '·'.repeat(p) + CAT + '·'.repeat(TRACK_CELLS - 1 - p)
+  return '·'.repeat(p) + PETS[petId].emoji + '·'.repeat(TRACK_CELLS - 1 - p)
 }
 
 /**
- * Status bar label. Loading and unreadable texts are plain. An ok reading shows the cat track (at
- * `position`) and the same counts as the panel, in the locale the panel reported. The plugin name is
+ * Status bar label. Loading and unreadable texts are plain. An ok reading shows the pet's track (at
+ * `position`) and the counts, in the computer's language. The plugin name is
  * not in it: the tooltip keeps it. "loading" says loading, not unreadable (review L2).
  */
-export function statusText(state, locale = 'en', position = 0) {
+export function statusText(state, locale = 'en', position = 0, petId = DEFAULT_PET) {
   const zh = locale === 'zh-TW'
   if (state.status === 'loading') return zh ? '忙碌小寵物：讀取中…' : 'Busy Pets: loading…'
   if (state.status !== 'ok') return zh ? '忙碌小寵物：無法讀取' : 'Busy Pets: unable to read'
   const plus = state.capped ? '+' : ''
-  const track = catTrack(position)
+  const track = catTrack(position, petId)
   if (zh) return `${track} ${state.working}${plus} 個工作中・${state.waiting}${plus} 個等你`
   return `${track} ${state.working}${plus} working · ${state.waiting}${plus} waiting`
 }

@@ -3,16 +3,18 @@
 // status bar text, end-to-end updates within 2 s (cached and previously inactive workspaces), event
 // ids that match the listed workspace (F1), the reconcile re-armed after a publish (F2), status
 // stale for 1 s (F3), the watchdog for stale readings (F4), the call budget, and cleanup: a worker
-// that leaves a timer running fails with a message, not a hang. The status bar cat: steps and stillness, frames
-// that change no reading, one frame in flight, failure and rate-limit pauses, late frames, position, deactivate.
+// that leaves a timer running fails with a message, not a hang. The status bar writer: steps and stillness, the
+// gap, one live call, failures and pauses, late answers, position, deactivate.
 import { assert, hostError, mockHost, mountWorker, test } from 'orca/testing'
 import * as main from './worker'
-import { CAT, CAT_STEP_MS, TIMING } from './busy-logic.js'
+import { CAT_STEP_MS, TIMING } from './busy-logic.js'
+import { DEFAULT_PET, PETS } from './pets.js'
 import { chat, createFleet, pane, type WorkspaceSpec } from './test-fixtures'
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
-type Payload = { status: string; working: number; waiting: number; animation: string; capped: boolean }
+const PET = PETS[DEFAULT_PET].emoji
+type Payload = { status: string; working: number; waiting: number; animation: string; capped: boolean; updatedAt: number | null }
 type Bar = { id: string; text: string; tone: string }
 
 // Timer leak check. Every setTimeout and setInterval is recorded while a test runs, so a worker
@@ -58,10 +60,13 @@ async function start(
   Object.assign(TIMING, timing)
   const before = new Set(live)
   const host = mockHost({ results: results as never })
+  const readings: Payload[] = []
+  const onReading = (state: Payload) => void readings.push(state)
   const worker = await mountWorker(
-    { default: (orca) => main.activateWith(orca, { systemLocale: system }), deactivate: main.deactivate },
+    { default: (orca) => main.activateWith(orca, { systemLocale: system, onReading }), deactivate: main.deactivate },
     { host }
   )
+  readingsOf.set(worker, readings)
   return {
     host,
     worker,
@@ -86,11 +91,13 @@ async function start(
   }
 }
 
-type Worker = { posts: readonly { event: string; payload?: unknown }[] }
-const lastPayload = (worker: Worker) => worker.posts.filter((p) => p.event === 'busy.changed').at(-1)?.payload as Payload | undefined
+type Worker = object
+/** Every reading each worker published, in order. */
+const readingsOf = new WeakMap<Worker, Payload[]>()
+const lastPayload = (worker: Worker) => readingsOf.get(worker)?.at(-1)
 const lastBar = (host: { callsOf(method: string): unknown[] }) => host.callsOf('statusBar.update').at(-1) as Bar
 
-/** Waits until the panel's latest reading matches. Fails with the last reading after `ms`. */
+/** Waits until the latest reading matches. Fails with the last reading after `ms`. */
 async function until(worker: Worker, ok: (p: Payload) => boolean, label: string, ms = 2000): Promise<number> {
   const started = Date.now()
   for (;;) {
@@ -116,7 +123,7 @@ const REMOTE: WorkspaceSpec = { raw: 'raw-ssh', identityKey: 'key-ssh', hostId: 
 const FOLDER: WorkspaceSpec = { raw: 'folder:bot-home', kind: 'folder', hostId: 'local' }
 const IDLE = (i: number): WorkspaceSpec => ({ raw: `raw-idle-${i}`, identityKey: `key-idle-${i}` })
 
-test('counts each local workspace from its own rows, excludes remote, publishes to the panel and status bar', async () => {
+test('counts each local workspace from its own rows, excludes remote, publishes to busy.state and the status bar', async () => {
   const fleet = createFleet([A, LEGACY, REMOTE], { 'raw-a': 'working', 'raw-legacy': 'permission', 'raw-ssh': 'working' })
   fleet.setAgents('raw-a', [pane('a1', 'working'), pane('a2', 'blocked')])
   fleet.setAgents('raw-legacy', [pane('b1', 'working')])
@@ -134,7 +141,7 @@ test('counts each local workspace from its own rows, excludes remote, publishes 
     )
     const bar = lastBar(s.host)
     assert.equal(bar.id, 'busy')
-    assert.equal(bar.text, '🐈····· 2 working · 1 waiting')
+    assert.equal(bar.text, '🐋····· 2 working · 1 waiting')
     assert.equal(bar.tone, 'warning')
     assert.deepEqual(s.worker.refusals, [])
   } finally {
@@ -293,11 +300,11 @@ test('a workspace removed event triggers a fresh reading', async () => {
   const s = await start(fleet.results, { activeReconcileMs: 60_000, idleReconcileMs: 60_000 })
   try {
     await firstReading(s.worker)
-    const before = s.worker.posts.length
+    const before = readingsOf.get(s.worker)!.length
     fleet.setAgents('raw-a', [chat('blocked')])
     await s.worker.emit('workspace.removed', fleet.removedFor('raw-a') as never)
     await until(s.worker, (p) => p.waiting === 1, 'removed event causes a read')
-    assert.ok(s.worker.posts.slice(before).some((p) => p.event === 'busy.changed'))
+    assert.ok(readingsOf.get(s.worker)!.length > before)
   } finally {
     await s.close()
   }
@@ -309,7 +316,7 @@ test('a continuous stream of events still updates within the bounded wait, not o
   const s = await start(fleet.results, { activeReconcileMs: 60_000, idleReconcileMs: 60_000 })
   try {
     await firstReading(s.worker)
-    const before = s.worker.posts.length
+    const before = readingsOf.get(s.worker)!.length
     const started = Date.now()
     // An event every 60 ms for 2.4 s: the 200 ms quiet period never comes, so only the
     // bounded wait (1 s) can trigger reads.
@@ -317,7 +324,7 @@ test('a continuous stream of events still updates within the bounded wait, not o
       await s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'working') as never)
       await wait(60)
     }
-    const posts = s.worker.posts.slice(before).filter((p) => p.event === 'busy.changed')
+    const posts = readingsOf.get(s.worker)!.slice(before)
     assert.ok(posts.length >= 2, `expected at least 2 updates during the burst, got ${posts.length}`)
   } finally {
     await s.close()
@@ -353,22 +360,7 @@ test('a capped workspace (50 rows) publishes capped counts and "50+" text', asyn
     const last = lastPayload(s.worker)!
     assert.equal(last.capped, true)
     assert.equal(last.working, 50)
-    assert.equal(lastBar(s.host).text, '🐈····· 50+ working · 0+ waiting')
-  } finally {
-    await s.close()
-  }
-})
-
-test('the panel locale changes the status bar text', async () => {
-  const fleet = createFleet([LEGACY], { 'raw-legacy': 'permission' })
-  fleet.setAgents('raw-legacy', [pane('t1', 'blocked')])
-  const s = await start(fleet.results)
-  try {
-    await firstReading(s.worker)
-    assert.equal(lastBar(s.host).text, '🐈····· 0 working · 1 waiting')
-    await s.worker.request('busy.locale', { locale: 'zh-TW' })
-    await wait(300) // the writer keeps the 250 ms gap after the previous call
-    assert.equal(lastBar(s.host).text, '🐈····· 0 個工作中・1 個等你')
+    assert.equal(lastBar(s.host).text, '🐋····· 50+ working · 0+ waiting')
   } finally {
     await s.close()
   }
@@ -445,33 +437,27 @@ test('events 300 ms apart cause about one read per minimum gap, not one per even
 
 // Start language (the worker reads the computer's language itself; no storage, no permission).
 // The zh-TW text for a 'blocked' agent in one workspace: 0 working, 1 waiting.
-const ZH_BLOCKED = '🐈····· 0 個工作中・1 個等你'
-const EN_BLOCKED = '🐈····· 0 working · 1 waiting'
+const ZH_BLOCKED = '🐋····· 0 個工作中・1 個等你'
+const EN_BLOCKED = '🐋····· 0 working · 1 waiting'
 
-async function firstTextWithSystem(system: () => string, panelLocale?: string) {
+async function firstTextWithSystem(system: () => string) {
   const fleet = createFleet([LEGACY], { 'raw-legacy': 'permission' })
   fleet.setAgents('raw-legacy', [pane('t1', 'blocked')])
   const s = await start(fleet.results, {}, system)
   try {
     await firstReading(s.worker)
-    const first = lastBar(s.host).text
-    if (panelLocale !== undefined) {
-      await s.worker.request('busy.locale', { locale: panelLocale })
-      await wait(300) // the writer keeps the 250 ms gap after the previous call
-      return { first, after: lastBar(s.host).text }
-    }
-    return { first, after: first }
+    return { first: lastBar(s.host).text }
   } finally {
     await s.close()
   }
 }
 
-test('restart with a zh-TW computer: the first status bar text is Chinese, with no panel open', async () => {
+test('restart with a zh-TW computer: the first status bar text is Chinese', async () => {
   const { first } = await firstTextWithSystem(() => 'zh-TW')
   assert.equal(first, ZH_BLOCKED)
 })
 
-test('restart with an en-US computer: the first status bar text is English, with no panel open', async () => {
+test('restart with an en-US computer: the first status bar text is English', async () => {
   const { first } = await firstTextWithSystem(() => 'en-US')
   assert.equal(first, EN_BLOCKED)
 })
@@ -488,15 +474,6 @@ test('a locale that throws or is empty starts in English and still counts', asyn
   assert.equal(throws.first, EN_BLOCKED)
   const empty = await firstTextWithSystem(() => '')
   assert.equal(empty.first, EN_BLOCKED)
-})
-
-test('the panel locale overrides the computer locale in both directions', async () => {
-  const zhThenEn = await firstTextWithSystem(() => 'zh-TW', 'en-US')
-  assert.equal(zhThenEn.first, ZH_BLOCKED)
-  assert.equal(zhThenEn.after, EN_BLOCKED)
-  const enThenZh = await firstTextWithSystem(() => 'en-US', 'zh-TW')
-  assert.equal(enThenZh.first, EN_BLOCKED)
-  assert.equal(enThenZh.after, ZH_BLOCKED)
 })
 
 // The status bar writer (worker.ts). Every statusBar.update carries the complete newest state: id, text with
@@ -553,8 +530,8 @@ async function recordDelays<T>(fn: () => Promise<T>): Promise<{ result: T; delay
   }
 }
 const catDelays = (delays: number[]) => delays.filter((ms) => CAT_DELAYS.includes(ms))
-const trackIndex = (text: string) => [...text].indexOf(CAT)
-const textsWithCat = (log: BarCall[]) => log.map((c) => c.params.text).filter((text) => text.includes(CAT))
+const trackIndex = (text: string) => [...text].indexOf(PET)
+const textsWithCat = (log: BarCall[]) => log.map((c) => c.params.text).filter((text) => text.includes(PET))
 const lastAccepted = (accepted: string[]) => accepted.at(-1) ?? ''
 
 /** A fleet with `n` working pane agents in workspace A. */
@@ -690,7 +667,7 @@ test('a host that never answers for a long run, then recovers: bounded calls, th
     recovered = true
     await wait(1200)
     assert.ok(lastAccepted(accepted).endsWith('6 working · 0 waiting'), `newest text after recovery: ${lastAccepted(accepted)}`)
-    const cells = accepted.filter((t) => t.includes(CAT)).map(trackIndex)
+    const cells = accepted.filter((t) => t.includes(PET)).map(trackIndex)
     assert.ok(new Set(cells).size >= 2, 'the cat moves again after recovery')
   } finally {
     releaseHung()
@@ -823,14 +800,9 @@ test('counts changing during a live call and during a pause end on the newest st
   }
 })
 
-test('a language change and an error during a pause are shown once the pause ends', async () => {
+test('an error during a pause is shown once the pause ends', async () => {
   const fleet = working(1)
-  const accepted: string[] = []
-  const bar = barLog((params, index) => {
-    if (index === 0) return reject('synthetic: first call fails')
-    accepted.push(params.text)
-    return { ok: true }
-  })
+  const bar = barLog((_, index) => (index === 0 ? reject('synthetic: first call fails') : { ok: true }))
   let failing = false
   const s = await start(
     {
@@ -841,19 +813,20 @@ test('a language change and an error during a pause are shown once the pause end
       },
       'statusBar.update': bar.fn
     },
-    { ...quiet, minReadGapMs: 50, statusPauseMinMs: 500, statusBackoffBaseMs: 500 }
+    { ...quiet, minReadGapMs: 50, statusPauseMinMs: 1500 },
+    () => 'zh-TW'
   )
   try {
     await firstReading(s.worker)
-    await wait(100) // in the pause after the failed call
-    await s.worker.request('busy.locale', { locale: 'zh-TW' })
-    await wait(700)
-    assert.ok(lastAccepted(accepted).includes('個工作中'), `zh after the pause: ${lastAccepted(accepted)}`)
     failing = true
-    void s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'working') as never)
-    await until(s.worker, (p) => p.status === 'error', 'the read fails')
-    await wait(400) // the error is sent at the end of the 250 ms gap
-    assert.equal(lastAccepted(accepted), '忙碌小寵物：無法讀取', `error after the pause: ${lastAccepted(accepted)}`)
+    await s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'working') as never)
+    await until(s.worker, (p) => p.status === 'error', 'the read fails', 1200)
+    await wait(20)
+    assert.equal(bar.log.length, 1, 'still pausing: nothing is sent')
+    await wait(1600)
+    assert.equal(bar.log.length, 2)
+    assert.equal(bar.log[1].params.text, '忙碌小寵物：無法讀取')
+    assert.equal(bar.log[1].params.tone, 'danger')
   } finally {
     await s.close()
   }
@@ -1008,3 +981,135 @@ test('deactivate stops the cat: no step after it', async () => {
   await wait(600)
   assert.equal(bar.log.length, calls, 'no status bar call after deactivate')
 })
+
+// The computer's clock set back or forward by an hour while the worker runs. Gaps, pauses and due times are on
+// performance.now(), so only a reading's age notices, and the next read puts that right.
+const HOUR = 3_600_000
+const SHIFTS = [['back', -HOUR], ['forward', HOUR]] as const
+const realNow = Date.now
+/** Moves Date.now by `ms` from here on. Undo with `Date.now = realNow`, always, in a finally. */
+const setClock = (ms: number) => void (Date.now = () => realNow() + ms)
+
+for (const [label, shift] of SHIFTS) {
+  test(`clock ${label} an hour: a press still shows within the gap, and a pause keeps its length`, async () => {
+    const fleet = createFleet([A], { 'raw-a': 'active' })
+    fleet.setAgents('raw-a', [pane('a1', 'blocked')])
+    const bar = barLog((_, index) => (index === 1 ? reject('synthetic: second call fails') : { ok: true }))
+    const s = await start({ ...fleet.results, 'statusBar.update': bar.fn }, quiet)
+    try {
+      await firstReading(s.worker)
+      await wait(20)
+      setClock(shift)
+      await s.worker.command('busy.switchPet')
+      await wait(300)
+      assert.equal(bar.log.length, 2, 'the press was sent')
+      assert.ok(gaps(bar.log.map((c) => c.t))[0] >= 249, 'and kept the gap')
+      Date.now = realNow // the failed call has started a 1 s pause; move the clock during it
+      setClock(shift * 2)
+      await s.worker.command('busy.switchPet')
+      await wait(500)
+      assert.equal(bar.log.length, 2, 'still pausing')
+      await wait(600)
+      assert.equal(bar.log.length, 3, 'sent when the pause ends')
+    } finally {
+      Date.now = realNow
+      await s.close()
+    }
+  })
+
+  test(`clock ${label} an hour: the pet goes on at its speed after the next read`, async () => {
+    const fleet = working(6)
+    const bar = barLog()
+    const s = await start({ ...fleet.results, 'statusBar.update': bar.fn }, { ...quiet, activeReconcileMs: 200 })
+    try {
+      await firstReading(s.worker)
+      setClock(shift)
+      await wait(500)
+      const from = bar.log.length
+      await wait(1100)
+      const steps = bar.log.slice(from)
+      assert.ok(steps.length >= 3 && steps.length <= 5, `steps in 1.1 s: ${steps.length}`)
+      for (const gap of gaps(steps.map((c) => c.t))) assert.ok(gap >= 249, `gap ${gap.toFixed(1)} ms`)
+    } finally {
+      Date.now = realNow
+      await s.close()
+    }
+  })
+
+  test(`clock ${label} an hour: an event is read once the 1 s read gap ends, not earlier or an hour later`, async () => {
+    const fleet = working(1)
+    const reads: number[] = []
+    const list = (params: unknown) => (reads.push(performance.now()), fleet.results['workspace.list'](params))
+    const s = await start({ ...fleet.results, 'workspace.list': list }, quiet)
+    try {
+      await firstReading(s.worker)
+      setClock(shift)
+      fleet.setAgents('raw-a', [pane('a1', 'working'), pane('a2', 'working')])
+      await s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'working') as never)
+      await wait(1300)
+      assert.equal(lastPayload(s.worker)!.working, 2, 'the event was read')
+      const gap = reads[1] - reads[0]
+      assert.ok(gap >= 990 && gap <= 1300, `read gap ${gap.toFixed(0)} ms`)
+    } finally {
+      Date.now = realNow
+      await s.close()
+    }
+  })
+
+  test(`clock ${label} an hour during a burst: the bounded wait still ends it, at its own time`, async () => {
+    const fleet = working(1)
+    const reads: number[] = []
+    const list = (params: unknown) => (reads.push(performance.now()), fleet.results['workspace.list'](params))
+    const s = await start({ ...fleet.results, 'workspace.list': list }, { ...quiet, minReadGapMs: 20 })
+    try {
+      await firstReading(s.worker)
+      const began = performance.now()
+      for (let i = 0; performance.now() - began < 1500; i++) {
+        if (i === 2) setClock(shift)
+        await s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'working') as never)
+        await wait(50)
+      }
+      assert.ok(reads.length >= 2, 'a read during the burst')
+      const waited = reads[1] - began
+      assert.ok(waited >= TIMING.maxWaitMs - 20 && waited <= TIMING.maxWaitMs + 300, `read after ${waited.toFixed(0)} ms`)
+    } finally {
+      Date.now = realNow
+      await s.close()
+    }
+  })
+
+  test(`clock ${label} an hour: a shorter re-read delay still replaces the longer one`, async () => {
+    const fleet = createFleet([A], { 'raw-a': 'active' })
+    const s = await start(fleet.results, { ...quiet, minReadGapMs: 20, activeReconcileMs: 300 })
+    try {
+      await firstReading(s.worker) // idle: the next full read is 60 s away
+      await wait(20)
+      setClock(shift)
+      fleet.setAgents('raw-a', [pane('a1', 'working')])
+      await s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'working') as never)
+      await until(s.worker, (p) => p.working === 1, 'the event is read', 1000)
+      fleet.setAgents('raw-a', []) // no event for this
+      await until(s.worker, (p) => p.working === 0, 'the timed re-read corrects it', 1000)
+    } finally {
+      Date.now = realNow
+      await s.close()
+    }
+  })
+
+  test(`clock ${label} an hour: an old reading becomes "unable to read", and the next read puts it right`, async () => {
+    const fleet = working(1)
+    const s = await start(fleet.results, { ...quiet, minReadGapMs: 20, watchdogMs: 50 })
+    try {
+      await firstReading(s.worker)
+      setClock(shift)
+      await until(s.worker, (p) => p.status === 'error', 'the reading no longer counts as fresh', 500)
+      await s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'working') as never)
+      await until(s.worker, (p) => p.status === 'ok' && p.working === 1, 'the next read', 1000)
+      await wait(200)
+      assert.equal(lastPayload(s.worker)!.status, 'ok', 'and it stays right')
+    } finally {
+      Date.now = realNow
+      await s.close()
+    }
+  })
+}

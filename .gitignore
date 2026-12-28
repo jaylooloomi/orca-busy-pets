@@ -2,15 +2,3 @@ node_modules/
 .orca/
 .panel-test/
 dist/
-
-# Screenshots: only the few used in the README are committed. `node test/panel-checks.mjs --shots`
-# writes all of them locally.
-screenshots/*
-!screenshots/panel-sleep-light-900.png
-!screenshots/panel-walk-dark-320.png
-!screenshots/panel-trot-light-900.png
-!screenshots/panel-sprint-light-320.png
-!screenshots/panel-waiting-dark-320.png
-!screenshots/panel-error-light-320.png
-!screenshots/panel-zh-trot-light-900.png
-!screenshots/panel-zh-waiting-dark-320.png

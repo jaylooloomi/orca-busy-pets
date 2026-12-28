@@ -8,6 +8,7 @@ import {
   catStepMs,
   createCoalescer,
   createReader,
+  effectiveState,
   isLocalRow,
   makeState,
   nextCatPosition,
@@ -18,14 +19,16 @@ import {
   withTimeout,
   writerPauseFor
 } from './busy-logic.js'
+import { DEFAULT_PET, nextPet } from './pets.js'
 
 const STATUS_BAR_ID = 'busy'
-const TOOLTIP = 'Busy Pets: how busy your agents are on this computer / 這台電腦上 Agent 的忙碌程度'
+const SWITCH_PET_COMMAND = 'busy.switchPet'
+const TOOLTIP = 'Busy Pets: how busy your agents are on this computer. Press to switch pet. / 這台電腦上 Agent 的忙碌程度。按一下換動物。'
 
 /** One statusBar.update call the writer made, and the state version it carried. */
 type WriterCall = { version: number; timedOut: boolean; done: boolean }
 
-// Public state: counts and a status only. The panel gets this through `busy.state` and `busy.changed`.
+// Counts and a status only. `busy.state` answers this and the pet.
 export type BusyState = {
   status: 'loading' | 'ok' | 'error'
   working: number
@@ -51,6 +54,8 @@ function eventWorkspaceId(payload: unknown): string | null {
 export type WorkerDeps = {
   /** The computer's language tag. Injected by tests; Orca uses the system locale. */
   systemLocale?: () => string
+  /** Told of every published reading. For tests; Orca passes nothing. */
+  onReading?: (state: BusyState) => void
 }
 
 /**
@@ -81,10 +86,13 @@ export default function activate(orca: OrcaWorkerApi): void {
 
 export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
   let state: BusyState = { status: 'loading', working: 0, waiting: 0, capped: false, animation: 'sleep', updatedAt: null }
-  // Starts from the computer's language, so the first status bar text is not English by default.
-  // The panel's reported locale wins from then on (busy.locale), in either direction.
-  let locale = startLocale(deps.systemLocale ?? readSystemLocale)
+  // The computer's language. Orca tells a worker nothing about its own language setting.
+  const locale = startLocale(deps.systemLocale ?? readSystemLocale)
+  // Kept in memory only: a new worker starts with the default pet again.
+  let pet: string = DEFAULT_PET
   let stopped = false
+  // Every gap, pause and due time below is on performance.now(), which a change of the computer's clock does
+  // not move. Only a reading's `updatedAt`, and its age, are on Date.now().
   let debounce: ReturnType<typeof setTimeout> | null = null
   let firstUnreadAt: number | null = null
   let reconcileTimer: ReturnType<typeof setTimeout> | null = null
@@ -93,21 +101,21 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
   // Event ids (or "everything") collected during one burst, read once when the burst settles.
   let burst: { all: boolean; ids: Set<string> } = { all: false, ids: new Set() }
   // When the last read started. A new event read waits for the minimum gap after it (review item 2).
-  let lastReadAt = 0
+  let lastReadAt = -Infinity
   // The status bar: ONE writer. Every statusBar.update carries the complete newest state, read at the moment
   // it is sent: id, text (with the cat's position), tone, and the tooltip until one send has been accepted.
   // At most one call is live at a time, and calls are at least TIMING.statusGapMs apart. A count, error or
-  // language change marks the state dirty and asks for a send. A cat step sends on its tick, or is skipped
-  // when a call is live, the writer is pausing, or the gap has not passed (the position then stays).
+  // pet change marks the state dirty and asks for a send. A cat step sends on its tick, or is skipped
+  // when a call is live or the writer is pausing (the position then stays). Within the gap it waits for its end.
   // A failed or timed-out call stays dirty and waits a pause (busy-logic.js writerPauseFor). A call given up
   // on is no longer live; if it answers later, it marks the state dirty only when the counts, error or
-  // language changed since it was sent, so late answers do not chain.
+  // pet changed since it was sent, so late answers do not chain.
   let catPos = 0
-  // Bumps on every count, error or language change (not on a cat step, which is a position only).
+  // Bumps on every count, error or pet change (not on a cat step, which is a position only).
   let version = 0
   let dirty = false
   let live = false
-  let lastStart = 0
+  let lastStart = -Infinity
   let pauseUntil = 0
   let backoffMs = TIMING.statusBackoffBaseMs
   let tooltipAccepted = false
@@ -122,7 +130,7 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
   })
   const coalescer = createCoalescer(
     (request) => {
-      lastReadAt = Date.now()
+      lastReadAt = performance.now()
       return reader(request)
     },
     (counts) => {
@@ -134,7 +142,7 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
     // Only a change the bar shows asks for a send: a reading that leaves the bar's text and tone as they are sends nothing.
     const barBefore = barLine(state)
     state = next
-    orca.panels.post('busy.changed', next)
+    deps.onReading?.(next)
     if (barLine(next) !== barBefore) statusChanged()
     syncCat()
     // Whatever this reading says about the speed, the next full read follows it. A reading that
@@ -144,9 +152,9 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
   }
 
   /** What the bar shows apart from the cat's position: its text at position 0, and its tone. */
-  const barLine = (s: BusyState): string => `${statusText(s, locale, 0)}\u0000${toneFor(s)}`
+  const barLine = (s: BusyState): string => `${statusText(s, locale, 0, pet)}\u0000${toneFor(s)}`
 
-  /** The newest state changed: a count, error or language change. Marks dirty and asks for a send. */
+  /** The newest state changed: a count, error or pet change. Marks dirty and asks for a send. */
   function statusChanged(): void {
     version += 1
     dirty = true
@@ -155,8 +163,8 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
 
   /** Asks for a send now, or at the end of the gap, or leaves it to the live call or the pause. */
   function requestSend(): void {
-    if (live || Date.now() < pauseUntil) return
-    armWriter(Math.max(Date.now(), lastStart + TIMING.statusGapMs))
+    if (live || performance.now() < pauseUntil) return
+    armWriter(Math.max(performance.now(), lastStart + TIMING.statusGapMs))
   }
 
   /** One writer timer. A new due time replaces the pending one only when it is earlier. */
@@ -164,13 +172,13 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
     if (writerTimer !== null && writerDueAt <= at) return
     if (writerTimer !== null) clearTimeout(writerTimer)
     writerDueAt = at
-    writerTimer = setTimeout(writerFire, Math.max(0, at - Date.now()))
+    writerTimer = setTimeout(writerFire, Math.max(0, at - performance.now()))
   }
 
   function writerFire(): void {
     writerTimer = null
     if (stopped || !dirty || live) return // a settle asks again when a call ends
-    const now = Date.now()
+    const now = performance.now()
     if (now < pauseUntil) return armWriter(pauseUntil)
     if (now < lastStart + TIMING.statusGapMs) return armWriter(lastStart + TIMING.statusGapMs)
     sendNow()
@@ -181,11 +189,11 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
     if (stopped || live) return
     dirty = false
     live = true
-    lastStart = Date.now()
+    lastStart = performance.now()
     const call: WriterCall = { version, timedOut: false, done: false }
     const params = {
       id: STATUS_BAR_ID,
-      text: statusText(state, locale, catPos),
+      text: statusText(state, locale, catPos, pet),
       tone: toneFor(state),
       ...(tooltipAccepted ? {} : { tooltip: TOOLTIP })
     }
@@ -233,7 +241,7 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
     dirty = true
     const { pauseMs, backoffMs: next } = writerPauseFor(error, backoffMs)
     backoffMs = next
-    pauseUntil = Date.now() + pauseMs
+    pauseUntil = performance.now() + pauseMs
     armWriter(pauseUntil)
   }
 
@@ -266,8 +274,8 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
     stepTimer = null
     stepMs = null
     if (stopped) return
-    const now = Date.now()
-    const step = catStepMs(state, now)
+    const now = performance.now()
+    const step = catStepMs(state, Date.now())
     // Still (loading, unreadable, stale, asleep or nobody working): no step and no timer.
     if (step === null) return
     // A live call or a pause skips this step: the position stays and nothing queues.
@@ -275,7 +283,7 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
     // Within the gap after the last call the step waits for the gap to end (it is not skipped).
     const gapLeft = lastStart + TIMING.statusGapMs - now
     if (gapLeft > 0) return setStepTimer(gapLeft, step)
-    catPos = nextCatPosition(catPos)
+    catPos = nextCatPosition(catPos, pet)
     sendNow()
     armStep(step)
   }
@@ -287,7 +295,7 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
     if (stopped) return
     if (scope.all) burst.all = true
     for (const id of scope.ids ?? []) burst.ids.add(id)
-    const now = Date.now()
+    const now = performance.now()
     if (firstUnreadAt === null) firstUnreadAt = now
     if (debounce) clearTimeout(debounce)
     const wait = Math.max(0, Math.min(TIMING.debounceMs, firstUnreadAt + TIMING.maxWaitMs - now))
@@ -297,7 +305,7 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
   function fire(): void {
     debounce = null
     if (stopped) return
-    const gapLeft = lastReadAt + TIMING.minReadGapMs - Date.now()
+    const gapLeft = lastReadAt + TIMING.minReadGapMs - performance.now()
     if (gapLeft > 0) {
       // Keep the burst (and the first-unread time) until the gap has passed.
       debounce = setTimeout(fire, gapLeft)
@@ -313,7 +321,7 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
   // One timer at a time. A new delay replaces the pending one only when it is earlier.
   function armReconcile(delay: number): void {
     if (stopped) return
-    const dueAt = Date.now() + delay
+    const dueAt = performance.now() + delay
     if (reconcileTimer !== null && reconcileDueAt <= dueAt) return
     if (reconcileTimer !== null) clearTimeout(reconcileTimer)
     reconcileDueAt = dueAt
@@ -323,17 +331,15 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
     }, delay)
   }
 
-  orca.panels.handle('busy.state', async () => state)
-  orca.panels.handle('busy.locale', async (input) => {
-    const next = pickLocale((input as { locale?: string } | null)?.locale)
-    if (next !== locale) {
-      locale = next
-      statusChanged()
-    }
-    return { locale }
-  })
+  // No panel asks this: `orca plugin dev request . busy.state` does, to check the counts from the command line.
+  orca.panels.handle('busy.state', async () => ({ ...state, pet }))
 
   const subscriptions = [
+    // Pressing the status bar item. The writer sends the new text; nothing is read, and the pet keeps its place.
+    orca.commands.register(SWITCH_PET_COMMAND, () => {
+      pet = nextPet(pet)
+      statusChanged()
+    }),
     orca.events.on('agent.status.changed', (payload) => {
       const id = eventWorkspaceId(payload)
       // Only that workspace's agents need reading again; without an id, read everything.
@@ -347,7 +353,7 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
   // staleAfterMs into "unable to read" even when no read has happened since (review F4). It cannot
   // help when the worker itself has stopped: then nothing runs and the bar keeps its last text.
   watchdog = setInterval(() => {
-    if (!stopped && state.status === 'ok' && Date.now() - (state.updatedAt ?? 0) > TIMING.staleAfterMs) {
+    if (!stopped && state.status === 'ok' && effectiveState(state, Date.now()).status !== 'ok') {
       publish(makeState(null, Date.now()))
     }
   }, TIMING.watchdogMs)
