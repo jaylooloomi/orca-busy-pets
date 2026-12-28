@@ -38,6 +38,7 @@ Only run the `--approve` line with the fingerprint Orca printed, after the owner
 | Limit: closed pane (README "Limits") | Close one working agent's pane. Start a stopwatch. | The count drops within 5 s while anything is counted. Record the time. If it takes longer, record it; it is a limit, not a fail. |
 | Limit: status bar language | Start Orca with Traditional Chinese, and look at the status bar before opening the panel. | English until the panel opens, then Traditional Chinese. "loading" is neutral, not red. |
 | Stale reading (review M2) | Not forced live. If the status bar stops changing for more than a minute while agents change, note it. | The panel shows "unable to read" after 60 s with no update. Not verified live if it cannot be forced. |
+| Counts beside Orca's states (read-only, no load needed) | Run `node tools/compare-with-orca.mjs --runs 3` while agents are working. It reads `orca worktree ps --json` and prints only counts. | Plugin working and waiting match the visible workspaces' agent states in each run. Chat agents with no terminal are included. |
 | Limit: blank panel (README "Limits") | Only if the owner has turned off `experimentalPluginIsolatedFrames`. Do not change that setting for this test. | Recorded as a known limit; no change to the owner's settings. |
 
 ## 3. Unload

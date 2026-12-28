@@ -44,7 +44,7 @@ export function animationFor(working) {
  *   "done" and unknown states are not counted. An agent that shows up twice is counted once.
  *   `capped` is true when a workspace returned the full cap, so the real total may be higher.
  *   Done rows fill that cap too: agents.list cannot filter by state, so a full list of done rows
- *   could hide a live one. Workspaces without live terminals are never read, so they never cap.
+ *   could hide a live one. Workspaces Orca reports as "inactive" are never read, so they never cap.
  */
 export function countAgents(lists) {
   const seen = new Set()
@@ -137,9 +137,9 @@ const UNREADABLE = Symbol('unreadable')
 
 /**
  * Makes the reader. One read is:
- *   1. one `workspace.list({ includeStatus: true })`: every local workspace with its live terminal
- *      count (`status.terminalCount`, from Orca's `worktree.ps`);
- *   2. `agents.list` only for workspaces with a live terminal, at most READ_CONCURRENCY at once,
+ *   1. one `workspace.list({ includeStatus: true })`: every local workspace with Orca's status for it
+ *      (`status.state`, from `worktree.ps`);
+ *   2. `agents.list` only for workspaces whose status is not "inactive", at most READ_CONCURRENCY at once,
  *      and only the ones asked for: all of them on a full read, or the changed ones after an event
  *      (`dirty` ids). Other workspaces keep their last answer from the cache.
  * A workspace removed between the two lists makes `agents.list` fail; the read is then repeated
@@ -167,8 +167,11 @@ export function createReader({ call, isLocal, attempts = 2 }) {
     const candidates = local.filter((ws) => {
       // No status at all (host before 1.7): every local workspace must be read.
       if (!hasStatus) return true
-      if (ws.status) return ws.status.terminalCount > 0
-      // Orca gave no status for this row. It has no live terminal unless the status list was cut short.
+      // Orca's own status for the row (worktree.ps). "inactive" means no working, waiting or active
+      // agent by Orca's rules (plugin-host-workspace-list.ts: state = row.status). Chat agents have no
+      // terminal, so a live-terminal count is not a usable gate; every other state is read.
+      if (ws.status) return ws.status.state !== 'inactive'
+      // No status for this row: read it only when the status list was cut short.
       return listed.statusTruncated === true
     })
     const ids = new Set(candidates.map((ws) => ws.id))

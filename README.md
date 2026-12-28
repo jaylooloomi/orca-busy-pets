@@ -45,16 +45,17 @@ These are facts about what Orca's plugin API gives a plugin. They are not bugs t
   before the agent has confirmed itself. Orca leaves such rows out of the events it sends plugins
   (`restoredUnconfirmed`), but `agents.list` has no such flag, and no other field tells them apart. The
   plugin does not guess with a timeout, since that would also drop real agents. It only skips workspaces
-  with no live terminal, so most restored rows are not read. A restored row in a workspace that does have
-  a live terminal can still be counted until its agent reports. Expect a count that is too high for a
-  while after a restart.
+  Orca reports as "inactive". Orca's own status ignores restored and stale rows (`isAgentStatusFresh`), so
+  an inactive workspace shows no working or waiting agent in Orca either. A restored row in a workspace
+  Orca shows as active or working can still be counted until its agent reports. Expect a count that is
+  too high for a while after a restart.
 - **Closed panes.** Orca sends no event when a pane closes, and the plugin cannot see Orca's internal
   signal for it. A closed agent stays counted until the next re-read: within 5 s while anything is
   counted, within 30 s when nothing is.
 - **The 50 row cap.** `agents.list` returns at most 50 rows per workspace and does not say when it cut.
-  A workspace with a live terminal that returns 50 rows shows "50+". Done rows fill that cap too, since
-  `agents.list` cannot filter by state, so "50+" can appear when only done rows were returned. A
-  workspace with no live terminal is never read, so it never shows "50+".
+  A workspace Orca does not report as inactive that returns 50 rows shows "50+". Done rows fill that cap
+  too, since `agents.list` cannot filter by state, so "50+" can appear when only done rows were returned.
+  A workspace Orca reports as inactive is never read, so it never shows "50+".
 - **Status bar language.** The worker cannot read Orca's locale. The status bar says English until the
   panel opens and reports its locale. Loading shows "Busy Pets: loading…", which is neutral, not an error.
 - **Remote and folder-less agents.** Agents on other hosts are not counted. Agents in a workspace that
@@ -67,8 +68,9 @@ These are facts about what Orca's plugin API gives a plugin. They are not bugs t
 
 ## How much it asks Orca
 
-- Each read makes one `workspace.list` call with `includeStatus`. That call says how many live terminals
-  each workspace has. Only workspaces with a live terminal get an `agents.list` call. At most 4 run at once.
+- Each read makes one `workspace.list` call with `includeStatus`. That call gives each workspace Orca's
+  status. Only workspaces that are not "inactive" get an `agents.list` call. Chat agents have no terminal,
+  so the status is the gate, not the terminal count. At most 4 run at once.
 - A change event re-reads only the workspace it names. A full re-read runs every 5 s while anything is
   counted, and every 30 s when nothing is.
 - Every host call has a 4 s timeout. If a read still fails, the panel shows "unable to read". A reading
@@ -112,7 +114,8 @@ Layout:
 
 Simulated only so far. Live checks are listed in [docs/live-test.md](docs/live-test.md).
 
-- `orca plugin test`: 48 tests. Counting, speed thresholds 0/1/2/3/5/6, read failure and one retry,
+- `orca plugin test`: 51 tests. Chat agents with no terminal counted (working, blocked, waiting), an
+  inactive workspace never read, counting, speed thresholds 0/1/2/3/5/6, read failure and one retry,
   truncated list, 50-row cap (done rows included), remote workspaces excluded, each workspace counted
   from its own rows, a continuous event stream still updating within the bounded wait, update within
   2 s, workspace events and the reconcile timer re-reading, a request made during a read not lost,
@@ -132,6 +135,9 @@ Simulated only so far. Live checks are listed in [docs/live-test.md](docs/live-t
 
   The measured window includes the first read, so the idle case shows 3 calls in 65 s. An event burst
   adds one list and one read for the workspace it names.
+- Read-only comparison with Orca's own agent states (`tools/compare-with-orca.mjs`, see
+  `docs/compare-with-orca.md`): 5 of 5 live runs agreed on working and waiting counts, with counts only.
+  It checks the counting, not the plugin's host calls.
 
 ## Traditional Chinese
 
@@ -174,16 +180,16 @@ Agent 越忙，小貓跑越快。這是 Orca 的外掛：側邊面板裡有一�
 
 以下是 Orca 外掛 API 給外掛的資訊本身的限制，外掛無法單獨修正。
 
-- **重啟後還原的 Agent。** Orca 重啟後，從磁碟還原的 Agent 列可能在 Agent 本身確認前就出現在 `agents.list`。Orca 不會把這類列送給外掛的事件，但 `agents.list` 沒有對應的旗標，也沒有其他欄位可分辨。外掛不用逾時猜測，因為那也會漏掉真正的 Agent。外掛只跳過沒有存活終端機的工作區，所以大部分還原列不會被讀到；有存活終端機的工作區裡，還原列在 Agent 回報前仍可能被計入。重啟後一段時間內，數字可能偏高。
+- **重啟後還原的 Agent。** Orca 重啟後，從磁碟還原的 Agent 列可能在 Agent 本身確認前就出現在 `agents.list`。Orca 不會把這類列送給外掛的事件，但 `agents.list` 沒有對應的旗標，也沒有其他欄位可分辨。外掛不用逾時猜測，因為那也會漏掉真正的 Agent。Orca 自己的狀態不計入還原或過期的列（`isAgentStatusFresh`），所以外掛只跳過 Orca 顯示為「inactive」的工作區，那裡 Orca 本身也不顯示工作中或等待中的 Agent。在 Orca 顯示為 active 或 working 的工作區裡，還原列在 Agent 回報前仍可能被計入。重啟後一段時間內，數字可能偏高。
 - **關閉的窗格。** Orca 關閉窗格時不送事件，外掛也看不到 Orca 內部的對應訊號。被關閉的 Agent 會一直計入，直到下一次重新讀取：有東西被計入時最多 5 秒，沒有時最多 30 秒。
-- **50 列上限。** `agents.list` 每個工作區最多回傳 50 列，而且不說明是否被截斷。有存活終端機的工作區若回傳 50 列，會顯示「50+」。已完成的列也會佔用這 50 列，因為 `agents.list` 不能依狀態篩選，所以只回傳已完成的列時也可能出現「50+」。沒有存活終端機的工作區不會被讀取，所以不會顯示「50+」。
+- **50 列上限。** `agents.list` 每個工作區最多回傳 50 列，而且不說明是否被截斷。Orca 狀態不是 inactive 的工作區若回傳 50 列，會顯示「50+」。已完成的列也會佔用這 50 列，因為 `agents.list` 不能依狀態篩選，所以只回傳已完成的列時也可能出現「50+」。Orca 顯示為 inactive 的工作區不會被讀取，所以不會顯示「50+」。
 - **狀態列語言。** 外掛的 worker 讀不到 Orca 的語言設定。面板開啟並回報語言前，狀態列是英文。讀取中顯示 "Busy Pets: loading…"，這是中性色，不是錯誤。
 - **遠端與沒有工作區的 Agent。** 其他主機上的 Agent 不計入。Orca 沒有列出的工作區中的 Agent 也不計入。
 - **面板可能空白。** 面板在 Orca 的隔離外掛框架中執行，預設開啟（Orca 的 `experimentalPluginIsolatedFrames` 設定，或環境變數 `ORCA_PLUGIN_ISOLATED_FRAMES=1`）。若有人關掉它（設為 false，或 `ORCA_PLUGIN_ISOLATED_FRAMES=0`），面板的內容安全政策會擋住它，面板可能空白。外掛本身無法改變這一點。
 
 ## 呼叫量
 
-- 每次讀取做一次 `workspace.list`（帶 `includeStatus`），它會告訴我們每個工作區有幾個存活終端機。只有有存活終端機的工作區才會呼叫 `agents.list`，同時最多 4 個。
+- 每次讀取做一次 `workspace.list`（帶 `includeStatus`），它會給每個工作區 Orca 的狀態。只有狀態不是 inactive 的工作區才會呼叫 `agents.list`，同時最多 4 個。Chat 型 Agent 沒有終端機，所以閘門是狀態，不是終端機數量。
 - 變更事件只重新讀取它指名的工作區。有東西被計入時每 5 秒完整重讀一次，沒有時每 30 秒一次。
 - 每個主機呼叫有 4 秒逾時。讀取仍失敗時，面板顯示「無法讀取」。超過 60 秒沒有更新的數字也顯示「無法讀取」，所以外掛停住時數字不會凍結。
 - 77 個本機工作區的實測呼叫量見〈驗證〉。
@@ -212,7 +218,7 @@ node test/panel-checks.mjs      # 面板的瀏覽器檢查（需要 Microsoft Ed
 
 目前只做了模擬。實機檢查步驟見 [docs/live-test.md](docs/live-test.md)。
 
-- `orca plugin test`：48 項測試（計數、速度門檻 0/1/2/3/5/6、讀取失敗與重試一次、清單截斷、50 列上限（含已完成的列）、排除遠端、每個工作區依自己的列計數、事件連續湧入時仍在上限時間內更新、2 秒內更新、工作區事件與定時重讀、讀取期間的請求不會遺失、永不結束的主機呼叫會放棄、載入中不顯示為錯誤、面板傳來的語言、呼叫量上限（閒置與忙碌），以及 worker 沒有清除計時器時會以訊息失敗）。
+- `orca plugin test`：51 項測試（沒有存活終端機的 Chat 型 Agent 也會計入（工作中、等你）、inactive 工作區不被讀取、計數、速度門檻 0/1/2/3/5/6、讀取失敗與重試一次、清單截斷、50 列上限（含已完成的列）、排除遠端、每個工作區依自己的列計數、事件連續湧入時仍在上限時間內更新、2 秒內更新、工作區事件與定時重讀、讀取期間的請求不會遺失、永不結束的主機呼叫會放棄、載入中不顯示為錯誤、面板傳來的語言、呼叫量上限（閒置與忙碌），以及 worker 沒有清除計時器時會以訊息失敗）。
 - `node test/panel-checks.mjs`：117 項瀏覽器檢查（速度、等你（含「0 個等你」）、錯誤、兩分鐘前的讀數顯示「無法讀取」、面板隱藏、減少動態效果、速度改變不跳格、往左走時「！」跟著鏡像、繁體中文、深色與淺色、320 px 與 900 px、無水平捲動）。
 - 呼叫 Orca 的次數（77 個本機工作區，以真實計時器量測 65 秒，含 `workspace.list` 與 `agents.list`）：
 
@@ -222,3 +228,4 @@ node test/panel-checks.mjs      # 面板的瀏覽器檢查（需要 Microsoft Ed
 | 77 個中 5 個工作區各有一個工作中的 Agent | 約每分鐘 936 次 | 約每分鐘 72 次（每 5 秒一次清單加最多 5 次讀取） |
 
   量測的時間窗包含第一次讀取，所以閒置那一列在 65 秒內是 3 次呼叫。事件湧入時，會額外多一次清單與一次該工作區的讀取。
+- 唯讀比對 Orca 自己的 Agent 狀態（`tools/compare-with-orca.mjs`，見 `docs/compare-with-orca.md`）：實機 5 次中有 5 次的工作中與等你數字一致，只輸出數字。它檢查的是計數，不是外掛的主機呼叫。

@@ -22,7 +22,7 @@ const isLocal = (row: { hostId: string | null }) => row.hostId === null || row.h
 
 /** A fake Orca host for the reader: `workspaces` as workspace.list answers them. */
 function fakeHost(opts: {
-  workspaces: Array<{ id: string; hostId: string | null; status?: { terminalCount: number; state: string } }>
+  workspaces: Array<{ id: string; hostId: string | null; status?: { state: string; terminalCount: number } }>
   agents?: Record<string, Array<{ terminalId: string | null; state: string }>>
   truncatedStatus?: boolean
   noStatus?: boolean
@@ -63,15 +63,19 @@ function fakeHost(opts: {
   }
 }
 
-/** n local workspaces; the first `active` ones have one live terminal and one working agent. */
+/**
+ * n local workspaces; the first `active` ones have one working chat agent. Shapes follow the real
+ * `worktree.ps` rows: a chat agent has no terminal (terminalId null) and the workspace's
+ * liveTerminalCount is 0, while the workspace status is "working".
+ */
 function fleet(n: number, active: number) {
   const workspaces = Array.from({ length: n }, (_, i) => ({
     id: `ws-${i}`,
     hostId: 'local',
-    status: { terminalCount: i < active ? 1 : 0, state: i < active ? 'working' : 'inactive' }
+    status: { state: i < active ? 'working' : 'inactive', terminalCount: 0 }
   }))
   const agents: Record<string, Array<{ terminalId: string | null; state: string }>> = {}
-  for (let i = 0; i < active; i++) agents[`ws-${i}`] = [{ terminalId: `t${i}`, state: 'working' }]
+  for (let i = 0; i < active; i++) agents[`ws-${i}`] = [{ terminalId: null, state: 'working' }]
   return { workspaces, agents }
 }
 
@@ -251,7 +255,7 @@ describe('cap and minimum totals', () => {
     assert.equal(countAgents([{ workspaceId: 'ws-a', agents }]).capped, false)
   })
 
-  test('50 done rows in a workspace with no live terminal are never read, so never "50+" (review L3)', async () => {
+  test('50 done rows in a workspace Orca reports inactive are never read, so never "50+" (review L3)', async () => {
     const done = Array.from({ length: 50 }, (_, i) => ({ terminalId: `t${i}`, state: 'done' }))
     const host = fakeHost({
       workspaces: [{ id: 'ws-old', hostId: 'local', status: { terminalCount: 0, state: 'inactive' } }],
@@ -262,7 +266,7 @@ describe('cap and minimum totals', () => {
     assert.equal(host.agentCalls(), 0)
   })
 
-  test('50 done rows in a workspace with a live terminal stay honest: "50+", since a live row could be hidden', async () => {
+  test('50 done rows in an active workspace stay honest: "50+", since a live row could be hidden', async () => {
     const done = Array.from({ length: 50 }, (_, i) => ({ terminalId: `t${i}`, state: 'done' }))
     const host = fakeHost({
       workspaces: [{ id: 'ws-live', hostId: 'local', status: { terminalCount: 1, state: 'active' } }],
@@ -274,7 +278,37 @@ describe('cap and minimum totals', () => {
 })
 
 describe('reading: which workspaces are asked (review H2)', () => {
-  test('idle: 77 workspaces with no live terminal cost one call, the workspace list', async () => {
+  test('chat agents with no terminal are counted: working, blocked and waiting (review blocker)', async () => {
+    const workspaces = [
+      { id: 'ws-w', hostId: 'local', status: { state: 'working', terminalCount: 0 } },
+      { id: 'ws-p', hostId: 'local', status: { state: 'permission', terminalCount: 0 } }
+    ]
+    const host = fakeHost({
+      workspaces,
+      agents: {
+        'ws-w': [{ terminalId: null, state: 'working' }],
+        'ws-p': [
+          { terminalId: null, state: 'blocked' },
+          { terminalId: null, state: 'waiting' }
+        ]
+      }
+    })
+    const counts = await createReader({ call: host.call, isLocal })(null)
+    assert.deepEqual(counts, { working: 1, waiting: 2, capped: false })
+    assert.equal(host.agentCalls(), 2)
+  })
+
+  test('an inactive workspace is not read, even if its list still holds a working row (stale or restored)', async () => {
+    const host = fakeHost({
+      workspaces: [{ id: 'ws-i', hostId: 'local', status: { state: 'inactive', terminalCount: 0 } }],
+      agents: { 'ws-i': [{ terminalId: null, state: 'working' }] }
+    })
+    const counts = await createReader({ call: host.call, isLocal })(null)
+    assert.deepEqual(counts, { working: 0, waiting: 0, capped: false })
+    assert.equal(host.agentCalls(), 0)
+  })
+
+  test('idle: 77 workspaces Orca reports inactive cost one call, the workspace list', async () => {
     const f = fleet(77, 0)
     const host = fakeHost(f)
     const counts = await createReader({ call: host.call, isLocal })(null)
@@ -312,12 +346,12 @@ describe('reading: which workspaces are asked (review H2)', () => {
     assert.deepEqual(counts, { working: 3, waiting: 0, capped: false })
   })
 
-  test('a workspace that stops having terminals drops out of the count on the next read', async () => {
+  test('a workspace whose status turns inactive drops out of the count on the next read', async () => {
     const f = fleet(2, 2)
     const host = fakeHost(f)
     const read = createReader({ call: host.call, isLocal })
     assert.equal((await read(null))?.working, 2)
-    f.workspaces[1] = { id: 'ws-1', hostId: 'local', status: { terminalCount: 0, state: 'inactive' } }
+    f.workspaces[1] = { id: 'ws-1', hostId: 'local', status: { state: 'inactive', terminalCount: 0 } }
     assert.equal((await read(new Set(['ws-1'])))?.working, 1)
   })
 

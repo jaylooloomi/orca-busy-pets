@@ -6,19 +6,22 @@ for the `main` copy; 1.4.322 may differ. Nothing here was checked live in the ow
 
 ## 1. Bot chats: do they appear in `workspace.list` and `agents.list`?
 
-**Could not settle from source.** What the source does show:
+**Answered by a read-only look at the owner's `orca worktree ps --json` (counts and key names only,
+no values kept), with the source behind it. Not verified through the plugin host calls themselves.**
 
-- `workspace.list` builds its rows from `worktree.list`, `repo.list` and `folderWorkspace.list`
-  (`src/main/plugins/workers/host-api/plugin-host-workspace-list.ts`, lines 186–190). A chat appears
-  there only if Orca lists it as a workspace or folder.
-- `agents.list({ workspaceId })` returns only the status rows whose `worktreeId` equals that
-  workspace (`src/main/plugins/workers/host-api/plugin-workspace-projection.ts`, lines 172–181).
-  An agent with no workspace is therefore counted in no workspace total.
-- `agent.status.changed` reports `workspaceId: null` for a pane Orca cannot tie to a workspace
-  (`src/main/plugins/events/plugin-agent-status-event.ts`, line 34).
+- The owner's list has 77 rows. 13 are folder workspaces under the bots home (`botHome` set), and
+  they carry agent rows. Their agents appear in `worktree.ps` rows, the same rows the plugin's
+  `agents.list` reads (`plugin-workspace-projection.ts`, lines 172–181). Bot chats are therefore
+  listed as workspaces with agents, and the plugin counts them as local agents on this computer.
+- The read-only comparison (`tools/compare-with-orca.mjs`, see `docs/compare-with-orca.md`) gave the
+  same working and waiting counts as Orca's own agent states in 5 of 5 runs. Its adapter uses
+  `worktree.ps` rows in place of the host calls, so this proves the counting, not the host calls.
+- The earlier worry stands for one case. An agent with no workspace (`workspaceId: null`, from
+  `plugin-agent-status-event.ts`, line 34) is in no workspace row, so neither the plugin nor the
+  comparison can count it. That is a lower bound, and the plugin cannot detect it.
 
-Consequence: a cross-workspace total is a lower bound. Agents with no workspace are not counted.
-This is a gap that the plugin cannot detect. **Not verified live.**
+Source for the rows: `workspace.list` builds its rows from `worktree.list`, `repo.list` and
+`folderWorkspace.list` (`plugin-host-workspace-list.ts`, lines 186–190).
 
 ## 2. Subagents: are they listed as separate agents?
 
@@ -56,8 +59,11 @@ corrected. **Not verified live.**
 - `agents.list` returns at most 50 rows per workspace (`src/shared/plugins/workers/plugin-host-api-panel-methods.ts`,
   line 35; `plugin-workspace-projection.ts`, line 181). **It has no `truncated` flag.** A workspace with
   more than 50 agent rows would be undercounted silently. The plugin cannot detect this.
-- The worker makes one `workspace.list` call and then one `agents.list` per local workspace, in parallel.
-  Events are debounced 200 ms. Timing with many workspaces was not measured here.
+- The worker makes one `workspace.list({ includeStatus: true })` call per read, then `agents.list`
+  only for local workspaces whose status is not "inactive" (4 at a time). Events are debounced 200 ms
+  and re-read only the workspace they name. Calls for 77 local workspaces, measured with a mock host:
+  about 2 per minute idle and about 72 per minute with 5 working agents (previously about 936).
+  Latency against the real host was not measured.
 
 ## 5. `hostId: null`
 
@@ -69,7 +75,7 @@ when it records none, as for a project-group folder on this machine" (`plugin-ho
 
 | Question | Answer | Status |
 |---|---|---|
-| Bot chats counted? | Only if they have a listed workspace. Otherwise not counted. | Lower bound. Not verified live. |
+| Bot chats counted? | Yes: bot-home folders are listed as workspaces with agent rows, and they are counted (read-only check, 5 of 5 runs agree). Agents with no workspace are not counted. | Partly verified: counting, not the host calls. |
 | Subagents separate? | Unknown from source. | Not verified live. |
 | Events cover all workspaces? | Yes, from source. | Not verified live. |
 | 2 s with many workspaces? | Caps: 500 workspaces, 50 agents each (silent). Timing not measured. | Not verified live. |

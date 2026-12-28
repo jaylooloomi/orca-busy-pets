@@ -42,6 +42,16 @@ const IDLE_WS = (i: number) => ({
   hostId: 'local',
   status: { state: 'inactive', unread: false, terminalCount: 0, lastActivityAt: null }
 })
+// A chat-mode workspace: working status, no terminal (liveTerminalCount 0), chat agents with terminalId null.
+const CHAT_WS = {
+  id: 'ws-chat',
+  kind: 'worktree',
+  name: 'synthetic-chat',
+  path: '/x/chat',
+  branch: 'chat',
+  hostId: 'local',
+  status: { state: 'working', unread: false, terminalCount: 0, lastActivityAt: null }
+}
 
 /** Rows per workspace id, so each workspace answers with different agents. */
 const ROWS: Record<string, Array<{ terminalId: string; state: string }>> = {
@@ -146,6 +156,26 @@ test('counts each local workspace from its own rows, excludes remote, publishes 
     assert.equal(bar.text, 'Busy Pets: 2 working · 1 waiting')
     assert.equal(bar.tone, 'warning')
     assert.deepEqual(s.worker.refusals, [])
+  } finally {
+    await s.close()
+  }
+})
+
+test('a chat-only workspace (no terminal, status working) is counted, with terminalId null (review blocker)', async () => {
+  const s = await start({
+    'workspace.list': { workspaces: [CHAT_WS], truncated: false, statusTruncated: false },
+    'agents.list': {
+      agents: [
+        { terminalId: null, title: null, agent: 'claude', state: 'working', stateStartedAt: 1 },
+        { terminalId: null, title: null, agent: 'codex', state: 'blocked', stateStartedAt: 1 }
+      ]
+    }
+  })
+  try {
+    await wait(20)
+    const last = lastPayload(s.worker)
+    assert.deepEqual({ status: last.status, working: last.working, waiting: last.waiting }, { status: 'ok', working: 1, waiting: 1 })
+    assert.equal(s.host.callsOf('agents.list').length, 1)
   } finally {
     await s.close()
   }
@@ -344,15 +374,14 @@ test('idle: 77 workspaces with no live terminal make no agents.list calls at all
 test('active: 5 live agents among 77 workspaces cost at most one list plus five reads per tick (review H2)', async () => {
   const many = Array.from({ length: 77 }, (_, i) =>
     i < 5
-      ? { ...IDLE_WS(i), id: `ws-live-${i}`, status: { state: 'working', unread: false, terminalCount: 1, lastActivityAt: null } }
+      ? { ...IDLE_WS(i), id: `ws-live-${i}`, status: { state: 'working', unread: false, terminalCount: 0, lastActivityAt: null } }
       : IDLE_WS(i)
   )
   const s = await start(
     {
       'workspace.list': { workspaces: many, truncated: false, statusTruncated: false },
-      'agents.list': (params: unknown) => ({
-        agents: [{ terminalId: `t-${(params as { workspaceId: string }).workspaceId}`, title: null, agent: null, state: 'working', stateStartedAt: 1 }]
-      })
+      // Chat agents: no terminal, so terminalId is null (dedupe then uses the workspace and row).
+      'agents.list': { agents: [{ terminalId: null, title: null, agent: null, state: 'working', stateStartedAt: 1 }] }
     },
     { activeReconcileMs: 100, idleReconcileMs: 100 }
   )
@@ -362,6 +391,7 @@ test('active: 5 live agents among 77 workspaces cost at most one list plus five 
     const agentCalls = s.host.callsOf('agents.list').length
     // Per tick at most 1 list + 5 reads: the total can never reach the old 78 per tick.
     assert.ok(agentCalls <= 5 * listCalls, `agents.list ${agentCalls} for ${listCalls} lists`)
+    assert.ok(agentCalls >= 5, 'the five working chat workspaces must be read')
     assert.ok(listCalls >= 2)
   } finally {
     await s.close()
