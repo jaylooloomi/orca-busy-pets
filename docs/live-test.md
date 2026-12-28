@@ -7,7 +7,8 @@ requires the owner to approve the permissions first.
 
 - The plugin asks for: `workspace:read`, `agent:read`, execution `trusted-worker`, a panel, three
   events (`agent.status.changed`, `workspace.created`, `workspace.removed`) and one status bar item.
-  `orca plugin inspect <dir>` prints the same list.
+  `orca plugin inspect <dir>` prints the same list. The status bar item no longer declares the `bot` icon, so
+  its text carries the status bar cat instead; no capability, event or permission was added.
 - Check out the commit you want to test into a fresh folder, so the test copy cannot change while you
   watch it: `git clone --branch busy-pets-v1 https://github.com/jaylooloomi/orca-busy-pets.git <clean-dir>`.
 
@@ -31,9 +32,12 @@ Only run the `--approve` line with the fingerprint Orca printed, after the owner
 | 3. Speeds look different | Use 0, 2, 4 and 6 working agents. | Sleep, walk, trot and sprint are visibly different. |
 | 4. Hidden stops animation | Switch the sidebar to another tab, or close it. | The cat stops moving; the status bar still updates. |
 | 5. Light and dark | Switch Orca's theme. | The cat and text are readable in both. |
-| 6. Reduced motion | Turn on "Reduce motion" in Windows (Settings → Accessibility → Visual effects → Animation effects off). Reopen the panel. | The cat is still; numbers still update. |
+| 6. Reduced motion | Turn on "Reduce motion" in Windows (Settings → Accessibility → Visual effects → Animation effects off). Reopen the panel. | The panel cat is still; numbers still update. The status bar cat keeps moving: the worker cannot read this setting, so it moves even with reduced motion on. Record what you see. |
 | 7. Read failure | Hard to force live. Try to disconnect a remote host or stop Orca's status service while the panel is open. | "unable to read" shows, never 0. Not verified if it cannot be forced. |
-| Status bar | Look at the status bar item. | Text matches the panel's numbers. |
+| Status bar | Look at the status bar item. | Text matches the panel's numbers (the track `🐈·····` comes first, then the counts, with no "Busy Pets:" prefix; the tooltip keeps the name). |
+| Status bar cat steps | Hold 1–2 working agents for 20 s, then 3–5, then 6 or more, with a stopwatch or a count of the cat's moves. | About 1, 2 and 4 steps a second, at most 4 a second. Still with 0 working. Record the observed rate; the timer is not exact. |
+| Status bar cat still | Hold 0 working but 1 or more waiting. | The cat is still and the status bar keeps its warning tone. |
+| Status bar cat legs | Look at the cat in the status bar. | Not a pass criterion: its legs do not move, because Orca's status bar takes only text and built-in icons. The panel's cat does move. |
 | Limit: restored agents (README "Limits") | Quit Orca with agents working, start it again, and watch the panel for 2 minutes. Compare with the sidebar after each minute. | Not a fail if the count runs high until each agent reports. Record how long it lasts and what the sidebar showed. |
 | Limit: closed pane (README "Limits") | Close one working agent's pane. Start a stopwatch. | The count drops within 5 s while anything is counted. Record the time. If it takes longer, record it; it is a limit, not a fail. |
 | Limit: status bar language | Start Orca with Traditional Chinese, and look at the status bar before opening the panel. | The computer's system language until the panel opens, then Orca's language. "loading" is neutral, not red. |
@@ -78,3 +82,19 @@ they are copied here, not re-run. The plugin was **not** unloaded after the test
 - The count after an Orca restart (restored rows).
 - Identity-worktree updates were not named separately in the report; treat them as not verified live.
 - Stale-reading and backoff behaviour under a real slow host (covered by tests only).
+
+## 5. Status bar cat (not run live yet)
+
+The status bar cat is in this change and has not been run in the owner's Orca. Its checks are in section 2
+(status bar rows above). What the tests and mock runs cover, and what they do not:
+
+- Covered by tests (`orca plugin test`, 97 tests): text in both languages and its length, the step rates
+  (measured with real timers), no timer or call while asleep, loading, unable to read or stale, one frame in
+  flight, failure and rate-limit pauses, a late frame not overwriting newer counts or an error, the position kept
+  across changes, frames carrying only `id` and `text`, and deactivate stopping everything.
+- Mock host, 20 s per state, frames per minute (ceiling in brackets): sleeping 0 (no timer); walking 57 (60);
+  trotting 117 (120); sprinting 228 (240). Full updates stay at about 12 a minute while agents are counted (the
+  5 s re-read), as before this change.
+- Not verified: how the real Orca status bar draws the 🐈 and the track width; the real step rate under Orca's
+  load; reduced motion (expected to be ignored by the status bar cat, by design); what Orca does to the status bar
+  text when the plugin stops.

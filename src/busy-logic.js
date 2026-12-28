@@ -37,7 +37,11 @@ export const TIMING = {
   backoffBaseMs: 2000,
   backoffMaxMs: 30000,
   maxInFlight: 8,
-  abandonAfterMs: 30000
+  abandonAfterMs: 30000,
+  // Status bar cat: after a failed frame, no frame until the pause ends. The pause is retryAfterMs when
+  // the host gives one; otherwise it starts at frameBackoffBaseMs and doubles up to frameBackoffMaxMs.
+  frameBackoffBaseMs: 2000,
+  frameBackoffMaxMs: 30000
 }
 
 /** The message of the error `withTimeout` rejects with. */
@@ -402,17 +406,68 @@ export function pickLocale(tag) {
   return t.startsWith('zh') ? 'zh-TW' : 'en'
 }
 
+/** The status bar cat: a track of TRACK_CELLS cells with one cat (U+1F408, one code point, no variation selector). */
+export const CAT = '\u{1F408}'
+export const TRACK_CELLS = 6
+
 /**
- * Status bar label: the same numbers as the panel, in the locale the panel reported.
- * "loading" says loading, not unreadable (review L2).
+ * Milliseconds per cat step while the cat moves; null when it stays still. Walk, trot and sprint step at
+ * 1000, 500 and 250 ms: 250 ms is the ceiling, 4 status bar updates a second. Sleep has no step.
  */
-export function statusText(state, locale = 'en') {
+export const CAT_STEP_MS = { walk: 1000, trot: 500, sprint: 250 }
+
+/**
+ * Whether the cat moves for this state at `now`. It is still when the reading is loading, unreadable,
+ * stale (a reading older than TIMING.staleAfterMs), asleep, or when no one is working (waiting alone
+ * does not move it).
+ */
+export function catStepMs(state, now) {
+  if (effectiveState(state, now).status !== 'ok') return null
+  if (!(state.working > 0)) return null
+  return CAT_STEP_MS[state.animation] ?? null
+}
+
+/** The next cat cell. The cat faces left, so it moves right to left and wraps from the first cell to the last. */
+export function nextCatPosition(position) {
+  return (((position - 1) % TRACK_CELLS) + TRACK_CELLS) % TRACK_CELLS
+}
+
+/** The track: the cat in cell `position`, "·" in the others. Exactly TRACK_CELLS cells, no spaces. */
+export function catTrack(position) {
+  const p = ((position % TRACK_CELLS) + TRACK_CELLS) % TRACK_CELLS
+  return '·'.repeat(p) + CAT + '·'.repeat(TRACK_CELLS - 1 - p)
+}
+
+/**
+ * Status bar label. Loading and unreadable texts are plain. An ok reading shows the cat track (at
+ * `position`) and the same counts as the panel, in the locale the panel reported. The plugin name is
+ * not in it: the tooltip keeps it. "loading" says loading, not unreadable (review L2).
+ */
+export function statusText(state, locale = 'en', position = 0) {
   const zh = locale === 'zh-TW'
   if (state.status === 'loading') return zh ? '忙碌小寵物：讀取中…' : 'Busy Pets: loading…'
   if (state.status !== 'ok') return zh ? '忙碌小寵物：無法讀取' : 'Busy Pets: unable to read'
   const plus = state.capped ? '+' : ''
-  if (zh) return `忙碌小寵物：${state.working}${plus} 個工作中・${state.waiting}${plus} 個等你`
-  return `Busy Pets: ${state.working}${plus} working · ${state.waiting}${plus} waiting`
+  const track = catTrack(position)
+  if (zh) return `${track} ${state.working}${plus} 個工作中・${state.waiting}${plus} 個等你`
+  return `${track} ${state.working}${plus} working · ${state.waiting}${plus} waiting`
+}
+
+/** The retryAfterMs a rate-limited host call gives, or null when it gives none. */
+export function retryAfterMsOf(error) {
+  const ms = error?.retryAfterMs
+  return typeof ms === 'number' && Number.isFinite(ms) && ms > 0 ? ms : null
+}
+
+/**
+ * How a failed cat frame pauses. `retryAfterMs` is respected when present; otherwise the pause is the
+ * current backoff, which then doubles up to TIMING.frameBackoffMaxMs. Returns the pause and the backoff
+ * to use next time.
+ */
+export function framePauseFor(error, backoffMs) {
+  const retry = retryAfterMsOf(error)
+  if (retry !== null) return { pauseMs: retry, backoffMs: TIMING.frameBackoffBaseMs }
+  return { pauseMs: backoffMs, backoffMs: Math.min(backoffMs * 2, TIMING.frameBackoffMaxMs) }
 }
 
 /** Status bar tone for a state. */

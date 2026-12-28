@@ -1,8 +1,15 @@
 // Counting, reading and speed rules (plan sections 3 and 6). Synthetic data only.
-import { assert, describe, test } from 'orca/testing'
+import { assert, describe, hostError, test } from 'orca/testing'
 import {
+  CAT,
+  CAT_STEP_MS,
+  TRACK_CELLS,
   TIMING,
   animationFor,
+  catStepMs,
+  catTrack,
+  framePauseFor,
+  nextCatPosition,
   countAgents,
   createCoalescer,
   createReader,
@@ -168,7 +175,7 @@ describe('published state', () => {
   test('an ok reading carries the speed bucket', () => {
     const state = makeState({ working: 6, waiting: 1, capped: false }, 2)
     assert.deepEqual(state, { status: 'ok', working: 6, waiting: 1, capped: false, animation: 'sprint', updatedAt: 2 })
-    assert.equal(statusText(state), 'Busy Pets: 6 working · 1 waiting')
+    assert.equal(statusText(state), '🐈····· 6 working · 1 waiting')
   })
 
   test('locale: Traditional Chinese for zh tags, English otherwise', () => {
@@ -373,7 +380,7 @@ describe('cap and minimum totals', () => {
     const agents = Array.from({ length: 50 }, (_, i) => ({ terminalId: `t${i}`, state: 'working' }))
     const counts = countAgents([{ workspaceId: 'ws-a', agents }])
     assert.deepEqual(counts, { working: 50, waiting: 0, capped: true })
-    assert.equal(statusText(makeState(counts, 1)), 'Busy Pets: 50+ working · 0+ waiting')
+    assert.equal(statusText(makeState(counts, 1)), '🐈····· 50+ working · 0+ waiting')
     assert.equal(TEXT.en.working(50, true), '50+ working')
     assert.equal(TEXT['zh-TW'].waiting(50, true), '50+ 個等你')
   })
@@ -726,7 +733,115 @@ describe('speed changes keep the frame sequence', () => {
 describe('status text locale', () => {
   test('Traditional Chinese text when the panel reported zh-TW', () => {
     const state = makeState({ working: 2, waiting: 0, capped: false }, 1)
-    assert.equal(statusText(state, 'zh-TW'), '忙碌小寵物：2 個工作中・0 個等你')
+    assert.equal(statusText(state, 'zh-TW'), '🐈····· 2 個工作中・0 個等你')
     assert.equal(statusText(makeState(null, 1), 'zh-TW'), '忙碌小寵物：無法讀取')
+  })
+})
+
+describe('status bar cat: text', () => {
+  const cats = (text: string) => [...text].filter((c) => c === CAT).length
+  const ok = (working: number, waiting: number, capped = false) => makeState({ working, waiting, capped }, 1)
+
+  test('the track is six cells: one cat (U+1F408, one code point, no variation selector) and "·" in the rest', () => {
+    assert.equal(CAT.codePointAt(0), 0x1f408)
+    assert.equal([...CAT].length, 1)
+    assert.equal(TRACK_CELLS, 6)
+    for (let p = 0; p < TRACK_CELLS; p++) {
+      const track = catTrack(p)
+      assert.equal([...track].length, 6, `cells at ${p}`)
+      assert.equal(cats(track), 1)
+      assert.equal([...track][p], CAT)
+      assert.equal(track.includes('\uFE0F'), false)
+      assert.equal(track.includes(' '), false, 'a space would collapse in the status bar')
+    }
+  })
+
+  test('ok text in both languages, at the start and in the middle of the track', () => {
+    assert.equal(statusText(ok(2, 0)), '🐈····· 2 working · 0 waiting')
+    assert.equal(statusText(ok(2, 0), 'zh-TW'), '🐈····· 2 個工作中・0 個等你')
+    assert.equal(statusText(ok(0, 1), 'zh-TW', 3), '···🐈·· 0 個工作中・1 個等你')
+    assert.equal(statusText(ok(0, 1), 'en', 5), '·····🐈 0 working · 1 waiting')
+  })
+
+  test('every state in both languages is at most 64 characters, even with large capped counts', () => {
+    const states = {
+      loading: { status: 'loading', working: 0, waiting: 0, capped: false, animation: 'sleep', updatedAt: null },
+      error: makeState(null, 1),
+      sleep: ok(0, 0),
+      walk: ok(1, 0),
+      trot: ok(3, 0),
+      sprint: ok(6, 0),
+      waiting: ok(0, 2),
+      capped: ok(50, 50, true),
+      huge: ok(10 ** 15, 10 ** 15, true)
+    }
+    for (const locale of ['en', 'zh-TW']) {
+      for (const [name, state] of Object.entries(states)) {
+        for (let p = 0; p < TRACK_CELLS; p++) {
+          const text = statusText(state, locale, p)
+          assert.ok([...text].length <= 64, `${locale} ${name} at ${p}: ${[...text].length} characters`)
+          assert.ok(text.length <= 64, `${locale} ${name} at ${p}: ${text.length} UTF-16 units`)
+        }
+      }
+    }
+  })
+
+  test('loading and unreadable texts are unchanged and have no cat', () => {
+    const loading = { status: 'loading', working: 0, waiting: 0, capped: false, animation: 'sleep', updatedAt: null }
+    assert.equal(statusText(loading), 'Busy Pets: loading…')
+    assert.equal(statusText(makeState(null, 1)), 'Busy Pets: unable to read')
+    assert.equal(cats(statusText(loading, 'zh-TW', 2)), 0)
+    assert.equal(cats(statusText(makeState(null, 1), 'en', 2)), 0)
+  })
+})
+
+describe('status bar cat: speed and stillness', () => {
+  test('walk, trot and sprint step at 1000, 500 and 250 ms (250 ms is the ceiling)', () => {
+    assert.deepEqual(CAT_STEP_MS, { walk: 1000, trot: 500, sprint: 250 })
+    const now = 1_000_000
+    assert.equal(catStepMs(makeState({ working: 1, waiting: 0, capped: false }, now), now), 1000)
+    assert.equal(catStepMs(makeState({ working: 3, waiting: 0, capped: false }, now), now), 500)
+    assert.equal(catStepMs(makeState({ working: 6, waiting: 0, capped: false }, now), now), 250)
+    assert.equal(catStepMs(makeState({ working: 6, waiting: 9, capped: false }, now), now), 250, 'waiting does not change the speed')
+  })
+
+  test('asleep: nobody working, with or without people waiting, is still', () => {
+    const now = 1_000_000
+    assert.equal(catStepMs(makeState({ working: 0, waiting: 0, capped: false }, now), now), null)
+    assert.equal(catStepMs(makeState({ working: 0, waiting: 2, capped: false }, now), now), null)
+  })
+
+  test('loading, unreadable and stale readings are still', () => {
+    const now = 1_000_000
+    const loading = { status: 'loading', working: 0, waiting: 0, capped: false, animation: 'sleep', updatedAt: null }
+    assert.equal(catStepMs(loading, now), null)
+    assert.equal(catStepMs(makeState(null, now), now), null)
+    const busy = { working: 6, waiting: 0, capped: false }
+    assert.equal(catStepMs(makeState(busy, now - TIMING.staleAfterMs - 1), now), null, 'a stale reading stops the cat')
+    assert.equal(catStepMs(makeState(busy, now - 1000), now), 250, 'a fresh reading moves it')
+  })
+
+  test('the cat moves right to left and wraps from the first cell to the last', () => {
+    const seen = [0]
+    for (let i = 0; i < 7; i++) seen.push(nextCatPosition(seen[seen.length - 1]))
+    assert.deepEqual(seen, [0, 5, 4, 3, 2, 1, 0, 5])
+  })
+})
+
+describe('status bar cat: failed frames', () => {
+  test('a failure pauses for the backoff, which doubles up to its cap', () => {
+    const base = TIMING.frameBackoffBaseMs
+    const first = framePauseFor(new Error('synthetic'), base)
+    assert.equal(first.pauseMs, base)
+    assert.equal(first.backoffMs, Math.min(base * 2, TIMING.frameBackoffMaxMs))
+    const capped = framePauseFor(new Error('synthetic'), TIMING.frameBackoffMaxMs)
+    assert.equal(capped.pauseMs, TIMING.frameBackoffMaxMs)
+    assert.equal(capped.backoffMs, TIMING.frameBackoffMaxMs)
+  })
+
+  test('a rate limit waits exactly retryAfterMs when the host gives it, and the backoff restarts', () => {
+    const limited = framePauseFor(hostError('rate_limited', 'slow down', 7000), TIMING.frameBackoffMaxMs)
+    assert.equal(limited.pauseMs, 7000)
+    assert.equal(limited.backoffMs, TIMING.frameBackoffBaseMs)
   })
 })

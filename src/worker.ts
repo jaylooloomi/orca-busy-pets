@@ -4,10 +4,13 @@
 import type { OrcaWorkerApi } from 'orca/worker'
 import {
   TIMING,
+  catStepMs,
   createCoalescer,
   createReader,
+  framePauseFor,
   isLocalRow,
   makeState,
+  nextCatPosition,
   nextReconcileMs,
   pickLocale,
   statusText,
@@ -85,6 +88,16 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
   let burst: { all: boolean; ids: Set<string> } = { all: false, ids: new Set() }
   // When the last read started. A new event read waits for the minimum gap after it (review item 2).
   let lastReadAt = 0
+  // The status bar cat (busy-logic.js catStepMs). Its frames send only id and text, one at a time.
+  // barSeq counts full status bar updates, so a frame that answers after one can be replaced.
+  let catPos = 0
+  let barSeq = 0
+  let frameTimer: ReturnType<typeof setTimeout> | null = null
+  // The step the pending frame timer was armed for; null when it was armed for a pause.
+  let frameStep: number | null = null
+  let frameInFlight = false
+  let framePauseUntil = 0
+  let frameBackoffMs = TIMING.frameBackoffBaseMs
 
   const reader = createReader({
     call: (method, params) => orca.host.call(method as never, params as never) as Promise<any>,
@@ -104,6 +117,7 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
     state = next
     orca.panels.post('busy.changed', next)
     pushStatusBar()
+    syncCat()
     // Whatever this reading says about the speed, the next full read follows it. A reading that
     // needs faster reads (agents appeared, or the read failed) shortens a longer wait already pending
     // (review F2).
@@ -111,15 +125,78 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
   }
 
   function pushStatusBar(): void {
+    barSeq += 1
     void orca.host
       .call('statusBar.update', {
         id: STATUS_BAR_ID,
-        text: statusText(state, locale),
+        text: statusText(state, locale, catPos),
         tone: toneFor(state),
         tooltip: 'Busy Pets: how busy your agents are on this computer / 這台電腦上 Agent 的忙碌程度'
       })
       .catch(() => {
         // The status bar is optional; the panel still updates.
+      })
+  }
+
+  // The cat moves only while catStepMs says so: a timer exists only then. A timer already armed for the
+  // same step is kept, so a count change does not restart the stride. The position is never reset.
+  function syncCat(): void {
+    const step = stopped ? null : catStepMs(state, Date.now())
+    if (step === null) return stopFrames()
+    if (frameTimer !== null && frameStep === step) return
+    armFrame(step, step)
+  }
+
+  function armFrame(delay: number, forStep: number | null): void {
+    if (frameTimer !== null) clearTimeout(frameTimer)
+    frameStep = forStep
+    frameTimer = setTimeout(onFrame, delay)
+  }
+
+  function stopFrames(): void {
+    if (frameTimer !== null) clearTimeout(frameTimer)
+    frameTimer = null
+    frameStep = null
+  }
+
+  function onFrame(): void {
+    frameTimer = null
+    frameStep = null
+    if (stopped) return
+    const now = Date.now()
+    const step = catStepMs(state, now)
+    // Still (loading, unreadable, stale, asleep or nobody working): no frame and no timer.
+    if (step === null) return
+    if (now < framePauseUntil) return armFrame(framePauseUntil - now, null)
+    // The last frame has not answered yet: skip this one, never two in flight.
+    if (frameInFlight) return armFrame(step, step)
+    sendFrame()
+    armFrame(step, step)
+  }
+
+  function sendFrame(): void {
+    catPos = nextCatPosition(catPos)
+    const text = statusText(state, locale, catPos)
+    const seq = barSeq
+    frameInFlight = true
+    void orca.host
+      .call('statusBar.update', { id: STATUS_BAR_ID, text })
+      .then(
+        () => {
+          frameBackoffMs = TIMING.frameBackoffBaseMs
+        },
+        (error) => {
+          // Rate limited or failed: pause (retryAfterMs when given), then carry on later.
+          const { pauseMs, backoffMs } = framePauseFor(error, frameBackoffMs)
+          framePauseUntil = Date.now() + pauseMs
+          frameBackoffMs = backoffMs
+        }
+      )
+      .finally(() => {
+        frameInFlight = false
+        // A full update went out while this frame was in flight: the frame may have landed after it,
+        // so the bar gets the current text again. Newer counts and errors always win.
+        if (!stopped && barSeq !== seq) pushStatusBar()
       })
   }
 
@@ -197,6 +274,7 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
 
   teardown = () => {
     stopped = true
+    stopFrames()
     if (debounce) clearTimeout(debounce)
     if (reconcileTimer) clearTimeout(reconcileTimer)
     if (watchdog) clearInterval(watchdog)

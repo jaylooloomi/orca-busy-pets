@@ -23,7 +23,6 @@
       {
         "id": "busy",
         "text": "Busy Pets",
-        "icon": "bot",
         "tone": "neutral",
         "tooltip": "Busy Pets: how busy your agents are on this computer / 這台電腦上 Agent 的忙碌程度"
       }
