@@ -75,7 +75,7 @@ Only working agents set the pace. At zero the pet rests. With 1–2 working it m
 - **Unable to read** replaces the counts if reading fails or the last reading is over 60 seconds old.
 - The plugin uses system emoji and supports 11 languages.
 
-We tested e4a6699 on Windows with Orca 1.4.322 and saw two whales with 14 agents working. We haven’t yet observed an agent waiting, three or more pets, or a full Orca restart in live testing.
+We tested Busy Pets on Windows with Orca 1.4.322 and saw two whales with 14 agents working. We haven’t yet observed an agent waiting, three or more pets, or a full Orca restart in live testing.
 
 </details>
 

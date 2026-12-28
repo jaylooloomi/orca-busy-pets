@@ -76,7 +76,7 @@ orca plugin install ./orca-busy-pets
 - 讀取失敗或最後一次讀取已超過 60 秒時，數字會換成「無法讀取」。
 - 外掛使用系統的 emoji，支援 11 種語言。
 
-在 Windows 上使用 Orca 1.4.322 實測 e4a6699，14 個 Agent 工作時看到了兩隻鯨魚。尚未實測的情況包括有 Agent 等你回覆、同時出現三隻以上的寵物，以及完整重啟 Orca。
+在 Windows 上使用 Orca 1.4.322 實測，14 個 Agent 工作時看到了兩隻鯨魚。尚未實測的情況包括有 Agent 等你回覆、同時出現三隻以上的寵物，以及完整重啟 Orca。
 
 </details>
 
