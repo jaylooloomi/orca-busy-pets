@@ -17,6 +17,10 @@ Select the preview for a 25-second silent UI demo. This is a simulation, not a s
 
 “Just done” covers the last 24 hours and excludes agents in bot home directories. You can also use **Busy Pets: switch pet** in the command palette.
 
+[Try Busy Pets in your browser](https://jaylooloomi.github.io/orca-busy-pets/)
+
+[![Busy Pets demo with two whales, 23 agents working and none waiting](docs/media/site-en.png)](https://jaylooloomi.github.io/orca-busy-pets/)
+
 ## More agents, more pets
 
 | Working | Pets |
