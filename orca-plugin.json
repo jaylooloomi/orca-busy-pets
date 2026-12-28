@@ -2,6 +2,11 @@
   "manifestVersion": 2,
   "id": "busy-pets",
   "name": "Busy Pets",
+  "publisher": "jaylooloomi",
+  "cover": { "path": "docs/media/cover.png", "alt": "Busy Pets with two whales in the Orca status bar" },
+  "screenshots": [
+    { "path": "docs/media/status.png", "alt": "Windows status bar in Traditional Chinese showing 14 working and 0 waiting" }
+  ],
   "license": "MIT",
   "version": "0.1.0",
   "description": "A pet in the status bar swims faster as more agents work; one glance shows how busy they are and whether one waits for you. / 狀態列的小寵物，工作中的 Agent 越多游得越快，一眼就知道多忙、有沒有人在等你。",
