@@ -157,15 +157,15 @@ const UNREADABLE = Symbol('unreadable')
 const BLOCKED = Symbol('blocked')
 
 /**
- * Whether a workspace row counts as local (plan section 4). A git worktree with no host is local, and
- * so is one whose host is `local`. A folder with no host is not counted: Orca 1.4.322 lists a folder's
- * `executionHostId ?? null` and ignores its connection, so a remote folder can read as null (review L4).
+ * Whether a workspace row counts as local (plan section 4). `local`, and no host (null), both count.
+ * Null is local in Orca's own code: a folder without `executionHostId` is local there
+ * (`workspace.executionHostId ?? LOCAL_EXECUTION_HOST_ID`, bot-workspace-place.ts:92), and `workspace.list`
+ * passes that on as null. The rare remote folder whose host Orca does not record also reads as null;
+ * that is a known limit (README "Limits"). Any other host (`ssh:`, `runtime:`) is not counted.
  * @param {{ hostId: string | null, kind?: string }} row
  */
 export function isLocalRow(row) {
-  if (row.hostId === 'local') return true
-  if (row.hostId === null) return (row.kind ?? 'worktree') === 'worktree'
-  return false
+  return row.hostId === null || row.hostId === 'local'
 }
 
 /** A read request: `all` reads every candidate; `ids` are workspaces an event named (review F3, L2). */

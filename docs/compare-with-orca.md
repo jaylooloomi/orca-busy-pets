@@ -66,6 +66,11 @@ It does **not** prove:
 - that `worktree.ps` and `agents.list` list the same agents. `agents.list` drops `providerSessionOnly`
   rows, which `worktree.ps` does not show, so the comparison cannot see them.
 - anything about agents with no workspace (`workspaceId: null`). Neither side can count them.
+- the host of any row. `worktree ps` fills in `local`, so the adapter cannot see a `null` host. Folder rows
+  are answered with `hostId: null`, as `workspace.list` reports them (`executionHostId ?? null`), so the
+  null-host rule is exercised, but the comparison cannot check that Orca's folder host is really null. A
+  remote folder whose host Orca does not record is the known limit (README "Limits"). Agreement here
+  therefore proves nothing about the host rule.
 - the H1 case in full. A stale row in a workspace that is `active` or `working` for another reason
   is counted by `agents.list` but not by Orca's sidebar. The comparison reports this case as
   `workingOrWaitingHiddenByGate` only for `inactive` workspaces; it does not measure the stale-row
@@ -86,3 +91,5 @@ The fixture run gave 1 working and 1 waiting, with one remote workspace excluded
 
 Note: the snapshot has no blocked or waiting agents, so the waiting path is checked only by the fixture
 and the unit tests, not by live data.
+
+Fourth round (after the L4 revert, folder rows answered with hostId null): 3 live runs over 76 local rows, 0 remote; visible working 8, waiting 0, done 65; all 3 agree. The synthetic fixture agrees too. This comparison cannot test the host rule: worktree ps fills in the host, so the agreement says nothing about folder hosts.

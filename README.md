@@ -63,10 +63,10 @@ These are facts about what Orca's plugin API gives a plugin. They are not bugs t
   read" once its own check sees a reading older than 60 s. We have not verified what Orca does to the
   status bar text when a plugin stops.
 - **Remote and folder-less agents.** Agents on other hosts are not counted. Agents in a workspace that
-  Orca does not list are not counted either. A folder workspace with no host is not counted, because Orca
-  lists a remote folder's host as `null` too (review L4). Local folder workspaces that Orca lists with no
-  host (for example bot homes) are therefore not counted either; the count is a lower bound there. The
-  owner should check this against `orca worktree ps` before relying on the folder counts.
+  Orca does not list are not counted either. A workspace with no host counts as local, as Orca does: a
+  folder with no host is local in Orca's own code, and bot-home folders are the usual case. The rare known
+  limit is a remote folder whose host Orca does not record: `workspace.list` reports it as `null`, so it
+  is counted as local.
 - **The panel can stay blank.** The panel runs in Orca's isolated plugin frame. That is on by default
   (Orca's `experimentalPluginIsolatedFrames` setting, or `ORCA_PLUGIN_ISOLATED_FRAMES=1`). If someone has
   turned it off (`experimentalPluginIsolatedFrames` set to false, or `ORCA_PLUGIN_ISOLATED_FRAMES=0`),
@@ -93,8 +93,8 @@ These are facts about what Orca's plugin API gives a plugin. They are not bugs t
   flight: at most 8 unanswered calls at once. A call unanswered for 30 s stops counting. Calls that time
   out together are one stall: after a stall, no new host call for 2 s; each further stall doubles that, up
   to 30 s, and the next answer resets it. Reads in that time show "unable to read".
-- A folder workspace with no host is not counted. Orca 1.4.322 lists a folder's host as `null` even when
-  it is remote, so the plugin cannot tell it apart. A git worktree with no host is counted as local.
+- A workspace with no host (`null`) is counted as local, folders included. Orca treats a folder without an
+  `executionHostId` as local, and `workspace.list` reports that as `null`.
 - A reading older than 60 s also shows "unable to read". The worker checks this every 5 s, so a read loop
   that stalls cannot freeze the numbers.
 - Measured calls, for 77 local workspaces: see [Verification](#verification).
@@ -141,7 +141,7 @@ Simulated only so far. Live checks are listed in [docs/live-test.md](docs/live-t
   status that stays stale for 1 s. Each of F1 to F5 was reverted in a scratch copy: seven mutants, and each
   one fails at least one test. Review 3 added a second set: M1 (one stall, one backoff), L1 (an event's
   count survives the next event), L2 (an event id in a burst that also asks for a full read), L3 (slots
-  released after 30 s; timeout grows per stall), L4 (a folder with no host is not counted), and the
+  released after 30 s; timeout grows per stall), L4 (a bot-home folder with no host is counted, while ssh and runtime rows are not; the earlier exclusion of null-host folders was reverted), and the
   1 s read gap. Each of those 7 reverts fails at least one test too. The same suite passes 69 of 69
   unmutated. It covers: chat agents with no
   terminal counted (working, blocked, waiting); an inactive workspace never read on a full read; counting;
@@ -222,7 +222,7 @@ Agent 越忙，小貓跑越快。這是 Orca 的外掛：側邊面板裡有一�
 - **50 列上限。** `agents.list` 每個工作區最多回傳 50 列，而且不說明是否被截斷。Orca 狀態不是 inactive 的工作區若回傳 50 列，會顯示「50+」。已完成的列也會佔用這 50 列，因為 `agents.list` 不能依狀態篩選，所以只回傳已完成的列時也可能出現「50+」。Orca 顯示為 inactive 的工作區不會被讀取，所以不會顯示「50+」。
 - **狀態列語言。** 外掛的 worker 讀不到 Orca 的語言設定。面板開啟並回報語言前，狀態列是英文。讀取中顯示 "Busy Pets: loading…"，這是中性色，不是錯誤。
 - **worker 停止時。** 如果 worker 停止（Orca 停用外掛，或 worker 當機），面板與狀態列都不會再更新。狀態列保留最後的文字；開啟中的面板在自己的檢查看到超過 60 秒的讀數時，才顯示「無法讀取」。我們尚未確認 Orca 在外掛停止時會如何處理狀態列文字。
-- **遠端與沒有工作區的 Agent。** 其他主機上的 Agent 不計入。Orca 沒有列出的工作區中的 Agent 也不計入。沒有主機的資料夾工作區不計入，因為 Orca 也會把遠端資料夾的主機列為 `null`（review L4）。因此 Orca 列為沒有主機的本機資料夾工作區（例如 bot 的家目錄）也不計入，這裡的數字是下限。在依賴資料夾數字之前，請先和 `orca worktree ps` 核對。
+- **遠端與沒有工作區的 Agent。** 其他主機上的 Agent 不計入。Orca 沒有列出的工作區中的 Agent 也不計入。沒有主機（`null`）的工作區會計為本機，資料夾也一樣，因為 Orca 本身就把沒有 `executionHostId` 的資料夾視為本機（bot 的家目錄就是常見的例子）。罕見的已知限制是：遠端資料夾的主機沒有被 Orca 記錄，`workspace.list` 會把它列為 `null`，因此會被計為本機。
 - **面板可能空白。** 面板在 Orca 的隔離外掛框架中執行，預設開啟（Orca 的 `experimentalPluginIsolatedFrames` 設定，或環境變數 `ORCA_PLUGIN_ISOLATED_FRAMES=1`）。若有人關掉它（設為 false，或 `ORCA_PLUGIN_ISOLATED_FRAMES=0`），面板的內容安全政策會擋住它，面板可能空白。外掛本身無法改變這一點。
 
 ## 呼叫量

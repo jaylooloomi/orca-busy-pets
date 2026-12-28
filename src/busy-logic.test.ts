@@ -342,23 +342,29 @@ describe('review 3: stalls, slots, burst ids, folder hosts', () => {
     assert.ok(rec.asked.includes('ws-1'), 'the named workspace is read although its status is inactive')
   })
 
-  test('a folder with no host is not counted as local (review L4)', async () => {
+  test('a bot-home folder with no host and a working chat agent is counted; ssh and runtime rows are not (review L4 reverted)', async () => {
     assert.equal(isLocalRow({ hostId: 'local', kind: 'worktree' }), true)
     assert.equal(isLocalRow({ hostId: null, kind: 'worktree' }), true)
-    assert.equal(isLocalRow({ hostId: null, kind: 'folder' }), false)
+    assert.equal(isLocalRow({ hostId: null, kind: 'folder' }), true, 'a folder with no host is local in Orca')
     assert.equal(isLocalRow({ hostId: 'ssh:example', kind: 'worktree' }), false)
+    assert.equal(isLocalRow({ hostId: 'runtime:example', kind: 'folder' }), false)
     const f = {
       workspaces: [
-        { id: 'folder-1', kind: 'folder', hostId: null, status: { state: 'working', terminalCount: 1 } },
-        { id: 'ws-w', kind: 'worktree', hostId: 'local', status: { state: 'working', terminalCount: 1 } }
+        { id: 'folder:bot-home', kind: 'folder', hostId: null, status: { state: 'working', terminalCount: 0 } },
+        { id: 'folder:remote-bot', kind: 'folder', hostId: 'ssh:example', status: { state: 'working', terminalCount: 0 } },
+        { id: 'folder:runtime-bot', kind: 'folder', hostId: 'runtime:example', status: { state: 'working', terminalCount: 0 } }
       ],
-      agents: { 'folder-1': [{ terminalId: null, state: 'working' }], 'ws-w': [{ terminalId: null, state: 'working' }] }
+      agents: {
+        'folder:bot-home': [{ terminalId: null, state: 'working' }],
+        'folder:remote-bot': [{ terminalId: null, state: 'working' }],
+        'folder:runtime-bot': [{ terminalId: null, state: 'working' }]
+      }
     }
     const host = fakeHost(f)
     const rec = recording(host)
     const counts = await createReader({ call: rec.call })(null)
-    assert.equal(counts?.working, 1)
-    assert.deepEqual(rec.asked, ['ws-w'], 'the folder with no host is not read')
+    assert.equal(counts?.working, 1, 'only the local bot-home folder is counted')
+    assert.deepEqual(rec.asked, ['folder:bot-home'], 'the ssh and runtime folders are not read')
   })
 })
 

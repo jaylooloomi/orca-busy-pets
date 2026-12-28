@@ -56,8 +56,9 @@ Or disable it: `orca plugin disable local.busy-pets --json`. Delete the clean fo
 
 The owner approved this test. It ran from a separate dev folder (not this repository's worktree), which was
 not changed by the review work. The results below are the ones the review report records (`report3.md`);
-they are copied here, not re-run. The plugin's unload after the test is the report's recommendation; whether
-it was done is not recorded, so confirm it with the owner.
+they are copied here, not re-run. The plugin was **not** unloaded after the test: the owner chose to keep
+4d99ed7 running. The report's recommendation to unload was not followed. The copy Orca runs is therefore
+4d99ed7; the later commits (ef3c5e8 and the L4 revert) are not loaded.
 
 **Verified live**
 

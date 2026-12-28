@@ -38,6 +38,11 @@ function loadWorktreePs() {
   return JSON.parse(run.stdout)
 }
 
+/** A folder workspace row (worktree ps: `folder-workspace`, or a `folder:` id). */
+function isFolderRow(row) {
+  return row.workspaceKind === 'folder-workspace' || row.worktreeId.startsWith('folder:')
+}
+
 /**
  * The id `workspace.list` gives a row (stablyai/orca plugin-host-api-workspace-methods.ts pluginWorkspaceId):
  * `identity:<key>` for a non-folder row that has an identity key, else the raw id. Agent events name the
@@ -58,7 +63,9 @@ function adapter(result) {
       return {
         workspaces: rows.map((row) => ({
           id: listedIdOf(row),
-          hostId: row.hostId ?? null,
+          // Folder rows: workspace.list reports executionHostId ?? null, so null (worktree ps fills in "local",
+          // which would hide the difference; the adapter cannot verify the host of a folder).
+          hostId: isFolderRow(row) ? null : (row.hostId ?? null),
           status: {
             state: row.status,
             unread: row.unread === true,
