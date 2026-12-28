@@ -981,3 +981,135 @@ test('deactivate stops the cat: no step after it', async () => {
   await wait(600)
   assert.equal(bar.log.length, calls, 'no status bar call after deactivate')
 })
+
+// The computer's clock set back or forward by an hour while the worker runs. Gaps, pauses and due times are on
+// performance.now(), so only a reading's age notices, and the next read puts that right.
+const HOUR = 3_600_000
+const SHIFTS = [['back', -HOUR], ['forward', HOUR]] as const
+const realNow = Date.now
+/** Moves Date.now by `ms` from here on. Undo with `Date.now = realNow`, always, in a finally. */
+const setClock = (ms: number) => void (Date.now = () => realNow() + ms)
+
+for (const [label, shift] of SHIFTS) {
+  test(`clock ${label} an hour: a press still shows within the gap, and a pause keeps its length`, async () => {
+    const fleet = createFleet([A], { 'raw-a': 'active' })
+    fleet.setAgents('raw-a', [pane('a1', 'blocked')])
+    const bar = barLog((_, index) => (index === 1 ? reject('synthetic: second call fails') : { ok: true }))
+    const s = await start({ ...fleet.results, 'statusBar.update': bar.fn }, quiet)
+    try {
+      await firstReading(s.worker)
+      await wait(20)
+      setClock(shift)
+      await s.worker.command('busy.switchPet')
+      await wait(300)
+      assert.equal(bar.log.length, 2, 'the press was sent')
+      assert.ok(gaps(bar.log.map((c) => c.t))[0] >= 249, 'and kept the gap')
+      Date.now = realNow // the failed call has started a 1 s pause; move the clock during it
+      setClock(shift * 2)
+      await s.worker.command('busy.switchPet')
+      await wait(500)
+      assert.equal(bar.log.length, 2, 'still pausing')
+      await wait(600)
+      assert.equal(bar.log.length, 3, 'sent when the pause ends')
+    } finally {
+      Date.now = realNow
+      await s.close()
+    }
+  })
+
+  test(`clock ${label} an hour: the pet goes on at its speed after the next read`, async () => {
+    const fleet = working(6)
+    const bar = barLog()
+    const s = await start({ ...fleet.results, 'statusBar.update': bar.fn }, { ...quiet, activeReconcileMs: 200 })
+    try {
+      await firstReading(s.worker)
+      setClock(shift)
+      await wait(500)
+      const from = bar.log.length
+      await wait(1100)
+      const steps = bar.log.slice(from)
+      assert.ok(steps.length >= 3 && steps.length <= 5, `steps in 1.1 s: ${steps.length}`)
+      for (const gap of gaps(steps.map((c) => c.t))) assert.ok(gap >= 249, `gap ${gap.toFixed(1)} ms`)
+    } finally {
+      Date.now = realNow
+      await s.close()
+    }
+  })
+
+  test(`clock ${label} an hour: an event is read once the 1 s read gap ends, not earlier or an hour later`, async () => {
+    const fleet = working(1)
+    const reads: number[] = []
+    const list = (params: unknown) => (reads.push(performance.now()), fleet.results['workspace.list'](params))
+    const s = await start({ ...fleet.results, 'workspace.list': list }, quiet)
+    try {
+      await firstReading(s.worker)
+      setClock(shift)
+      fleet.setAgents('raw-a', [pane('a1', 'working'), pane('a2', 'working')])
+      await s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'working') as never)
+      await wait(1300)
+      assert.equal(lastPayload(s.worker)!.working, 2, 'the event was read')
+      const gap = reads[1] - reads[0]
+      assert.ok(gap >= 990 && gap <= 1300, `read gap ${gap.toFixed(0)} ms`)
+    } finally {
+      Date.now = realNow
+      await s.close()
+    }
+  })
+
+  test(`clock ${label} an hour during a burst: the bounded wait still ends it, at its own time`, async () => {
+    const fleet = working(1)
+    const reads: number[] = []
+    const list = (params: unknown) => (reads.push(performance.now()), fleet.results['workspace.list'](params))
+    const s = await start({ ...fleet.results, 'workspace.list': list }, { ...quiet, minReadGapMs: 20 })
+    try {
+      await firstReading(s.worker)
+      const began = performance.now()
+      for (let i = 0; performance.now() - began < 1500; i++) {
+        if (i === 2) setClock(shift)
+        await s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'working') as never)
+        await wait(50)
+      }
+      assert.ok(reads.length >= 2, 'a read during the burst')
+      const waited = reads[1] - began
+      assert.ok(waited >= TIMING.maxWaitMs - 20 && waited <= TIMING.maxWaitMs + 300, `read after ${waited.toFixed(0)} ms`)
+    } finally {
+      Date.now = realNow
+      await s.close()
+    }
+  })
+
+  test(`clock ${label} an hour: a shorter re-read delay still replaces the longer one`, async () => {
+    const fleet = createFleet([A], { 'raw-a': 'active' })
+    const s = await start(fleet.results, { ...quiet, minReadGapMs: 20, activeReconcileMs: 300 })
+    try {
+      await firstReading(s.worker) // idle: the next full read is 60 s away
+      await wait(20)
+      setClock(shift)
+      fleet.setAgents('raw-a', [pane('a1', 'working')])
+      await s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'working') as never)
+      await until(s.worker, (p) => p.working === 1, 'the event is read', 1000)
+      fleet.setAgents('raw-a', []) // no event for this
+      await until(s.worker, (p) => p.working === 0, 'the timed re-read corrects it', 1000)
+    } finally {
+      Date.now = realNow
+      await s.close()
+    }
+  })
+
+  test(`clock ${label} an hour: an old reading becomes "unable to read", and the next read puts it right`, async () => {
+    const fleet = working(1)
+    const s = await start(fleet.results, { ...quiet, minReadGapMs: 20, watchdogMs: 50 })
+    try {
+      await firstReading(s.worker)
+      setClock(shift)
+      await until(s.worker, (p) => p.status === 'error', 'the reading no longer counts as fresh', 500)
+      await s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'working') as never)
+      await until(s.worker, (p) => p.status === 'ok' && p.working === 1, 'the next read', 1000)
+      await wait(200)
+      assert.equal(lastPayload(s.worker)!.status, 'ok', 'and it stays right')
+    } finally {
+      Date.now = realNow
+      await s.close()
+    }
+  })
+}

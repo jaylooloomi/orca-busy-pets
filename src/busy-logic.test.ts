@@ -212,6 +212,16 @@ describe('staleness (review M2)', () => {
     assert.equal(effectiveState(stale, now).working, 2, 'the stored numbers stay; only the status changes')
   })
 
+  test('a reading far in the future (the clock was set back) is unable to read; a small correction is not', () => {
+    const now = 10_000_000
+    const busy = { working: 6, waiting: 0, capped: false }
+    const slightly = makeState(busy, now + 2000)
+    const hour = makeState(busy, now + 3_600_000)
+    assert.equal(effectiveState(slightly, now).status, 'ok')
+    assert.equal(effectiveState(hour, now).status, 'error')
+    assert.equal(catStepMs(hour, now), null, 'the pet stops too')
+  })
+
   test('reconcile runs fast while agents are counted and slow while none are', () => {
     assert.equal(nextReconcileMs(makeState({ working: 1, waiting: 0, capped: false }, 1)), TIMING.activeReconcileMs)
     assert.equal(nextReconcileMs(makeState({ working: 0, waiting: 0, capped: false }, 1)), TIMING.idleReconcileMs)
@@ -578,6 +588,40 @@ describe('reading: which workspaces are asked (review H2)', () => {
       Object.assign(TIMING, saved)
     }
   })
+
+  for (const [label, shift] of [['back', -3_600_000], ['forward', 3_600_000]] as const) {
+    test(`the clock set ${label} an hour does not change the backoff or the abandoned calls' slots`, async () => {
+      const saved = { ...TIMING }
+      const real = Date.now
+      Object.assign(TIMING, { hostCallTimeoutMs: 30, hostCallTimeoutMaxMs: 30, backoffBaseMs: 300, maxInFlight: 1, abandonAfterMs: 500 })
+      try {
+        const listed = { workspaces: [{ id: 'ws-0', hostId: 'local', status: { state: 'working', terminalCount: 1 } }], truncated: false, statusTruncated: false }
+        let hang = true
+        let calls = 0
+        const call = (method: string) => {
+          calls += 1
+          if (method === 'workspace.list') return Promise.resolve(listed)
+          return hang ? new Promise(() => {}) : Promise.resolve({ agents: [{ terminalId: 't1', state: 'working' }] })
+        }
+        const read = createReader({ call, isLocal })
+        assert.equal(await read(null), null, 'agents.list hangs: a backoff starts and the one slot stays taken')
+        hang = false
+        Date.now = () => real() + shift
+        assert.equal(calls, 2)
+        const left = read.backoffLeftMs()
+        assert.ok(left > 200 && left <= 300, `backoff left ${left} ms`)
+        await new Promise((resolve) => setTimeout(resolve, 350))
+        assert.equal(read.backoffLeftMs(), 0)
+        assert.equal(await read(null), null)
+        assert.equal(calls, 2, 'the backoff is over, but the unanswered call still holds its slot')
+        await new Promise((resolve) => setTimeout(resolve, 250))
+        assert.equal((await read(null))?.working, 1, 'the slot is free after abandonAfterMs')
+      } finally {
+        Date.now = real
+        Object.assign(TIMING, saved)
+      }
+    })
+  }
 
   test('a host without status (before host API 1.7) reads every local workspace', async () => {
     const f = fleet(3, 1)

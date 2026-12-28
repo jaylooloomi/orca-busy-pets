@@ -117,10 +117,11 @@ export function makeState(counts, updatedAt) {
 
 /**
  * A reading older than TIMING.staleAfterMs is shown as unreadable: the worker may have stopped
- * reading (review M2). "loading" is not an error and stays loading.
+ * reading (review M2). So is one further than that in the future: the computer's clock was set back since, and
+ * the next read replaces it. "loading" is not an error and stays loading.
  */
 export function effectiveState(state, now) {
-  if (state.status === 'ok' && now - state.updatedAt > TIMING.staleAfterMs) {
+  if (state.status === 'ok' && Math.abs(now - state.updatedAt) > TIMING.staleAfterMs) {
     return { ...state, status: 'error' }
   }
   return state
@@ -227,7 +228,7 @@ export function createReader({ call, isLocal = isLocalRow, attempts = 2 }) {
   const stalls = { 'workspace.list': 0, 'agents.list': 0 }
 
   function slotsTaken() {
-    const now = Date.now()
+    const now = performance.now()
     for (const record of pendingCalls) {
       if (now - record.at >= TIMING.abandonAfterMs) pendingCalls.delete(record)
     }
@@ -235,8 +236,8 @@ export function createReader({ call, isLocal = isLocalRow, attempts = 2 }) {
   }
 
   function issue(method, params) {
-    if (Date.now() < backoffUntil || slotsTaken() >= TIMING.maxInFlight) throw BLOCKED
-    const record = { at: Date.now() }
+    if (performance.now() < backoffUntil || slotsTaken() >= TIMING.maxInFlight) throw BLOCKED
+    const record = { at: performance.now() }
     pendingCalls.add(record)
     let pending
     try {
@@ -257,8 +258,8 @@ export function createReader({ call, isLocal = isLocalRow, attempts = 2 }) {
       },
       (error) => {
         // Calls that time out together are one stall (review M1): only a timeout outside a backoff starts one.
-        if (error?.message === TIMEOUT_MESSAGE && Date.now() >= backoffUntil) {
-          backoffUntil = Date.now() + backoffMs
+        if (error?.message === TIMEOUT_MESSAGE && performance.now() >= backoffUntil) {
+          backoffUntil = performance.now() + backoffMs
           backoffMs = Math.min(backoffMs * 2, TIMING.backoffMaxMs)
           stalls[method] = (stalls[method] ?? 0) + 1
         }
@@ -319,7 +320,7 @@ export function createReader({ call, isLocal = isLocalRow, attempts = 2 }) {
     return null
   }
 
-  read.backoffLeftMs = () => Math.max(0, backoffUntil - Date.now())
+  read.backoffLeftMs = () => Math.max(0, backoffUntil - performance.now())
   return read
 }
 

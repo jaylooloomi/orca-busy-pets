@@ -148,7 +148,7 @@ Layout:
 
 Mostly simulated. A short live test of 4d99ed7 passed for counts, update time, motion and the status bar; see [docs/live-test.md](docs/live-test.md), section 4, for what was and was not checked.
 
-- `orca plugin test .`: 119 tests, all pass. They use a fake host with real timers.
+- `orca plugin test .`: 135 tests, all pass. They use a fake host with real timers.
   - `src/pets.test.ts` (14 tests) covers the scope of this version: no panel in the manifest; an item whose press runs the
     one command; the orca by default; a press while asleep, during a run at each speed, while loading and while unreadable;
     a press during a live call and during a pause; quick presses keeping the 250 ms gap; counts and tone unchanged and
@@ -159,6 +159,8 @@ Mostly simulated. A short live test of 4d99ed7 passed for counts, update time, m
     the gap; one live call; a host that never answers, always rejects or always answers late; `retryAfterMs` of 1 ms, 5 s and
     10 minutes; changes during a live call and during a pause; no call and no timer for the pet while loading, asleep,
     unreadable or stale; and deactivate at each stage.
+  - 15 tests set the computer's clock back or forward by an hour while the plugin runs. Gaps, pauses, re-reads and speeds do not
+    change. The item can show "unable to read" for a few seconds, until the next read.
   - Not run in Orca itself: a real press, and how the real status bar draws 🐋.
 - The counting and the reads, in the same files, are built on one shared fixture (`src/test-fixtures.ts`) with Orca's real shapes:
   identity list ids that differ from the raw event id, folder rows, chat agents with no terminal, and a
@@ -299,9 +301,10 @@ orca plugin dev request . busy.state # 查數字（需先以開發外掛載入�
 
 大多是模擬測試。4d99ed7 做過短時間的實機測試，數字、更新時間、動畫與狀態列都正常；哪些驗證過、哪些沒有，見 [docs/live-test.md](docs/live-test.md) 第 4 節。
 
-- `orca plugin test .`：共 119 項測試，全部通過。測試使用模擬的 Orca 和真實的計時器。
+- `orca plugin test .`：共 135 項測試，全部通過。測試使用模擬的 Orca 和真實的計時器。
   - `src/pets.test.ts`（14 項）涵蓋這一版的範圍：manifest 裡沒有面板；按一下狀態列項目會執行唯一的命令；預設是小虎鯨；睡覺、以各種速度移動、讀取中、無法讀取、等待回應和暫停期間，按了都會換；連續快按仍保持 250 毫秒的間隔；按了不會改變數字和色調，也不會讀取資料；重新啟動後回到小虎鯨；逾時的舊呼叫不會把原來的寵物帶回來。我們另外在暫存副本裡，用十四種方式故意改壞程式（manifest、預設值、按下的行為，以及送出的方式），每一種都至少讓其中一項測試失敗。
   - `src/worker.test.ts` 和 `src/busy-logic.test.ts` 涵蓋狀態列的更新：移動速度；每次都送出最新內容；呼叫間隔；同時只有一個呼叫在等回應；Orca 一直不回應、一直拒絕或一直太晚回應；`retryAfterMs` 為 1 毫秒、5 秒和 10 分鐘；等待回應和暫停期間數字改變；讀取中、睡覺、無法讀取和資料過期時，寵物不動也不送出更新；以及在各個階段停用外掛。
+  - 另有 15 項測試涵蓋執行途中把電腦時鐘調慢或調快一小時：呼叫間隔、暫停、重新讀取和移動速度都不受影響。狀態列可能會顯示幾秒「無法讀取」，下一次讀取後就會恢復。
   - 尚未在 Orca 裡實際驗證：真正按下去，以及狀態列實際畫出的 🐋。
 - 計數與讀取的測試也在這兩個檔案裡，共用一組夾具（`src/test-fixtures.ts`），形狀與 Orca 相同：list id 與原始事件 id 不同的 identity、資料夾列、沒有終端機的 Chat 型 Agent，以及維持 1 秒過期的狀態。F1 到 F5 各自在暫存副本中還原，共七個突變，每一個都至少讓一項測試失敗。第三輪另外新增七個還原（M1、L1、L2、L3 兩種、L4 與讀取間隔），每一個同樣至少讓一項測試失敗；未突變的同一組測試 69 項全部通過。涵蓋：沒有存活終端機的 Chat 型 Agent 也會計入（工作中、等你）；完整讀取時不讀 inactive 工作區；計數；速度門檻 0/1/2/3/5/6；讀取失敗與重試一次；清單截斷；50 列上限（含已完成的列）；排除遠端；每個工作區依自己的列計數；事件連續湧入時仍在上限時間內更新；端到端，從閒置到工作中、等你、完成，在已快取的工作區與先前閒置的工作區中都在 2 秒內更新；事件只讀取它指名的工作區；資料夾事件；發布後重新設定定時重讀；沒有事件時定時重讀仍會修正；工作區移除事件；超過期限的讀數由看門狗改為「無法讀取」；讀取期間的請求不會遺失；永不回應的主機呼叫會放棄、逾時後的退避不發出新呼叫、未回應呼叫的上限；讀取中不顯示為錯誤；呼叫量上限（閒置與忙碌）；以及 worker 沒有清除計時器時會以訊息失敗。
 - 狀態列每分鐘的呼叫次數，使用模擬的 Orca 和真實的計時器。先等 3 秒，再量測 40 秒（散步、小跑、衝刺）或 240 秒（失敗的情況）。這是在暫存副本裡量的，程式不在儲存庫中。括號內是上限：

@@ -8,6 +8,7 @@ import {
   catStepMs,
   createCoalescer,
   createReader,
+  effectiveState,
   isLocalRow,
   makeState,
   nextCatPosition,
@@ -90,6 +91,8 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
   // Kept in memory only: a new worker starts with the default pet again.
   let pet: string = DEFAULT_PET
   let stopped = false
+  // Every gap, pause and due time below is on performance.now(), which a change of the computer's clock does
+  // not move. Only a reading's `updatedAt`, and its age, are on Date.now().
   let debounce: ReturnType<typeof setTimeout> | null = null
   let firstUnreadAt: number | null = null
   let reconcileTimer: ReturnType<typeof setTimeout> | null = null
@@ -98,7 +101,7 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
   // Event ids (or "everything") collected during one burst, read once when the burst settles.
   let burst: { all: boolean; ids: Set<string> } = { all: false, ids: new Set() }
   // When the last read started. A new event read waits for the minimum gap after it (review item 2).
-  let lastReadAt = 0
+  let lastReadAt = -Infinity
   // The status bar: ONE writer. Every statusBar.update carries the complete newest state, read at the moment
   // it is sent: id, text (with the cat's position), tone, and the tooltip until one send has been accepted.
   // At most one call is live at a time, and calls are at least TIMING.statusGapMs apart. A count, error or
@@ -112,7 +115,7 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
   let version = 0
   let dirty = false
   let live = false
-  let lastStart = 0
+  let lastStart = -Infinity
   let pauseUntil = 0
   let backoffMs = TIMING.statusBackoffBaseMs
   let tooltipAccepted = false
@@ -127,7 +130,7 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
   })
   const coalescer = createCoalescer(
     (request) => {
-      lastReadAt = Date.now()
+      lastReadAt = performance.now()
       return reader(request)
     },
     (counts) => {
@@ -160,8 +163,8 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
 
   /** Asks for a send now, or at the end of the gap, or leaves it to the live call or the pause. */
   function requestSend(): void {
-    if (live || Date.now() < pauseUntil) return
-    armWriter(Math.max(Date.now(), lastStart + TIMING.statusGapMs))
+    if (live || performance.now() < pauseUntil) return
+    armWriter(Math.max(performance.now(), lastStart + TIMING.statusGapMs))
   }
 
   /** One writer timer. A new due time replaces the pending one only when it is earlier. */
@@ -169,13 +172,13 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
     if (writerTimer !== null && writerDueAt <= at) return
     if (writerTimer !== null) clearTimeout(writerTimer)
     writerDueAt = at
-    writerTimer = setTimeout(writerFire, Math.max(0, at - Date.now()))
+    writerTimer = setTimeout(writerFire, Math.max(0, at - performance.now()))
   }
 
   function writerFire(): void {
     writerTimer = null
     if (stopped || !dirty || live) return // a settle asks again when a call ends
-    const now = Date.now()
+    const now = performance.now()
     if (now < pauseUntil) return armWriter(pauseUntil)
     if (now < lastStart + TIMING.statusGapMs) return armWriter(lastStart + TIMING.statusGapMs)
     sendNow()
@@ -186,7 +189,7 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
     if (stopped || live) return
     dirty = false
     live = true
-    lastStart = Date.now()
+    lastStart = performance.now()
     const call: WriterCall = { version, timedOut: false, done: false }
     const params = {
       id: STATUS_BAR_ID,
@@ -238,7 +241,7 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
     dirty = true
     const { pauseMs, backoffMs: next } = writerPauseFor(error, backoffMs)
     backoffMs = next
-    pauseUntil = Date.now() + pauseMs
+    pauseUntil = performance.now() + pauseMs
     armWriter(pauseUntil)
   }
 
@@ -271,8 +274,8 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
     stepTimer = null
     stepMs = null
     if (stopped) return
-    const now = Date.now()
-    const step = catStepMs(state, now)
+    const now = performance.now()
+    const step = catStepMs(state, Date.now())
     // Still (loading, unreadable, stale, asleep or nobody working): no step and no timer.
     if (step === null) return
     // A live call or a pause skips this step: the position stays and nothing queues.
@@ -292,7 +295,7 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
     if (stopped) return
     if (scope.all) burst.all = true
     for (const id of scope.ids ?? []) burst.ids.add(id)
-    const now = Date.now()
+    const now = performance.now()
     if (firstUnreadAt === null) firstUnreadAt = now
     if (debounce) clearTimeout(debounce)
     const wait = Math.max(0, Math.min(TIMING.debounceMs, firstUnreadAt + TIMING.maxWaitMs - now))
@@ -302,7 +305,7 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
   function fire(): void {
     debounce = null
     if (stopped) return
-    const gapLeft = lastReadAt + TIMING.minReadGapMs - Date.now()
+    const gapLeft = lastReadAt + TIMING.minReadGapMs - performance.now()
     if (gapLeft > 0) {
       // Keep the burst (and the first-unread time) until the gap has passed.
       debounce = setTimeout(fire, gapLeft)
@@ -318,7 +321,7 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
   // One timer at a time. A new delay replaces the pending one only when it is earlier.
   function armReconcile(delay: number): void {
     if (stopped) return
-    const dueAt = Date.now() + delay
+    const dueAt = performance.now() + delay
     if (reconcileTimer !== null && reconcileDueAt <= dueAt) return
     if (reconcileTimer !== null) clearTimeout(reconcileTimer)
     reconcileDueAt = dueAt
@@ -350,7 +353,7 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
   // staleAfterMs into "unable to read" even when no read has happened since (review F4). It cannot
   // help when the worker itself has stopped: then nothing runs and the bar keeps its last text.
   watchdog = setInterval(() => {
-    if (!stopped && state.status === 'ok' && Date.now() - (state.updatedAt ?? 0) > TIMING.staleAfterMs) {
+    if (!stopped && state.status === 'ok' && effectiveState(state, Date.now()).status !== 'ok') {
       publish(makeState(null, Date.now()))
     }
   }, TIMING.watchdogMs)
