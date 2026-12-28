@@ -22,6 +22,29 @@ boxes = """() => {
     if (el.clientWidth && el.scrollWidth > el.clientWidth+1)
       throw Error(el.outerHTML.slice(0,100)+' overflow '+el.scrollWidth+'/'+el.clientWidth)
   }
+  // Measure rendered text, since fixed hit areas can conceal misalignment.
+  function near(label, actual, expected) {
+    if (Math.abs(actual-expected)>1)
+      throw Error(document.documentElement.lang+' '+innerWidth+' '+label+' '+actual+' vs '+expected)
+  }
+  function textBox(selector) {
+    const range = document.createRange()
+    range.selectNodeContents(document.querySelector(selector))
+    return range.getBoundingClientRect()
+  }
+  const rect = selector => document.querySelector(selector).getBoundingClientRect()
+  near('pause',textBox('#pause').right,rect('.scene .row').right)
+  near('summary',textBox('summary .active').left,rect('main').left)
+  near('license',textBox('footer strong .active').left,rect('main').left)
+  const center = rect('footer>span')
+  near('footer center',center.left+center.width/2,rect('main').left+rect('main').width/2)
+  near('docs',textBox('#docs .active').right,rect('main').right)
+  for (const el of document.querySelectorAll('header p,.pair p,.pair h3[data-copy]')) {
+    const copy = el.querySelector('.active')
+    near(el.dataset.copy,copy.getBoundingClientRect().top,el.getBoundingClientRect().top)
+  }
+  if (document.querySelector('#options.open'))
+    near('menu',rect('#options').right,rect('#language').right)
   return result
 }"""
 
