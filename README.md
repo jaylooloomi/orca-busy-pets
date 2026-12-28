@@ -4,7 +4,7 @@
 
 **How many agents are working? Is anyone waiting for you?** Glance at Orca’s bottom status bar without switching screens. The pets swim faster as more agents work, and the item switches to a warning color when anyone is waiting.
 
-[![Busy Pets shows working and waiting agent counts in Orca?s status bar. Watch the full demo.](docs/media/busy-pets-en.webp)](docs/media/busy-pets-en.mp4)
+[![Busy Pets shows working and waiting agent counts in Orca's status bar. Watch the full demo.](docs/media/busy-pets-en.webp)](docs/media/busy-pets-en.mp4)
 
 Select the preview for a 25-second silent UI demo. This is a simulation, not a screen recording.
 
