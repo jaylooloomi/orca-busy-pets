@@ -8,7 +8,23 @@
 
 Select the preview for a 25-second silent UI demo. This is a simulation, not a screen recording.
 
-<picture><source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="assets/readme/en-dark-still.svg"><source media="(prefers-reduced-motion: reduce)" srcset="assets/readme/en-light-still.svg"><source media="(prefers-color-scheme: dark)" srcset="assets/readme/en-dark.svg"><img src="assets/readme/en-light.svg" alt="Two examples. One whale swims left with 6 working and 0 waiting. Two long-necked dinosaurs swim left with 23 working and 1 waiting." width="100%"></picture>
+## Install
+
+First version, tested on Windows only. You’ll need Git and Orca 1.4.260 or later. The plugin isn’t in a catalog yet. Run these commands on the computer running Orca.
+
+```sh
+git clone https://github.com/jaylooloomi/orca-busy-pets.git
+orca plugin validate orca-busy-pets
+orca plugin install ./orca-busy-pets
+```
+
+If Orca requests approval for the background worker, review the permissions below and run the command Orca prints ending in `--approve <fingerprint>`. Look for the whale in the bottom bar.
+
+## In Orca
+
+![Two whales in the status bar](docs/media/real-pets.png)
+
+**Live capture** from Orca 1.4.322 on Windows with 14 agents working. Only the pets are shown here. The status text follows your computer’s language.
 
 | Action | What you see |
 | --- | --- |
@@ -19,7 +35,7 @@ Select the preview for a 25-second silent UI demo. This is a simulation, not a s
 
 [Try Busy Pets in your browser](https://jaylooloomi.github.io/orca-busy-pets/)
 
-[![Busy Pets demo with two whales, 23 agents working and none waiting](docs/media/site-en.png)](https://jaylooloomi.github.io/orca-busy-pets/)
+<a href="https://jaylooloomi.github.io/orca-busy-pets/"><img src="docs/media/site-en.png" alt="Busy Pets demo with two whales, 23 agents working and none waiting" width="480"></a>
 
 ## More agents, more pets
 
@@ -32,18 +48,6 @@ Select the preview for a 25-second silent UI demo. This is a simulation, not a s
 | 501+ | 5　🐋🐋🐋🐋🐋 |
 
 Only working agents set the pace. At zero the pet rests. With 1–2 working it moves one step per second, with 3–5 it moves twice a second, and with 6 or more it moves four times a second. Pets wrap from left to right when they reach the edge.
-
-## Install
-
-First version, tested on Windows only. You’ll need Git and Orca 1.4.260 or later. The plugin isn’t in a catalog yet. Run these commands on the computer running Orca.
-
-```sh
-git clone https://github.com/jaylooloomi/orca-busy-pets.git
-orca plugin validate orca-busy-pets
-orca plugin install ./orca-busy-pets
-```
-
-If Orca requests approval for the background worker, review the permissions below and run the command Orca prints ending in `--approve <fingerprint>`. Look for the whale in the bottom bar.
 
 ## Privacy
 
@@ -69,9 +73,9 @@ If Orca requests approval for the background worker, review the permissions belo
 - There is no panel, no sound, no notification, and no click to jump to an agent.
 - Verified on Windows only.
 - **Unable to read** replaces the counts if reading fails or the last reading is over 60 seconds old.
-- The illustrations above use original drawings. The plugin uses system emoji and supports 11 languages.
+- The plugin uses system emoji and supports 11 languages.
 
-On Windows with Orca 1.4.322, commit 4243995 was seen live with both pets, press to switch, the three counts in the hover text, and equal counts. Not yet seen live: two or more pets, an agent waiting for you, and a full Orca restart.
+We tested e4a6699 on Windows with Orca 1.4.322 and saw two whales with 14 agents working. We haven’t yet observed an agent waiting, three or more pets, or a full Orca restart in live testing.
 
 </details>
 
@@ -86,4 +90,4 @@ Use `orca plugin dev load <folder>` for automatic reloads. Tests require Node 20
 
 </details>
 
-**License** · No license yet. The owner retains all rights.
+**License** · [MIT](LICENSE)
