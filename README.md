@@ -10,15 +10,23 @@ Select the preview for a 25-second silent UI demo. This is a simulation, not a s
 
 ## Install
 
-First version, tested on Windows only. You’ll need Git and Orca 1.4.260 or later. The plugin isn’t in a catalog yet. Run these commands on the computer running Orca.
+Run this command on the computer running Orca 1.4.260 or later. Busy Pets has been tested only on Windows.
+
+```sh
+orca plugin install jaylooloomi.busy-pets --catalog community
+```
+
+Busy Pets is an independent community plugin, not an official Orca product. Community listings pass automated checks without human review.
+
+If Orca requests approval for the background worker, review the permissions below and run the command Orca prints ending in `--approve <fingerprint>`. Look for the whale in the bottom bar.
+
+### Install from source
 
 ```sh
 git clone https://github.com/jaylooloomi/orca-busy-pets.git
 orca plugin validate orca-busy-pets
 orca plugin install ./orca-busy-pets
 ```
-
-If Orca requests approval for the background worker, review the permissions below and run the command Orca prints ending in `--approve <fingerprint>`. Look for the whale in the bottom bar.
 
 ## In Orca
 
