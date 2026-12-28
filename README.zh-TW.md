@@ -17,6 +17,10 @@
 
 「剛完成」只計入過去 24 小時內完成的 Agent，不含 bot 家目錄裡的 Agent。也可以在命令面板執行「忙碌小寵物：換動物」。
 
+[在瀏覽器試玩 Busy Pets](https://jaylooloomi.github.io/orca-busy-pets/)
+
+[![Busy Pets 互動示範，兩隻鯨魚在游，23 個 Agent 工作中，沒有人等你回覆](docs/media/site-zh-TW.png)](https://jaylooloomi.github.io/orca-busy-pets/)
+
 ## 越忙，寵物越多
 
 | 工作中 | 寵物數 |
