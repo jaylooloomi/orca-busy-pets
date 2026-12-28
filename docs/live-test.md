@@ -1,6 +1,6 @@
-# 實機測試步驟 / Live test steps (not run yet)
+# 實機測試步驟 / Live test steps
 
-These steps need the owner's own Orca. They have **not** been run. The plan (section 7, step 3)
+These steps need the owner's own Orca. A short run on 4d99ed7 covered some of them (section 4). The plan (section 7, step 3)
 requires the owner to approve the permissions first.
 
 ## 0. Before you start
@@ -55,7 +55,7 @@ Or disable it: `orca plugin disable local.busy-pets --json`. Delete the clean fo
 ## 4. Results: live test of 4d99ed7 (Orca 1.4.322, Windows, 77 workspaces)
 
 The owner approved this test. It ran from a separate dev folder (not this repository's worktree), which was
-not changed by the review work. The results below are the ones the review report records (`report3.md`);
+not changed by the review work. The results below are the ones recorded by whoever ran the live test on 2026-12-28 (not by the code reviewer);
 they are copied here, not re-run. The plugin was **not** unloaded after the test: the owner chose to keep
 4d99ed7 running. The report's recommendation to unload was not followed. The copy Orca runs is therefore
 4d99ed7; the later commits (ef3c5e8 and the L4 revert) are not loaded.

@@ -3,7 +3,7 @@
 A pet that runs faster as more of your agents work. An Orca plugin: a cat in a sidebar panel, plus a
 status bar item with the same numbers.
 
-> **Status: first version, under test.** Not loaded into any running Orca yet. Not published.
+> **Status: first version, under test.** An earlier commit (4d99ed7) passed a short live test in Orca 1.4.322; later commits have not run live. Not published.
 > Verified only on Windows, and only in simulation so far (see [Verification](#verification)).
 
 | Sleeping, 0 working | Sprinting, 7 working, 3 waiting |
@@ -134,7 +134,7 @@ Layout:
 
 ## Verification
 
-Simulated only so far. Live checks are listed in [docs/live-test.md](docs/live-test.md).
+Mostly simulated. A short live test of 4d99ed7 passed for counts, update time, motion and the status bar; see [docs/live-test.md](docs/live-test.md), section 4, for what was and was not checked.
 
 - `orca plugin test`: 69 tests, built on one shared fixture (`src/test-fixtures.ts`) with Orca's real shapes:
   identity list ids that differ from the raw event id, folder rows, chat agents with no terminal, and a
@@ -190,7 +190,7 @@ Those same screenshots, in Traditional Chinese:
 
 Agent 越忙，小貓跑越快。這是 Orca 的外掛：側邊面板裡有一隻小貓，狀態列則顯示同樣的數字。
 
-> **狀態：第一版，測試中。** 尚未載入到任何正在執行的 Orca，尚未發佈。目前只在 Windows 上驗證，而且只做了模擬（見〈驗證〉）。
+> **狀態：第一版，測試中。** 較早的提交 4d99ed7 已在 Orca 1.4.322 通過短時間實機測試，之後的提交尚未實機執行。尚未發佈。目前只在 Windows 上驗證（見〈驗證〉）。
 
 ## 顯示什麼
 
@@ -257,7 +257,7 @@ node test/panel-checks.mjs      # 面板的瀏覽器檢查（需要 Microsoft Ed
 
 ## 驗證
 
-目前只做了模擬。實機檢查步驟見 [docs/live-test.md](docs/live-test.md)。
+大多是模擬。4d99ed7 的短時間實機測試已通過數字、更新時間、動畫與狀態列；哪些驗證過、哪些沒有，見 [docs/live-test.md](docs/live-test.md) 第 4 節。
 
 - `orca plugin test`：69 項測試，共用一組夾具（`src/test-fixtures.ts`），形狀與 Orca 相同：list id 與原始事件 id 不同的 identity、資料夾列、沒有終端機的 Chat 型 Agent，以及維持 1 秒過期的狀態。F1 到 F5 各自在暫存副本中還原，共七個突變，每一個都至少讓一項測試失敗。第三輪另外新增七個還原（M1、L1、L2、L3 兩種、L4 與讀取間隔），每一個同樣至少讓一項測試失敗；未突變的同一組測試 69 項全部通過。涵蓋：沒有存活終端機的 Chat 型 Agent 也會計入（工作中、等你）；完整讀取時不讀 inactive 工作區；計數；速度門檻 0/1/2/3/5/6；讀取失敗與重試一次；清單截斷；50 列上限（含已完成的列）；排除遠端；每個工作區依自己的列計數；事件連續湧入時仍在上限時間內更新；端到端，從閒置到工作中、等你、完成，在已快取的工作區與先前閒置的工作區中都在 2 秒內更新；事件只讀取它指名的工作區；資料夾事件；發布後重新設定定時重讀；沒有事件時定時重讀仍會修正；工作區移除事件；超過期限的讀數由看門狗改為「無法讀取」；讀取期間的請求不會遺失；永不回應的主機呼叫會放棄、逾時後的退避不發出新呼叫、未回應呼叫的上限；載入中不顯示為錯誤；面板傳來的語言；呼叫量上限（閒置與忙碌）；以及 worker 沒有清除計時器時會以訊息失敗。
 - `node test/panel-checks.mjs`：117 項瀏覽器檢查（速度、等你（含「0 個等你」）、錯誤、兩分鐘前的讀數顯示「無法讀取」、面板隱藏、減少動態效果、速度改變不跳格、往左走時「！」跟著鏡像、繁體中文、深色與淺色、320 px 與 900 px、無水平捲動）。
