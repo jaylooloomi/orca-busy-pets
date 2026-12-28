@@ -1,10 +1,31 @@
-// Pure counting and speed rules for Busy Pets. No Orca API here, so the worker, the panel and
-// the tests all share one implementation. Only agent `state` is read; no title, task, session or
-// terminal text is ever kept (plan section 4).
+// Pure counting, reading and speed rules for Busy Pets. No Orca API here, so the worker, the panel
+// and the tests all share one implementation. Only agent `state` is read; no title, task, session
+// or terminal text is ever kept (plan section 4).
 
 /** `agents.list` returns at most this many rows per workspace and does not say when it cut
  *  (stablyai/orca plugin-workspace-projection.ts, PLUGIN_AGENT_LIST_LIMIT = 50). */
 export const AGENT_LIST_CAP = 50
+
+/**
+ * Timing and limits. Plain numbers in one object so tests can shorten them and restore them.
+ * - activeReconcileMs: full re-read while something is counted (or the last read failed).
+ * - idleReconcileMs: full re-read while nothing is counted. Events still trigger reads at once.
+ * - debounceMs / maxWaitMs: an event burst is read once, DEBOUNCE after its last event, or
+ *   MAX_WAIT after its first unread event (plan: updates within 2 s).
+ * - hostCallTimeoutMs: no host call may hold the numbers forever (review M2).
+ * - staleAfterMs: a published reading older than this is shown as "unable to read".
+ */
+export const TIMING = {
+  activeReconcileMs: 5000,
+  idleReconcileMs: 30000,
+  debounceMs: 200,
+  maxWaitMs: 1000,
+  hostCallTimeoutMs: 4000,
+  staleAfterMs: 60000
+}
+
+/** Concurrent `agents.list` calls in one read. */
+export const READ_CONCURRENCY = 4
 
 /** Speed buckets from plan section 3. */
 export function animationFor(working) {
@@ -22,6 +43,8 @@ export function animationFor(working) {
  *   `working` counts state "working"; `waiting` counts "blocked" and "waiting" (both need a person).
  *   "done" and unknown states are not counted. An agent that shows up twice is counted once.
  *   `capped` is true when a workspace returned the full cap, so the real total may be higher.
+ *   Done rows fill that cap too: agents.list cannot filter by state, so a full list of done rows
+ *   could hide a live one. Workspaces without live terminals are never read, so they never cap.
  */
 export function countAgents(lists) {
   const seen = new Set()
@@ -63,32 +86,150 @@ export function makeState(counts, updatedAt) {
 }
 
 /**
- * Reads every local workspace once through `call(method, params)`.
- * A workspace removed between the two lists makes `agents.list` fail; the whole read is then
- * repeated once, with a fresh `workspace.list`. Still failing, or a truncated workspace list,
- * gives null (unreadable), never a partial total.
- * @param {(method: string, params?: unknown) => Promise<any>} call
- * @param {(workspace: { hostId: string | null }) => boolean} isLocal
- * @param {number} [attempts=2]
- * @returns {Promise<{ working: number, waiting: number, capped: boolean } | null>}
+ * A reading older than TIMING.staleAfterMs is shown as unreadable: the worker may have stopped
+ * reading (review M2). "loading" is not an error and stays loading.
  */
-export async function readCounts(call, isLocal, attempts = 2) {
-  for (let attempt = 1; attempt <= attempts; attempt++) {
-    try {
-      const listed = await call('workspace.list')
-      // A truncated list could hide agents, so the total would be wrong: unreadable, no retry.
-      if (listed.truncated) return null
-      const local = listed.workspaces.filter(isLocal)
-      const answers = await Promise.all(
-        local.map((ws) => call('agents.list', { workspaceId: ws.id }))
-      )
-      const lists = local.map((ws, i) => ({ workspaceId: ws.id, agents: answers[i].agents }))
-      return countAgents(lists)
-    } catch {
-      // Retry: the workspace list is fetched again on the next attempt.
-    }
+export function effectiveState(state, now) {
+  if (state.status === 'ok' && now - state.updatedAt > TIMING.staleAfterMs) {
+    return { ...state, status: 'error' }
   }
-  return null
+  return state
+}
+
+/** Rejects if `promise` does not settle within `ms`. The timer is always cleared. */
+export function withTimeout(promise, ms) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('host call timed out')), ms)
+    promise.then(
+      (value) => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+      (error) => {
+        clearTimeout(timer)
+        reject(error)
+      }
+    )
+  })
+}
+
+/** Runs `fn` over `items` with at most `limit` in flight. Stops starting new items after a failure. */
+async function mapLimit(items, limit, fn) {
+  const out = new Array(items.length)
+  let next = 0
+  let failed = false
+  const lanes = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (!failed && next < items.length) {
+      const i = next++
+      try {
+        out[i] = await fn(items[i])
+      } catch (error) {
+        failed = true
+        throw error
+      }
+    }
+  })
+  await Promise.all(lanes)
+  return out
+}
+
+const UNREADABLE = Symbol('unreadable')
+
+/**
+ * Makes the reader. One read is:
+ *   1. one `workspace.list({ includeStatus: true })`: every local workspace with its live terminal
+ *      count (`status.terminalCount`, from Orca's `worktree.ps`);
+ *   2. `agents.list` only for workspaces with a live terminal, at most READ_CONCURRENCY at once,
+ *      and only the ones asked for: all of them on a full read, or the changed ones after an event
+ *      (`dirty` ids). Other workspaces keep their last answer from the cache.
+ * A workspace removed between the two lists makes `agents.list` fail; the read is then repeated
+ * once with a fresh `workspace.list`. A truncated list, or a host without status (`includeStatus`
+ * unsupported: no `statusTruncated` key), is handled as described in the code below. Still failing
+ * gives null (unreadable), never a partial total.
+ * @param {{
+ *   call: (method: string, params?: unknown) => Promise<any>,
+ *   isLocal: (workspace: { hostId: string | null }) => boolean,
+ *   attempts?: number
+ * }} options
+ * @returns {(dirty: Set<string> | null) => Promise<{ working: number, waiting: number, capped: boolean } | null>}
+ *   `dirty` null means every candidate is read again. Never rejects.
+ */
+export function createReader({ call, isLocal, attempts = 2 }) {
+  const cache = new Map()
+  const timed = (promise) => withTimeout(promise, TIMING.hostCallTimeoutMs)
+
+  async function once(dirty) {
+    const listed = await timed(call('workspace.list', { includeStatus: true }))
+    // A truncated list could hide agents, so the total would be wrong: unreadable, no retry.
+    if (listed.truncated) throw UNREADABLE
+    const hasStatus = 'statusTruncated' in listed
+    const local = listed.workspaces.filter(isLocal)
+    const candidates = local.filter((ws) => {
+      // No status at all (host before 1.7): every local workspace must be read.
+      if (!hasStatus) return true
+      if (ws.status) return ws.status.terminalCount > 0
+      // Orca gave no status for this row. It has no live terminal unless the status list was cut short.
+      return listed.statusTruncated === true
+    })
+    const ids = new Set(candidates.map((ws) => ws.id))
+    for (const id of [...cache.keys()]) if (!ids.has(id)) cache.delete(id)
+    const toRead = candidates.filter((ws) => dirty === null || dirty.has(ws.id) || !cache.has(ws.id))
+    const answers = await mapLimit(toRead, READ_CONCURRENCY, (ws) =>
+      timed(call('agents.list', { workspaceId: ws.id }))
+    )
+    toRead.forEach((ws, i) => cache.set(ws.id, answers[i].agents))
+    return countAgents(candidates.map((ws) => ({ workspaceId: ws.id, agents: cache.get(ws.id) })))
+  }
+
+  return async function read(dirty = null) {
+    for (let attempt = 1; attempt <= attempts; attempt++) {
+      try {
+        return await once(dirty)
+      } catch (error) {
+        if (error === UNREADABLE) break
+        // Retry with a fresh workspace list.
+      }
+    }
+    // Forget what was cached: the next read starts from Orca's answers again.
+    cache.clear()
+    return null
+  }
+}
+
+/**
+ * Runs reads one at a time and coalesces requests. A request that arrives during a read is not
+ * lost: one more read runs after the current one, and it covers everything requested meanwhile.
+ * @param {(dirty: Set<string> | null) => Promise<any>} read
+ * @param {(counts: any) => void} publish
+ * @returns {{ request: (scope: { all?: boolean, ids?: string[] }) => Promise<void> }}
+ */
+export function createCoalescer(read, publish) {
+  let running = null
+  let again = false
+  let pending = { all: false, ids: new Set() }
+
+  function request(scope) {
+    if (scope.all) pending.all = true
+    for (const id of scope.ids ?? []) pending.ids.add(id)
+    if (running) {
+      again = true
+      return running
+    }
+    running = (async () => {
+      do {
+        again = false
+        const take = pending
+        pending = { all: false, ids: new Set() }
+        const counts = await read(take.all ? null : take.ids)
+        publish(counts)
+      } while (again)
+    })().finally(() => {
+      running = null
+    })
+    return running
+  }
+
+  return { request }
 }
 
 /** Frame timing and travel per animation. `row` is the sprite sheet row (plan section 5). */
@@ -144,14 +285,28 @@ export function pickLocale(tag) {
   return t.startsWith('zh') ? 'zh-TW' : 'en'
 }
 
-/** Status bar label: the same numbers as the panel, in the locale the panel reported. */
+/**
+ * Status bar label: the same numbers as the panel, in the locale the panel reported.
+ * "loading" says loading, not unreadable (review L2).
+ */
 export function statusText(state, locale = 'en') {
-  if (state.status !== 'ok') {
-    return locale === 'zh-TW' ? '忙碌小寵物：無法讀取' : 'Busy Pets: unable to read'
-  }
+  const zh = locale === 'zh-TW'
+  if (state.status === 'loading') return zh ? '忙碌小寵物：讀取中…' : 'Busy Pets: loading…'
+  if (state.status !== 'ok') return zh ? '忙碌小寵物：無法讀取' : 'Busy Pets: unable to read'
   const plus = state.capped ? '+' : ''
-  if (locale === 'zh-TW') {
-    return `忙碌小寵物：${state.working}${plus} 個工作中・${state.waiting}${plus} 個等你`
-  }
+  if (zh) return `忙碌小寵物：${state.working}${plus} 個工作中・${state.waiting}${plus} 個等你`
   return `Busy Pets: ${state.working}${plus} working · ${state.waiting}${plus} waiting`
+}
+
+/** Status bar tone for a state. */
+export function toneFor(state) {
+  if (state.status === 'loading') return 'neutral'
+  if (state.status !== 'ok') return 'danger'
+  return state.waiting > 0 ? 'warning' : 'neutral'
+}
+
+/** Next full re-read delay: fast while anything is counted or the last read failed, slow when idle. */
+export function nextReconcileMs(state) {
+  const active = state.status !== 'ok' || state.working + state.waiting > 0 || state.capped
+  return active ? TIMING.activeReconcileMs : TIMING.idleReconcileMs
 }

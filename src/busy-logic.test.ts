@@ -1,6 +1,79 @@
-// Counting and speed rules (plan sections 3 and 6). Synthetic data only.
+// Counting, reading and speed rules (plan sections 3 and 6). Synthetic data only.
 import { assert, describe, test } from 'orca/testing'
-import { animationFor, countAgents, makeState, statusText, pickLocale, readCounts, frameAfterSwitch, TEXT } from './busy-logic.js'
+import {
+  TIMING,
+  animationFor,
+  countAgents,
+  createCoalescer,
+  createReader,
+  effectiveState,
+  frameAfterSwitch,
+  makeState,
+  nextReconcileMs,
+  pickLocale,
+  statusText,
+  toneFor,
+  withTimeout,
+  TEXT
+} from './busy-logic.js'
+
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
+const isLocal = (row: { hostId: string | null }) => row.hostId === null || row.hostId === 'local'
+
+/** A fake Orca host for the reader: `workspaces` as workspace.list answers them. */
+function fakeHost(opts: {
+  workspaces: Array<{ id: string; hostId: string | null; status?: { terminalCount: number; state: string } }>
+  agents?: Record<string, Array<{ terminalId: string | null; state: string }>>
+  truncatedStatus?: boolean
+  noStatus?: boolean
+  fail?: Set<string>
+  hang?: Set<string>
+}) {
+  const calls: Array<{ method: string; workspaceId?: string }> = []
+  let inFlight = 0
+  let maxInFlight = 0
+  const call = async (method: string, params?: { workspaceId?: string }) => {
+    calls.push({ method, workspaceId: params?.workspaceId })
+    if (method === 'workspace.list') {
+      const workspaces = opts.noStatus
+        ? opts.workspaces.map(({ status: _status, ...rest }) => rest)
+        : opts.workspaces
+      return opts.noStatus
+        ? { workspaces, truncated: false }
+        : { workspaces, truncated: false, statusTruncated: opts.truncatedStatus === true }
+    }
+    const id = params?.workspaceId ?? ''
+    if (opts.hang?.has(id)) return new Promise(() => {})
+    inFlight += 1
+    maxInFlight = Math.max(maxInFlight, inFlight)
+    try {
+      await tick()
+      if (opts.fail?.has(id)) throw new Error('synthetic failure')
+      return { agents: opts.agents?.[id] ?? [] }
+    } finally {
+      inFlight -= 1
+    }
+  }
+  return {
+    call,
+    calls,
+    agentCalls: () => calls.filter((c) => c.method === 'agents.list').length,
+    listCalls: () => calls.filter((c) => c.method === 'workspace.list').length,
+    maxInFlight: () => maxInFlight
+  }
+}
+
+/** n local workspaces; the first `active` ones have one live terminal and one working agent. */
+function fleet(n: number, active: number) {
+  const workspaces = Array.from({ length: n }, (_, i) => ({
+    id: `ws-${i}`,
+    hostId: 'local',
+    status: { terminalCount: i < active ? 1 : 0, state: i < active ? 'working' : 'inactive' }
+  }))
+  const agents: Record<string, Array<{ terminalId: string | null; state: string }>> = {}
+  for (let i = 0; i < active; i++) agents[`ws-${i}`] = [{ terminalId: `t${i}`, state: 'working' }]
+  return { workspaces, agents }
+}
 
 describe('speed buckets', () => {
   test('0 sleeps, 1 and 2 walk, 3 to 5 trot, 6 and up sprint', () => {
@@ -84,10 +157,11 @@ describe('published state', () => {
     const state = makeState(null, 1)
     assert.equal(state.status, 'error')
     assert.equal(statusText(state), 'Busy Pets: unable to read')
+    assert.equal(toneFor(state), 'danger')
   })
 
   test('an ok reading carries the speed bucket', () => {
-    const state = makeState({ working: 6, waiting: 1 }, 2)
+    const state = makeState({ working: 6, waiting: 1, capped: false }, 2)
     assert.deepEqual(state, { status: 'ok', working: 6, waiting: 1, capped: false, animation: 'sprint', updatedAt: 2 })
     assert.equal(statusText(state), 'Busy Pets: 6 working · 1 waiting')
   })
@@ -97,6 +171,68 @@ describe('published state', () => {
     assert.equal(pickLocale('zh-Hant-HK'), 'zh-TW')
     assert.equal(pickLocale('en-US'), 'en')
     assert.equal(pickLocale(undefined), 'en')
+  })
+})
+
+describe('loading is not an error (review L2)', () => {
+  test('before the first reading the status bar says loading, neutral, not unable to read', () => {
+    const loading = { status: 'loading', working: 0, waiting: 0, capped: false, animation: 'sleep', updatedAt: null }
+    assert.equal(statusText(loading), 'Busy Pets: loading…')
+    assert.equal(statusText(loading, 'zh-TW'), '忙碌小寵物：讀取中…')
+    assert.equal(toneFor(loading), 'neutral')
+  })
+
+  test('a stale reading is not loading: it is unable to read', () => {
+    const now = 1_000_000
+    const loading = { status: 'loading', working: 0, waiting: 0, capped: false, animation: 'sleep', updatedAt: null }
+    assert.equal(effectiveState(loading, now).status, 'loading')
+  })
+})
+
+describe('staleness (review M2)', () => {
+  test('a reading older than staleAfterMs is shown as unable to read', () => {
+    const now = 1_000_000
+    const fresh = makeState({ working: 2, waiting: 0, capped: false }, now - TIMING.staleAfterMs + 1)
+    const stale = makeState({ working: 2, waiting: 0, capped: false }, now - TIMING.staleAfterMs - 1)
+    assert.equal(effectiveState(fresh, now).status, 'ok')
+    assert.equal(effectiveState(stale, now).status, 'error')
+    assert.equal(effectiveState(stale, now).working, 2, 'the stored numbers stay; only the status changes')
+  })
+
+  test('reconcile runs fast while agents are counted and slow while none are', () => {
+    assert.equal(nextReconcileMs(makeState({ working: 1, waiting: 0, capped: false }, 1)), TIMING.activeReconcileMs)
+    assert.equal(nextReconcileMs(makeState({ working: 0, waiting: 0, capped: false }, 1)), TIMING.idleReconcileMs)
+    assert.equal(nextReconcileMs(makeState(null, 1)), TIMING.activeReconcileMs, 'a failed read is retried quickly')
+    assert.ok(TIMING.idleReconcileMs > TIMING.activeReconcileMs)
+  })
+})
+
+describe('host call timeout (review M2)', () => {
+  test('a call that never settles rejects within the timeout', async () => {
+    const started = Date.now()
+    let rejected = false
+    try {
+      await withTimeout(new Promise(() => {}), 40)
+    } catch {
+      rejected = true
+    }
+    assert.ok(rejected, 'a never-settling call must reject')
+    assert.ok(Date.now() - started < 1000)
+  })
+
+  test('a read whose host call never settles returns unreadable, not a frozen total', async () => {
+    const saved = TIMING.hostCallTimeoutMs
+    TIMING.hostCallTimeoutMs = 40
+    try {
+      const f = fleet(3, 2)
+      const host = fakeHost({ ...f, hang: new Set(['ws-1']) })
+      const started = Date.now()
+      const counts = await createReader({ call: host.call, isLocal })(null)
+      assert.equal(counts, null)
+      assert.ok(Date.now() - started < 1000, 'the read must give up on its own')
+    } finally {
+      TIMING.hostCallTimeoutMs = saved
+    }
   })
 })
 
@@ -114,50 +250,141 @@ describe('cap and minimum totals', () => {
     const agents = Array.from({ length: 49 }, (_, i) => ({ terminalId: `t${i}`, state: 'working' }))
     assert.equal(countAgents([{ workspaceId: 'ws-a', agents }]).capped, false)
   })
+
+  test('50 done rows in a workspace with no live terminal are never read, so never "50+" (review L3)', async () => {
+    const done = Array.from({ length: 50 }, (_, i) => ({ terminalId: `t${i}`, state: 'done' }))
+    const host = fakeHost({
+      workspaces: [{ id: 'ws-old', hostId: 'local', status: { terminalCount: 0, state: 'inactive' } }],
+      agents: { 'ws-old': done }
+    })
+    const counts = await createReader({ call: host.call, isLocal })(null)
+    assert.deepEqual(counts, { working: 0, waiting: 0, capped: false })
+    assert.equal(host.agentCalls(), 0)
+  })
+
+  test('50 done rows in a workspace with a live terminal stay honest: "50+", since a live row could be hidden', async () => {
+    const done = Array.from({ length: 50 }, (_, i) => ({ terminalId: `t${i}`, state: 'done' }))
+    const host = fakeHost({
+      workspaces: [{ id: 'ws-live', hostId: 'local', status: { terminalCount: 1, state: 'active' } }],
+      agents: { 'ws-live': done }
+    })
+    const counts = await createReader({ call: host.call, isLocal })(null)
+    assert.equal(counts?.capped, true)
+  })
+})
+
+describe('reading: which workspaces are asked (review H2)', () => {
+  test('idle: 77 workspaces with no live terminal cost one call, the workspace list', async () => {
+    const f = fleet(77, 0)
+    const host = fakeHost(f)
+    const counts = await createReader({ call: host.call, isLocal })(null)
+    assert.deepEqual(counts, { working: 0, waiting: 0, capped: false })
+    assert.equal(host.calls.length, 1)
+    assert.equal(host.agentCalls(), 0)
+  })
+
+  test('5 active agents among 77 workspaces: one list plus one call per live workspace', async () => {
+    const f = fleet(77, 5)
+    const host = fakeHost(f)
+    const counts = await createReader({ call: host.call, isLocal })(null)
+    assert.deepEqual(counts, { working: 5, waiting: 0, capped: false })
+    assert.equal(host.calls.length, 6)
+    assert.equal(host.agentCalls(), 5)
+  })
+
+  test('agents.list calls never run more than READ_CONCURRENCY (4) at once', async () => {
+    const f = fleet(12, 12)
+    const host = fakeHost(f)
+    await createReader({ call: host.call, isLocal })(null)
+    assert.equal(host.agentCalls(), 12)
+    assert.ok(host.maxInFlight() <= 4, `max in flight was ${host.maxInFlight()}`)
+  })
+
+  test('an event for one workspace reads only that workspace (dirty ids), reusing the cache for the rest', async () => {
+    const f = fleet(5, 3)
+    const host = fakeHost(f)
+    const read = createReader({ call: host.call, isLocal })
+    await read(null)
+    host.calls.length = 0
+    const counts = await read(new Set(['ws-1']))
+    assert.equal(host.agentCalls(), 1)
+    assert.deepEqual(host.calls.filter((c) => c.method === 'agents.list').map((c) => c.workspaceId), ['ws-1'])
+    assert.deepEqual(counts, { working: 3, waiting: 0, capped: false })
+  })
+
+  test('a workspace that stops having terminals drops out of the count on the next read', async () => {
+    const f = fleet(2, 2)
+    const host = fakeHost(f)
+    const read = createReader({ call: host.call, isLocal })
+    assert.equal((await read(null))?.working, 2)
+    f.workspaces[1] = { id: 'ws-1', hostId: 'local', status: { terminalCount: 0, state: 'inactive' } }
+    assert.equal((await read(new Set(['ws-1'])))?.working, 1)
+  })
+
+  test('a host without status (before host API 1.7) reads every local workspace', async () => {
+    const f = fleet(3, 1)
+    const host = fakeHost({ ...f, noStatus: true })
+    await createReader({ call: host.call, isLocal })(null)
+    assert.equal(host.agentCalls(), 3)
+  })
+
+  test('a status list cut short reads the rows that have no status', async () => {
+    const workspaces = [
+      { id: 'ws-a', hostId: 'local', status: { terminalCount: 0, state: 'inactive' } },
+      { id: 'ws-b', hostId: 'local' }
+    ]
+    const host = fakeHost({ workspaces, truncatedStatus: true, agents: { 'ws-b': [{ terminalId: 't1', state: 'working' }] } })
+    const counts = await createReader({ call: host.call, isLocal })(null)
+    assert.equal(counts?.working, 1)
+    assert.deepEqual(host.calls.filter((c) => c.method === 'agents.list').map((c) => c.workspaceId), ['ws-b'])
+  })
 })
 
 describe('reading with one retry', () => {
-  const LOCAL = { id: 'ws-a', hostId: 'local' }
-  const REMOTE = { id: 'ws-r', hostId: 'ssh:example' }
-  const isLocal = (row) => row.hostId === null || row.hostId === 'local'
+  const LOCAL = { id: 'ws-a', hostId: 'local', status: { terminalCount: 1, state: 'working' } }
+  const REMOTE = { id: 'ws-r', hostId: 'ssh:example', status: { terminalCount: 1, state: 'working' } }
 
   test('a workspace removed between the two lists is retried once with a fresh list', async () => {
     let listCalls = 0
-    const call = async (method, params) => {
+    const call = async (method: string, params?: { workspaceId?: string }) => {
       if (method === 'workspace.list') {
         listCalls += 1
         // First listing still includes a workspace that has just been removed.
-        return { workspaces: listCalls === 1 ? [LOCAL, { id: 'ws-gone', hostId: 'local' }] : [LOCAL], truncated: false }
+        return {
+          workspaces: listCalls === 1 ? [LOCAL, { id: 'ws-gone', hostId: 'local', status: { terminalCount: 1, state: 'working' } }] : [LOCAL],
+          truncated: false,
+          statusTruncated: false
+        }
       }
-      if (params.workspaceId === 'ws-gone') throw new Error('no workspace has this id')
+      if (params?.workspaceId === 'ws-gone') throw new Error('no workspace has this id')
       return { agents: [{ terminalId: 't1', state: 'working' }] }
     }
-    const counts = await readCounts(call, isLocal)
+    const counts = await createReader({ call, isLocal })(null)
     assert.deepEqual(counts, { working: 1, waiting: 0, capped: false })
     assert.equal(listCalls, 2)
   })
 
   test('a failure on both attempts is unreadable (null), never zero', async () => {
     let listCalls = 0
-    const call = async (method) => {
+    const call = async (method: string) => {
       if (method === 'workspace.list') {
         listCalls += 1
-        return { workspaces: [LOCAL], truncated: false }
+        return { workspaces: [LOCAL], truncated: false, statusTruncated: false }
       }
       throw new Error('unavailable')
     }
-    assert.equal(await readCounts(call, isLocal), null)
+    assert.equal(await createReader({ call, isLocal })(null), null)
     assert.equal(listCalls, 2)
   })
 
   test('remote workspaces are not asked for at all', async () => {
-    const asked = []
-    const call = async (method, params) => {
-      if (method === 'workspace.list') return { workspaces: [LOCAL, REMOTE], truncated: false }
-      asked.push(params.workspaceId)
+    const asked: string[] = []
+    const call = async (method: string, params?: { workspaceId?: string }) => {
+      if (method === 'workspace.list') return { workspaces: [LOCAL, REMOTE], truncated: false, statusTruncated: false }
+      asked.push(params?.workspaceId ?? '')
       return { agents: [] }
     }
-    await readCounts(call, isLocal)
+    await createReader({ call, isLocal })(null)
     assert.deepEqual(asked, ['ws-a'])
   })
 
@@ -167,8 +394,70 @@ describe('reading with one retry', () => {
       listCalls += 1
       return { workspaces: [LOCAL], truncated: true }
     }
-    assert.equal(await readCounts(call, isLocal), null)
+    assert.equal(await createReader({ call, isLocal })(null), null)
     assert.equal(listCalls, 1)
+  })
+
+  test('after a failed read the cache is forgotten, so the next read asks again', async () => {
+    let fail = true
+    let agentCalls = 0
+    const call = async (method: string) => {
+      if (method === 'workspace.list') return { workspaces: [LOCAL], truncated: false, statusTruncated: false }
+      agentCalls += 1
+      if (fail) throw new Error('unavailable')
+      return { agents: [{ terminalId: 't1', state: 'working' }] }
+    }
+    const read = createReader({ call, isLocal })
+    assert.equal(await read(null), null)
+    fail = false
+    assert.equal((await read(new Set()))?.working, 1, 'an empty dirty set must still read a workspace missing from the cache')
+    assert.ok(agentCalls >= 3)
+  })
+})
+
+describe('coalescing: a request during a read is not lost (review M3)', () => {
+  test('a request made during a read runs one more read after it', async () => {
+    const reads: Array<(v: unknown) => void> = []
+    let calls = 0
+    const published: unknown[] = []
+    const coalescer = createCoalescer(
+      () => {
+        calls += 1
+        return new Promise((resolve) => reads.push(resolve))
+      },
+      (counts) => published.push(counts)
+    )
+    const first = coalescer.request({ all: true })
+    coalescer.request({ ids: ['ws-x'] })
+    coalescer.request({ ids: ['ws-y'] })
+    assert.equal(calls, 1, 'the second request waits for the first read')
+    reads[0]({ working: 1, waiting: 0, capped: false })
+    await tick()
+    assert.equal(calls, 2, 'the request made during the read must run again')
+    assert.deepEqual(published, [{ working: 1, waiting: 0, capped: false }])
+    reads[1]({ working: 2, waiting: 0, capped: false })
+    await first
+    assert.equal(published.length, 2)
+  })
+
+  test('the follow-up read carries the ids requested during the first read', async () => {
+    const scopes: Array<Set<string> | null> = []
+    const reads: Array<(v: unknown) => void> = []
+    const coalescer = createCoalescer(
+      (dirty) => {
+        scopes.push(dirty)
+        return new Promise((resolve) => reads.push(resolve))
+      },
+      () => {}
+    )
+    const first = coalescer.request({ all: true })
+    coalescer.request({ ids: ['ws-late'] })
+    reads[0](null)
+    await tick()
+    reads[1](null)
+    await first
+    assert.equal(scopes[0], null)
+    assert.deepEqual([...(scopes[1] ?? [])], ['ws-late'])
   })
 })
 

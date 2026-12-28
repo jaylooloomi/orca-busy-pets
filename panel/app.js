@@ -1,6 +1,6 @@
 // Busy Pets panel. Draws the cat from the worker's counts. It never reads or shows agent titles,
 // tasks or terminal text: the worker only sends counts and a status.
-import { ANIMATIONS, BANG_ROW, TEXT, frameAfterSwitch, pickLocale } from '../src/busy-logic.js'
+import { ANIMATIONS, BANG_ROW, TEXT, effectiveState, frameAfterSwitch, pickLocale } from '../src/busy-logic.js'
 
 const SHEET_CELL = 48 // native px per sprite frame (assets/cat-sheet.png)
 const SCALE = 2
@@ -27,7 +27,10 @@ note.textContent = T.note
 const reducedQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
 let reduced = reducedQuery.matches
 
-let view = { status: 'loading', working: 0, waiting: 0, capped: false, animation: 'sleep' }
+// `view` is what the worker last sent; `shown` is what the panel displays (a reading older than
+// the stale limit is shown as unable to read, review M2).
+let view = { status: 'loading', working: 0, waiting: 0, capped: false, animation: 'sleep', updatedAt: null }
+let shown = view
 let anim = 'sleep'
 let frame = 0
 let frameElapsed = 0
@@ -60,9 +63,10 @@ function drawFrame() {
 }
 
 function paintText() {
-  const error = view.status === 'error'
+  const s = shown
+  const error = s.status === 'error'
   runway.classList.toggle('error', error)
-  if (view.status === 'loading') {
+  if (s.status === 'loading') {
     workingChip.textContent = T.loading
     workingChip.className = 'chip'
     waitingChip.hidden = true
@@ -71,18 +75,18 @@ function paintText() {
     workingChip.className = 'chip error'
     waitingChip.hidden = true
   } else {
-    workingChip.textContent = T.working(view.working, view.capped)
+    workingChip.textContent = T.working(s.working, s.capped)
     workingChip.className = 'chip'
     // Both numbers always show: "0 waiting" is neutral, anything above 0 is highlighted.
     waitingChip.hidden = false
-    waitingChip.textContent = T.waiting(view.waiting, view.capped)
-    waitingChip.className = view.waiting > 0 ? 'chip warn' : 'chip'
+    waitingChip.textContent = T.waiting(s.waiting, s.capped)
+    waitingChip.className = s.waiting > 0 ? 'chip warn' : 'chip'
   }
-  const showBang = view.status === 'ok' && view.waiting > 0
+  const showBang = s.status === 'ok' && s.waiting > 0
   runway.classList.toggle('has-bang', showBang)
   bang.style.backgroundPosition = `0px ${-BANG_ROW * CELL}px`
   // On a read failure the caption says so, instead of naming a speed the cat does not have.
-  caption.textContent = view.status === 'error' ? T.error : view.status === 'loading' ? T.loading : (T[anim] ?? '')
+  caption.textContent = s.status === 'error' ? T.error : s.status === 'loading' ? T.loading : (T[anim] ?? '')
 }
 
 function applyState(next) {
@@ -92,9 +96,11 @@ function applyState(next) {
     working: Number.isFinite(next.working) ? next.working : 0,
     waiting: Number.isFinite(next.waiting) ? next.waiting : 0,
     capped: next.capped === true,
-    animation: next.animation ?? 'sleep'
+    animation: next.animation ?? 'sleep',
+    updatedAt: Number.isFinite(next.updatedAt) ? next.updatedAt : null
   }
-  anim = view.status === 'ok' ? view.animation : 'sleep'
+  shown = effectiveState(view, Date.now())
+  anim = shown.status === 'ok' ? shown.animation : 'sleep'
   if (!ANIMATIONS[anim]) anim = 'sleep'
   // Keep the frame index across a speed change: the next frame shown continues the sequence.
   frame = frameAfterSwitch(frame, anim)
@@ -162,6 +168,10 @@ reducedQuery.addEventListener?.('change', (event) => {
 setPosition()
 paintText()
 drawFrame()
+
+// A reading goes stale when the worker stops sending: re-check every few seconds, so the panel
+// turns to "unable to read" without waiting for a new message.
+setInterval(() => applyState(view), 5000)
 
 if (typeof orca !== 'undefined') {
   // Orca sets the light/dark class on <html> itself; the CSS reads it, so theme needs no code here.

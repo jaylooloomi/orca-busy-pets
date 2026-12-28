@@ -52,11 +52,14 @@ function buildPage({ theme, reduced, locale = 'en', initial, script }) {
       request(name, input) {
         (window.__requests ||= []).push({ name, input });
         if (name === 'busy.locale') return Promise.resolve({ locale: input && input.locale });
-        return name === 'busy.state' ? Promise.resolve(window.__initial) : Promise.reject(new Error('unknown'));
+        return name === 'busy.state' ? Promise.resolve(stamp(window.__initial)) : Promise.reject(new Error('unknown'));
       }
     }
   };
-  window.__emit = (state) => (window.__handlers['busy.changed'] || []).forEach((f) => f(state));
+  // The worker stamps every reading with the time it was read. Scenarios that do not say a time get
+  // "now", so only the stale check sends an old one.
+  const stamp = (s) => (s && s.status === 'ok' && s.updatedAt === undefined ? { ...s, updatedAt: Date.now() } : s);
+  window.__emit = (state) => (window.__handlers['busy.changed'] || []).forEach((f) => f(stamp(state)));
   window.__hidden = (value) => {
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => value });
     document.dispatchEvent(new Event('visibilitychange'));
@@ -155,7 +158,7 @@ async function openPage(url, width, height) {
 const checks = []
 const check = (name, ok, detail = '') => { checks.push({ name, ok: Boolean(ok), detail: String(detail) }); if (process.env.PANEL_DEBUG) console.error(ok ? 'PASS' : 'FAIL', name, ok ? '' : String(detail)) }
 
-const initial = { status: 'ok', working: 0, waiting: 0, animation: 'sleep', updatedAt: 0 }
+const initial = { status: 'ok', working: 0, waiting: 0, animation: 'sleep' }
 const speedCases = [
   { working: 0, caption: 'Sleeping' },
   { working: 1, caption: 'Walking' },
@@ -169,29 +172,34 @@ const mainScript = `
   const out = { speeds: [] };
   for (const c of ${JSON.stringify(speedCases)}) {
     const animation = c.working === 0 ? 'sleep' : c.working <= 2 ? 'walk' : c.working <= 5 ? 'trot' : 'sprint';
-    window.__emit({ status: 'ok', working: c.working, waiting: 0, animation, updatedAt: 1 });
+    window.__emit({ status: 'ok', working: c.working, waiting: 0, animation });
     await window.__wait(60);
     const before = window.__frames;
     await window.__wait(1000);
     out.speeds.push({ working: c.working, caption: document.getElementById('caption').textContent,
       frames1s: window.__frames - before, workingText: document.getElementById('working').textContent });
   }
-  window.__emit({ status: 'ok', working: 0, waiting: 2, animation: 'sleep', updatedAt: 2 });
+  window.__emit({ status: 'ok', working: 0, waiting: 2, animation: 'sleep' });
   await window.__wait(60);
   out.waiting = { waitingText: document.getElementById('waiting').textContent, waitingHidden: document.getElementById('waiting').hidden,
     bang: document.getElementById('runway').classList.contains('has-bang'), caption: document.getElementById('caption').textContent };
-  window.__emit({ status: 'error', working: 0, waiting: 0, animation: 'sleep', updatedAt: 3 });
+  window.__emit({ status: 'error', working: 0, waiting: 0, animation: 'sleep' });
   await window.__wait(60);
   out.error = { workingText: document.getElementById('working').textContent, waitingHidden: document.getElementById('waiting').hidden,
     bang: document.getElementById('runway').classList.contains('has-bang'), errorClass: document.getElementById('runway').classList.contains('error') };
-  window.__emit({ status: 'ok', working: 3, waiting: 0, animation: 'trot', updatedAt: 4 });
+  // A reading two minutes old: the worker has stopped sending, so the panel must say unable to read.
+  window.__emit({ status: 'ok', working: 3, waiting: 0, animation: 'trot', updatedAt: Date.now() - 120000 });
+  await window.__wait(60);
+  out.stale = { workingText: document.getElementById('working').textContent, errorClass: document.getElementById('runway').classList.contains('error'),
+    caption: document.getElementById('caption').textContent };
+  window.__emit({ status: 'ok', working: 3, waiting: 0, animation: 'trot' });
   await window.__wait(100);
   window.__hidden(true);
   await window.__wait(50);
   const h0 = window.__frames;
   await window.__wait(1000);
   out.hiddenFrames = window.__frames - h0;
-  window.__emit({ status: 'ok', working: 7, waiting: 1, animation: 'sprint', updatedAt: 5 });
+  window.__emit({ status: 'ok', working: 7, waiting: 1, animation: 'sprint' });
   await window.__wait(60);
   out.hiddenUpdate = document.getElementById('working').textContent;
   window.__hidden(false);
@@ -204,12 +212,12 @@ const mainScript = `
 
 const reducedScript = `
   const cat = document.getElementById('cat');
-  window.__emit({ status: 'ok', working: 6, waiting: 0, animation: 'sprint', updatedAt: 1 });
+  window.__emit({ status: 'ok', working: 6, waiting: 0, animation: 'sprint' });
   await window.__wait(60);
   const f0 = window.__frames, l0 = cat.style.left;
   await window.__wait(1500);
   const out = { frameChanges: window.__frames - f0, leftStart: l0, leftEnd: cat.style.left };
-  window.__emit({ status: 'ok', working: 4, waiting: 0, animation: 'trot', updatedAt: 2 });
+  window.__emit({ status: 'ok', working: 4, waiting: 0, animation: 'trot' });
   await window.__wait(60);
   out.workingText = document.getElementById('working').textContent;
   out.caption = document.getElementById('caption').textContent;
@@ -222,10 +230,10 @@ const continuityScript = `
   const cat = document.getElementById('cat');
   const col = () => Math.round(-parseFloat(cat.style.backgroundPosition.split(' ')[0]) / 96);
   const samples = [];
-  window.__emit({ status: 'ok', working: 2, waiting: 0, animation: 'walk', updatedAt: 1 });
+  window.__emit({ status: 'ok', working: 2, waiting: 0, animation: 'walk' });
   await window.__wait(400);
   for (let i = 0; i < 160; i++) {
-    if (i === 60) window.__emit({ status: 'ok', working: 6, waiting: 0, animation: 'sprint', updatedAt: 2 });
+    if (i === 60) window.__emit({ status: 'ok', working: 6, waiting: 0, animation: 'sprint' });
     samples.push(col());
     await window.__wait(10);
   }
@@ -242,7 +250,7 @@ const continuityScript = `
 const mirrorScript = `
   const cat = document.getElementById('cat');
   const bang = document.getElementById('bang');
-  window.__emit({ status: 'ok', working: 4, waiting: 1, animation: 'trot', updatedAt: 1 });
+  window.__emit({ status: 'ok', working: 4, waiting: 1, animation: 'trot' });
   const offsets = {};
   const started = Date.now();
   while (Date.now() - started < 12000 && !(offsets.right && offsets.left)) {
@@ -255,13 +263,13 @@ const mirrorScript = `
 `
 
 const states = {
-  sleep: { status: 'ok', working: 0, waiting: 0, animation: 'sleep', updatedAt: 0 },
-  walk: { status: 'ok', working: 2, waiting: 0, animation: 'walk', updatedAt: 0 },
-  trot: { status: 'ok', working: 4, waiting: 0, animation: 'trot', updatedAt: 0 },
-  sprint: { status: 'ok', working: 7, waiting: 3, animation: 'sprint', updatedAt: 0 },
-  waiting: { status: 'ok', working: 0, waiting: 2, animation: 'sleep', updatedAt: 0 },
-  capped: { status: 'ok', working: 50, waiting: 0, capped: true, animation: 'sprint', updatedAt: 0 },
-  error: { status: 'error', working: 0, waiting: 0, animation: 'sleep', updatedAt: 0 }
+  sleep: { status: 'ok', working: 0, waiting: 0, animation: 'sleep' },
+  walk: { status: 'ok', working: 2, waiting: 0, animation: 'walk' },
+  trot: { status: 'ok', working: 4, waiting: 0, animation: 'trot' },
+  sprint: { status: 'ok', working: 7, waiting: 3, animation: 'sprint' },
+  waiting: { status: 'ok', working: 0, waiting: 2, animation: 'sleep' },
+  capped: { status: 'ok', working: 50, waiting: 0, capped: true, animation: 'sprint' },
+  error: { status: 'error', working: 0, waiting: 0, animation: 'sleep' }
 }
 
 try {
@@ -286,6 +294,8 @@ try {
     check('waiting: shows "2 waiting for you", bang on, speed text kept (sleeping at 0)',
       r.waiting.waitingText === '2 waiting for you' && !r.waiting.waitingHidden && r.waiting.bang && r.waiting.caption === 'Sleeping', JSON.stringify(r.waiting))
     check('error: shows "unable to read", never 0', r.error.workingText === 'unable to read' && r.error.waitingHidden && !r.error.bang && r.error.errorClass, JSON.stringify(r.error))
+    check('stale reading (2 min old) shows "unable to read", not the old count (review M2)',
+      r.stale.workingText === 'unable to read' && r.stale.errorClass && r.stale.caption === 'unable to read', JSON.stringify(r.stale))
     check('hidden: animation stops (0 frames in 1 s hidden)', r.hiddenFrames === 0, `frames=${r.hiddenFrames}`)
     check('hidden: numbers still update while hidden', r.hiddenUpdate === '7 working', r.hiddenUpdate)
     check('shown again: animation resumes', r.shownFrames > 0, `frames=${r.shownFrames}`)

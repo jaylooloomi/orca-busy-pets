@@ -34,6 +34,11 @@ Only run the `--approve` line with the fingerprint Orca printed, after the owner
 | 6. Reduced motion | Turn on "Reduce motion" in Windows (Settings → Accessibility → Visual effects → Animation effects off). Reopen the panel. | The cat is still; numbers still update. |
 | 7. Read failure | Hard to force live. Try to disconnect a remote host or stop Orca's status service while the panel is open. | "unable to read" shows, never 0. Not verified if it cannot be forced. |
 | Status bar | Look at the status bar item. | Text matches the panel's numbers. |
+| Limit: restored agents (README "Limits") | Quit Orca with agents working, start it again, and watch the panel for 2 minutes. Compare with the sidebar after each minute. | Not a fail if the count runs high until each agent reports. Record how long it lasts and what the sidebar showed. |
+| Limit: closed pane (README "Limits") | Close one working agent's pane. Start a stopwatch. | The count drops within 5 s while anything is counted. Record the time. If it takes longer, record it; it is a limit, not a fail. |
+| Limit: status bar language | Start Orca with Traditional Chinese, and look at the status bar before opening the panel. | English until the panel opens, then Traditional Chinese. "loading" is neutral, not red. |
+| Stale reading (review M2) | Not forced live. If the status bar stops changing for more than a minute while agents change, note it. | The panel shows "unable to read" after 60 s with no update. Not verified live if it cannot be forced. |
+| Limit: blank panel (README "Limits") | Only if the owner has turned off `experimentalPluginIsolatedFrames`. Do not change that setting for this test. | Recorded as a known limit; no change to the owner's settings. |
 
 ## 3. Unload
 
