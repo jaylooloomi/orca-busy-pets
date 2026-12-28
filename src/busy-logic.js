@@ -14,6 +14,10 @@ export const AGENT_LIST_CAP = 50
  *   MAX_WAIT after its first unread event (plan: updates within 2 s).
  * - hostCallTimeoutMs: no host call may hold the numbers forever (review M2).
  * - staleAfterMs: a published reading older than this is shown as "unable to read".
+ * - watchdogMs: how often the worker checks that its reading is not older than staleAfterMs (review F4).
+ * - backoffBaseMs / backoffMaxMs: after a timed-out call, no new host call for this long; doubles on
+ *   each further timeout up to backoffMaxMs, and resets on the next answer (review F5).
+ * - maxInFlight: host calls issued and not yet answered, abandoned timeouts included (review F5).
  */
 export const TIMING = {
   activeReconcileMs: 5000,
@@ -21,8 +25,15 @@ export const TIMING = {
   debounceMs: 200,
   maxWaitMs: 1000,
   hostCallTimeoutMs: 4000,
-  staleAfterMs: 60000
+  staleAfterMs: 60000,
+  watchdogMs: 5000,
+  backoffBaseMs: 2000,
+  backoffMaxMs: 30000,
+  maxInFlight: 8
 }
+
+/** The message of the error `withTimeout` rejects with. */
+export const TIMEOUT_MESSAGE = 'host call timed out'
 
 /** Concurrent `agents.list` calls in one read. */
 export const READ_CONCURRENCY = 4
@@ -99,7 +110,7 @@ export function effectiveState(state, now) {
 /** Rejects if `promise` does not settle within `ms`. The timer is always cleared. */
 export function withTimeout(promise, ms) {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('host call timed out')), ms)
+    const timer = setTimeout(() => reject(new Error(TIMEOUT_MESSAGE)), ms)
     promise.then(
       (value) => {
         clearTimeout(timer)
@@ -134,37 +145,82 @@ async function mapLimit(items, limit, fn) {
 }
 
 const UNREADABLE = Symbol('unreadable')
+// The read made no host call: the host is still busy with calls it has not answered, or it is backing off.
+const BLOCKED = Symbol('blocked')
 
 /**
  * Makes the reader. One read is:
  *   1. one `workspace.list({ includeStatus: true })`: every local workspace with Orca's status for it
  *      (`status.state`, from `worktree.ps`);
- *   2. `agents.list` only for workspaces whose status is not "inactive", at most READ_CONCURRENCY at once,
- *      and only the ones asked for: all of them on a full read, or the changed ones after an event
- *      (`dirty` ids). Other workspaces keep their last answer from the cache.
+ *   2. `agents.list` for the candidate workspaces, at most READ_CONCURRENCY at once. A candidate is a
+ *      workspace whose status is not "inactive", or any workspace an event marked (review F3). On a full
+ *      read (`dirty` null) that is every candidate; after an event, only the marked ones and any that
+ *      have no cached answer yet. Other workspaces keep their last answer from the cache.
+ * An event id must be the one `workspace.list` uses (review F1). An id that no listed workspace has
+ * cannot be placed, so the read covers every candidate instead.
+ * Host calls are bounded (review F5): no more than TIMING.maxInFlight unanswered at once, and after a
+ * timed-out call no new call until the backoff ends. Such a read gives null, with no retry.
  * A workspace removed between the two lists makes `agents.list` fail; the read is then repeated
- * once with a fresh `workspace.list`. A truncated list, or a host without status (`includeStatus`
- * unsupported: no `statusTruncated` key), is handled as described in the code below. Still failing
- * gives null (unreadable), never a partial total.
+ * once with a fresh `workspace.list`. A truncated list is unreadable. Still failing gives null
+ * (unreadable), never a partial total.
  * @param {{
  *   call: (method: string, params?: unknown) => Promise<any>,
  *   isLocal: (workspace: { hostId: string | null }) => boolean,
  *   attempts?: number
  * }} options
- * @returns {(dirty: Set<string> | null) => Promise<{ working: number, waiting: number, capped: boolean } | null>}
- *   `dirty` null means every candidate is read again. Never rejects.
+ * @returns {((dirty: Set<string> | null) => Promise<{ working: number, waiting: number, capped: boolean } | null>) & { backoffLeftMs: () => number }}
+ *   `dirty` null means every candidate is read again. Never rejects. `backoffLeftMs` says how long
+ *   until the host may be called again (0 when it may).
  */
 export function createReader({ call, isLocal, attempts = 2 }) {
   const cache = new Map()
-  const timed = (promise) => withTimeout(promise, TIMING.hostCallTimeoutMs)
+  // Calls issued and not yet answered, abandoned timeouts included: a timed-out call is not cancelled,
+  // so it keeps its slot until Orca answers it.
+  let inFlight = 0
+  let backoffUntil = 0
+  let backoffMs = TIMING.backoffBaseMs
+
+  function issue(method, params) {
+    if (Date.now() < backoffUntil || inFlight >= TIMING.maxInFlight) throw BLOCKED
+    inFlight += 1
+    let pending
+    try {
+      pending = Promise.resolve(call(method, params))
+    } catch (error) {
+      pending = Promise.reject(error)
+    }
+    const settle = () => {
+      inFlight -= 1
+    }
+    pending.then(settle, settle)
+    return withTimeout(pending, TIMING.hostCallTimeoutMs).then(
+      (value) => {
+        backoffMs = TIMING.backoffBaseMs
+        return value
+      },
+      (error) => {
+        if (error?.message === TIMEOUT_MESSAGE) {
+          backoffUntil = Date.now() + backoffMs
+          backoffMs = Math.min(backoffMs * 2, TIMING.backoffMaxMs)
+        }
+        throw error
+      }
+    )
+  }
 
   async function once(dirty) {
-    const listed = await timed(call('workspace.list', { includeStatus: true }))
+    const listed = await issue('workspace.list', { includeStatus: true })
     // A truncated list could hide agents, so the total would be wrong: unreadable, no retry.
     if (listed.truncated) throw UNREADABLE
     const hasStatus = 'statusTruncated' in listed
+    const listedIds = new Set(listed.workspaces.map((ws) => ws.id))
+    // An event id that no listed workspace has cannot be placed: read every candidate instead (F1).
+    const scope = dirty !== null && [...dirty].every((id) => listedIds.has(id)) ? dirty : null
     const local = listed.workspaces.filter(isLocal)
     const candidates = local.filter((ws) => {
+      // The event marked this workspace: read it whatever its status says (F3). Orca's status can
+      // lag the agents by about a second, so a status of "inactive" does not prove nothing runs.
+      if (scope !== null && scope.has(ws.id)) return true
       // No status at all (host before 1.7): every local workspace must be read.
       if (!hasStatus) return true
       // Orca's own status for the row (worktree.ps). "inactive" means no working, waiting or active
@@ -176,27 +232,30 @@ export function createReader({ call, isLocal, attempts = 2 }) {
     })
     const ids = new Set(candidates.map((ws) => ws.id))
     for (const id of [...cache.keys()]) if (!ids.has(id)) cache.delete(id)
-    const toRead = candidates.filter((ws) => dirty === null || dirty.has(ws.id) || !cache.has(ws.id))
-    const answers = await mapLimit(toRead, READ_CONCURRENCY, (ws) =>
-      timed(call('agents.list', { workspaceId: ws.id }))
-    )
+    const toRead = candidates.filter((ws) => scope === null || scope.has(ws.id) || !cache.has(ws.id))
+    const answers = await mapLimit(toRead, READ_CONCURRENCY, (ws) => issue('agents.list', { workspaceId: ws.id }))
     toRead.forEach((ws, i) => cache.set(ws.id, answers[i].agents))
     return countAgents(candidates.map((ws) => ({ workspaceId: ws.id, agents: cache.get(ws.id) })))
   }
 
-  return async function read(dirty = null) {
+  async function read(dirty = null) {
     for (let attempt = 1; attempt <= attempts; attempt++) {
       try {
         return await once(dirty)
       } catch (error) {
-        if (error === UNREADABLE) break
-        // Retry with a fresh workspace list.
+        // Unreadable, or no call may be made now: retrying would not change the answer.
+        if (error === UNREADABLE || error === BLOCKED) break
+        // Any other failure: retry with a fresh workspace list (a timeout starts a backoff, so the
+        // retry is blocked and the read ends here).
       }
     }
     // Forget what was cached: the next read starts from Orca's answers again.
     cache.clear()
     return null
   }
+
+  read.backoffLeftMs = () => Math.max(0, backoffUntil - Date.now())
+  return read
 }
 
 /**
@@ -308,8 +367,11 @@ export function toneFor(state) {
   return state.waiting > 0 ? 'warning' : 'neutral'
 }
 
-/** Next full re-read delay: fast while anything is counted or the last read failed, slow when idle. */
-export function nextReconcileMs(state) {
+/**
+ * Next full re-read delay: fast while anything is counted or the last read failed, slow when idle.
+ * `floorMs` (the reader's backoff left) is never undercut, so a backoff is not retried early.
+ */
+export function nextReconcileMs(state, floorMs = 0) {
   const active = state.status !== 'ok' || state.working + state.waiting > 0 || state.capped
-  return active ? TIMING.activeReconcileMs : TIMING.idleReconcileMs
+  return Math.max(active ? TIMING.activeReconcileMs : TIMING.idleReconcileMs, floorMs)
 }

@@ -58,6 +58,10 @@ These are facts about what Orca's plugin API gives a plugin. They are not bugs t
   A workspace Orca reports as inactive is never read, so it never shows "50+".
 - **Status bar language.** The worker cannot read Orca's locale. The status bar says English until the
   panel opens and reports its locale. Loading shows "Busy Pets: loading…", which is neutral, not an error.
+- **A worker that stops.** If the worker stops (Orca stops the plugin, or the worker crashes), nothing
+  updates the panel or the status bar. The status bar keeps its last text. An open panel shows "unable to
+  read" once its own check sees a reading older than 60 s. We have not verified what Orca does to the
+  status bar text when a plugin stops.
 - **Remote and folder-less agents.** Agents on other hosts are not counted. Agents in a workspace that
   Orca does not list are not counted either.
 - **The panel can stay blank.** The panel runs in Orca's isolated plugin frame. That is on by default
@@ -71,10 +75,18 @@ These are facts about what Orca's plugin API gives a plugin. They are not bugs t
 - Each read makes one `workspace.list` call with `includeStatus`. That call gives each workspace Orca's
   status. Only workspaces that are not "inactive" get an `agents.list` call. Chat agents have no terminal,
   so the status is the gate, not the terminal count. At most 4 run at once.
-- A change event re-reads only the workspace it names. A full re-read runs every 5 s while anything is
-  counted, and every 30 s when nothing is.
-- Every host call has a 4 s timeout. If a read still fails, the panel shows "unable to read". A reading
-  older than 60 s also shows "unable to read", so a stalled worker cannot freeze the numbers.
+- A change event names its workspace by the id `workspace.list` gives it (`identity:<key>` for a git
+  worktree with an identity), and only that workspace is re-read. An id no listed workspace has makes the
+  next read cover every workspace. An event's workspace is read even when its status says "inactive",
+  because Orca's status can lag the agents by about a second.
+- A full re-read runs every 5 s while anything is counted, and every 30 s when nothing is. Each new
+  reading re-arms that timer, so a shorter delay replaces a longer one that is already waiting.
+- Every host call has a 4 s timeout. Orca does not cancel a call that times out, so the plugin keeps
+  counting it as in flight: at most 8 unanswered calls at once. After a timeout, no new host call for
+  2 s; each further timeout doubles that, up to 30 s, and the next answer resets it. Reads in that time
+  show "unable to read".
+- A reading older than 60 s also shows "unable to read". The worker checks this every 5 s, so a read loop
+  that stalls cannot freeze the numbers.
 - Measured calls, for 77 local workspaces: see [Verification](#verification).
 
 ## Permissions
@@ -114,13 +126,20 @@ Layout:
 
 Simulated only so far. Live checks are listed in [docs/live-test.md](docs/live-test.md).
 
-- `orca plugin test`: 51 tests. Chat agents with no terminal counted (working, blocked, waiting), an
-  inactive workspace never read, counting, speed thresholds 0/1/2/3/5/6, read failure and one retry,
-  truncated list, 50-row cap (done rows included), remote workspaces excluded, each workspace counted
-  from its own rows, a continuous event stream still updating within the bounded wait, update within
-  2 s, workspace events and the reconcile timer re-reading, a request made during a read not lost,
-  a host call that never settles giving up, loading not shown as an error, the locale sent by the panel,
-  the call bound (idle and active), and a worker that leaves a timer running failing with a message.
+- `orca plugin test`: 61 tests, built on one shared fixture (`src/test-fixtures.ts`) with Orca's real shapes:
+  identity list ids that differ from the raw event id, folder rows, chat agents with no terminal, and a
+  status that stays stale for 1 s. Each of F1 to F5 was reverted in a scratch copy: seven mutants, and each
+  one fails at least one test. The same suite passes 61 of 61 unmutated. It covers: chat agents with no
+  terminal counted (working, blocked, waiting); an inactive workspace never read on a full read; counting;
+  speed thresholds 0/1/2/3/5/6; read failure and one retry; truncated list; 50-row cap (done rows
+  included); remote workspaces excluded; each workspace counted from its own rows; a continuous event
+  stream still updating within the bounded wait; end to end, idle to working to blocked to done within 2 s,
+  in a cached workspace and in a previously inactive one; an event read only for its own workspace; a
+  folder event; the reconcile timer re-armed after a publish; the reconcile timer correcting without an
+  event; a workspace removed event; a stale reading turned to "unable to read" by the watchdog; a request
+  made during a read not lost; a host call that never settles giving up, a backoff with no new call, and
+  the in-flight bound; loading not shown as an error; the locale sent by the panel; the call bound (idle
+  and active); and a worker that leaves a timer running failing with a message.
 - `node test/panel-checks.mjs`: 117 browser checks. Speeds, waiting (including "0 waiting"), error,
   a reading two minutes old shown as "unable to read", hidden panel stops animation, reduced motion,
   no frame skipped across a speed change, the "!" mirrored when the cat faces left, Traditional
@@ -133,10 +152,13 @@ Simulated only so far. Live checks are listed in [docs/live-test.md](docs/live-t
 | Idle, nothing live | about 936 per minute | about 2 per minute (one list every 30 s) |
 | 5 agents working in 5 of the 77 | about 936 per minute | about 72 per minute (one list plus up to 5 reads every 5 s) |
 
-  The measured window includes the first read, so the idle case shows 3 calls in 65 s. An event burst
-  adds one list and one read for the workspace it names.
+  In this version the idle window had 3 calls in 65 s, which includes the first read, and the active
+  window had 13 lists and 65 reads (78 calls, 72 per minute). The per-minute figures are the steady state.
+  An event burst adds one list and one read for the workspace it names. A timed-out call adds nothing
+  while its backoff lasts.
 - Read-only comparison with Orca's own agent states (`tools/compare-with-orca.mjs`, see
-  `docs/compare-with-orca.md`): 5 of 5 live runs agreed on working and waiting counts, with counts only.
+  `docs/compare-with-orca.md`): in this version 3 of 3 live runs and the synthetic fixture agreed on working
+  and waiting counts (earlier versions: 5 of 5 live runs). Counts only.
   It checks the counting, not the plugin's host calls.
 
 ## Traditional Chinese
@@ -184,14 +206,17 @@ Agent 越忙，小貓跑越快。這是 Orca 的外掛：側邊面板裡有一�
 - **關閉的窗格。** Orca 關閉窗格時不送事件，外掛也看不到 Orca 內部的對應訊號。被關閉的 Agent 會一直計入，直到下一次重新讀取：有東西被計入時最多 5 秒，沒有時最多 30 秒。
 - **50 列上限。** `agents.list` 每個工作區最多回傳 50 列，而且不說明是否被截斷。Orca 狀態不是 inactive 的工作區若回傳 50 列，會顯示「50+」。已完成的列也會佔用這 50 列，因為 `agents.list` 不能依狀態篩選，所以只回傳已完成的列時也可能出現「50+」。Orca 顯示為 inactive 的工作區不會被讀取，所以不會顯示「50+」。
 - **狀態列語言。** 外掛的 worker 讀不到 Orca 的語言設定。面板開啟並回報語言前，狀態列是英文。讀取中顯示 "Busy Pets: loading…"，這是中性色，不是錯誤。
+- **worker 停止時。** 如果 worker 停止（Orca 停用外掛，或 worker 當機），面板與狀態列都不會再更新。狀態列保留最後的文字；開啟中的面板在自己的檢查看到超過 60 秒的讀數時，才顯示「無法讀取」。我們尚未確認 Orca 在外掛停止時會如何處理狀態列文字。
 - **遠端與沒有工作區的 Agent。** 其他主機上的 Agent 不計入。Orca 沒有列出的工作區中的 Agent 也不計入。
 - **面板可能空白。** 面板在 Orca 的隔離外掛框架中執行，預設開啟（Orca 的 `experimentalPluginIsolatedFrames` 設定，或環境變數 `ORCA_PLUGIN_ISOLATED_FRAMES=1`）。若有人關掉它（設為 false，或 `ORCA_PLUGIN_ISOLATED_FRAMES=0`），面板的內容安全政策會擋住它，面板可能空白。外掛本身無法改變這一點。
 
 ## 呼叫量
 
 - 每次讀取做一次 `workspace.list`（帶 `includeStatus`），它會給每個工作區 Orca 的狀態。只有狀態不是 inactive 的工作區才會呼叫 `agents.list`，同時最多 4 個。Chat 型 Agent 沒有終端機，所以閘門是狀態，不是終端機數量。
-- 變更事件只重新讀取它指名的工作區。有東西被計入時每 5 秒完整重讀一次，沒有時每 30 秒一次。
-- 每個主機呼叫有 4 秒逾時。讀取仍失敗時，面板顯示「無法讀取」。超過 60 秒沒有更新的數字也顯示「無法讀取」，所以外掛停住時數字不會凍結。
+- 變更事件用 `workspace.list` 給該工作區的 id 指名它（git worktree 有 identity 時是 `identity:<key>`），只重新讀取那個工作區。沒有任何列出的工作區擁有的 id，會讓下一次讀取涵蓋所有工作區。事件指名的工作區即使狀態是「inactive」也會讀取，因為 Orca 的狀態可能比 Agent 慢約一秒。
+- 有東西被計入時每 5 秒完整重讀一次，沒有時每 30 秒一次。每次新讀數都會重新設定這個計時器，所以較短的間隔會取代已在等待的較長間隔。
+- 每個主機呼叫有 4 秒逾時。Orca 不會取消逾時的呼叫，所以外掛仍把它計為進行中：同時最多 8 個未回應的呼叫。逾時後 2 秒內不發出新的主機呼叫；之後每再逾時一次加倍，最多 30 秒，收到回應即重設。這段時間內的讀取顯示「無法讀取」。
+- 超過 60 秒沒有更新的數字也顯示「無法讀取」。worker 每 5 秒檢查一次，所以讀取迴圈停住時數字不會凍結。
 - 77 個本機工作區的實測呼叫量見〈驗證〉。
 
 ## 權限
@@ -218,7 +243,7 @@ node test/panel-checks.mjs      # 面板的瀏覽器檢查（需要 Microsoft Ed
 
 目前只做了模擬。實機檢查步驟見 [docs/live-test.md](docs/live-test.md)。
 
-- `orca plugin test`：51 項測試（沒有存活終端機的 Chat 型 Agent 也會計入（工作中、等你）、inactive 工作區不被讀取、計數、速度門檻 0/1/2/3/5/6、讀取失敗與重試一次、清單截斷、50 列上限（含已完成的列）、排除遠端、每個工作區依自己的列計數、事件連續湧入時仍在上限時間內更新、2 秒內更新、工作區事件與定時重讀、讀取期間的請求不會遺失、永不結束的主機呼叫會放棄、載入中不顯示為錯誤、面板傳來的語言、呼叫量上限（閒置與忙碌），以及 worker 沒有清除計時器時會以訊息失敗）。
+- `orca plugin test`：61 項測試，共用一組夾具（`src/test-fixtures.ts`），形狀與 Orca 相同：list id 與原始事件 id 不同的 identity、資料夾列、沒有終端機的 Chat 型 Agent，以及維持 1 秒過期的狀態。F1 到 F5 各自在暫存副本中還原，共七個突變，每一個都至少讓一項測試失敗；未突變的同一組測試 61 項全部通過。涵蓋：沒有存活終端機的 Chat 型 Agent 也會計入（工作中、等你）；完整讀取時不讀 inactive 工作區；計數；速度門檻 0/1/2/3/5/6；讀取失敗與重試一次；清單截斷；50 列上限（含已完成的列）；排除遠端；每個工作區依自己的列計數；事件連續湧入時仍在上限時間內更新；端到端，從閒置到工作中、等你、完成，在已快取的工作區與先前閒置的工作區中都在 2 秒內更新；事件只讀取它指名的工作區；資料夾事件；發布後重新設定定時重讀；沒有事件時定時重讀仍會修正；工作區移除事件；超過期限的讀數由看門狗改為「無法讀取」；讀取期間的請求不會遺失；永不回應的主機呼叫會放棄、逾時後的退避不發出新呼叫、未回應呼叫的上限；載入中不顯示為錯誤；面板傳來的語言；呼叫量上限（閒置與忙碌）；以及 worker 沒有清除計時器時會以訊息失敗。
 - `node test/panel-checks.mjs`：117 項瀏覽器檢查（速度、等你（含「0 個等你」）、錯誤、兩分鐘前的讀數顯示「無法讀取」、面板隱藏、減少動態效果、速度改變不跳格、往左走時「！」跟著鏡像、繁體中文、深色與淺色、320 px 與 900 px、無水平捲動）。
 - 呼叫 Orca 的次數（77 個本機工作區，以真實計時器量測 65 秒，含 `workspace.list` 與 `agents.list`）：
 
@@ -227,5 +252,5 @@ node test/panel-checks.mjs      # 面板的瀏覽器檢查（需要 Microsoft Ed
 | 閒置，沒有存活的 Agent | 約每分鐘 936 次 | 約每分鐘 2 次（每 30 秒一次清單） |
 | 77 個中 5 個工作區各有一個工作中的 Agent | 約每分鐘 936 次 | 約每分鐘 72 次（每 5 秒一次清單加最多 5 次讀取） |
 
-  量測的時間窗包含第一次讀取，所以閒置那一列在 65 秒內是 3 次呼叫。事件湧入時，會額外多一次清單與一次該工作區的讀取。
-- 唯讀比對 Orca 自己的 Agent 狀態（`tools/compare-with-orca.mjs`，見 `docs/compare-with-orca.md`）：實機 5 次中有 5 次的工作中與等你數字一致，只輸出數字。它檢查的是計數，不是外掛的主機呼叫。
+  這一版的閒置時間窗內有 3 次呼叫（包含第一次讀取），忙碌時間窗內有 13 次清單與 65 次讀取（共 78 次，每分鐘 72 次）。表中的每分鐘數字是穩定狀態。事件湧入時，會額外多一次清單與一次該工作區的讀取。逾時的呼叫在退避期間不會增加呼叫。
+- 唯讀比對 Orca 自己的 Agent 狀態（`tools/compare-with-orca.mjs`，見 `docs/compare-with-orca.md`）：這一版實機 3 次與合成夾具都一致；先前版本實機 5 次全部一致。只輸出數字。它檢查的是計數，不是外掛的主機呼叫。

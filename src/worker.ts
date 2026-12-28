@@ -32,6 +32,17 @@ function isLocal(row: { hostId: string | null }): boolean {
 
 type Scope = { all?: boolean; ids?: string[] }
 
+/**
+ * The workspace id an event names, in the form `workspace.list` uses (review F1). Orca sends
+ * `workspaceListId` when it has one (an identity key for a git worktree, plugin-agent-status-event.ts);
+ * `workspaceId` is the raw id and differs from it. Null when the event names no workspace.
+ */
+function eventWorkspaceId(payload: unknown): string | null {
+  const event = payload as { workspaceId?: string | null; workspaceListId?: string } | null
+  if (typeof event?.workspaceListId === 'string') return event.workspaceListId
+  return typeof event?.workspaceId === 'string' ? event.workspaceId : null
+}
+
 export default function activate(orca: OrcaWorkerApi): void {
   let state: BusyState = { status: 'loading', working: 0, waiting: 0, capped: false, animation: 'sleep', updatedAt: null }
   // The panel reports its locale once; the status bar text follows it. The worker cannot read
@@ -41,6 +52,8 @@ export default function activate(orca: OrcaWorkerApi): void {
   let debounce: ReturnType<typeof setTimeout> | null = null
   let firstUnreadAt: number | null = null
   let reconcileTimer: ReturnType<typeof setTimeout> | null = null
+  let reconcileDueAt = 0
+  let watchdog: ReturnType<typeof setInterval> | null = null
   // Event ids (or "everything") collected during one burst, read once when the burst settles.
   let burst: { all: boolean; ids: Set<string> } = { all: false, ids: new Set() }
 
@@ -59,6 +72,10 @@ export default function activate(orca: OrcaWorkerApi): void {
     state = next
     orca.panels.post('busy.changed', next)
     pushStatusBar()
+    // Whatever this reading says about the speed, the next full read follows it. A reading that
+    // needs faster reads (agents appeared, or the read failed) shortens a longer wait already pending
+    // (review F2).
+    armReconcile(nextReconcileMs(state, reader.backoffLeftMs()))
   }
 
   function pushStatusBar(): void {
@@ -94,12 +111,16 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
 
   // A full re-read on a timer, so a missed event (or a pane closed without one) is corrected.
-  // The delay is short while agents are counted and long while nothing is (see nextReconcileMs).
-  function scheduleReconcile(delay: number): void {
+  // One timer at a time. A new delay replaces the pending one only when it is earlier.
+  function armReconcile(delay: number): void {
     if (stopped) return
+    const dueAt = Date.now() + delay
+    if (reconcileTimer !== null && reconcileDueAt <= dueAt) return
+    if (reconcileTimer !== null) clearTimeout(reconcileTimer)
+    reconcileDueAt = dueAt
     reconcileTimer = setTimeout(() => {
       reconcileTimer = null
-      void coalescer.request({ all: true }).then(() => scheduleReconcile(nextReconcileMs(state)))
+      void coalescer.request({ all: true }).then(() => armReconcile(nextReconcileMs(state, reader.backoffLeftMs())))
     }, delay)
   }
 
@@ -115,22 +136,33 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   const subscriptions = [
     orca.events.on('agent.status.changed', (payload) => {
-      const id = (payload as { workspaceId?: string | null } | null)?.workspaceId
+      const id = eventWorkspaceId(payload)
       // Only that workspace's agents need reading again; without an id, read everything.
-      schedule(typeof id === 'string' ? { ids: [id] } : { all: true })
+      schedule(id !== null ? { ids: [id] } : { all: true })
     }),
     orca.events.on('workspace.created', () => schedule({ all: true })),
     orca.events.on('workspace.removed', () => schedule({ all: true }))
   ]
 
+  // Orca's status bar keeps the text it was given. This watchdog turns a reading older than
+  // staleAfterMs into "unable to read" even when no read has happened since (review F4). It cannot
+  // help when the worker itself has stopped: then nothing runs and the bar keeps its last text.
+  watchdog = setInterval(() => {
+    if (!stopped && state.status === 'ok' && Date.now() - (state.updatedAt ?? 0) > TIMING.staleAfterMs) {
+      publish(makeState(null, Date.now()))
+    }
+  }, TIMING.watchdogMs)
+
   teardown = () => {
     stopped = true
     if (debounce) clearTimeout(debounce)
     if (reconcileTimer) clearTimeout(reconcileTimer)
+    if (watchdog) clearInterval(watchdog)
+    reconcileTimer = null
     for (const sub of subscriptions) sub.dispose()
   }
 
-  void coalescer.request({ all: true }).then(() => scheduleReconcile(nextReconcileMs(state)))
+  void coalescer.request({ all: true }).then(() => armReconcile(nextReconcileMs(state, reader.backoffLeftMs())))
 }
 
 let teardown: (() => void) | null = null

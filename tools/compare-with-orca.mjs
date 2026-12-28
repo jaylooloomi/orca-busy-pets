@@ -38,16 +38,26 @@ function loadWorktreePs() {
   return JSON.parse(run.stdout)
 }
 
+/**
+ * The id `workspace.list` gives a row (stablyai/orca plugin-host-api-workspace-methods.ts pluginWorkspaceId):
+ * `identity:<key>` for a non-folder row that has an identity key, else the raw id. Agent events name the
+ * raw id, so the plugin must map them; the adapter answers with the listed id, as Orca does.
+ */
+function listedIdOf(row) {
+  const key = row.identity?.key
+  return key && !row.worktreeId.startsWith('folder:') ? `identity:${key}` : row.worktreeId
+}
+
 /** Adapter: worktree.ps rows as the plugin's host calls answer them. Chat agents have no terminal id. */
 function adapter(result) {
   const rows = result.worktrees
-  const byId = new Map(rows.map((row) => [row.worktreeId, row]))
+  const byId = new Map(rows.map((row) => [listedIdOf(row), row]))
   let agentCalls = 0
   const call = async (method, params) => {
     if (method === 'workspace.list') {
       return {
         workspaces: rows.map((row) => ({
-          id: row.worktreeId,
+          id: listedIdOf(row),
           hostId: row.hostId ?? null,
           status: {
             state: row.status,

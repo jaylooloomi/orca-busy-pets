@@ -346,13 +346,103 @@ describe('reading: which workspaces are asked (review H2)', () => {
     assert.deepEqual(counts, { working: 3, waiting: 0, capped: false })
   })
 
-  test('a workspace whose status turns inactive drops out of the count on the next read', async () => {
+  test('a workspace whose status turns inactive drops out of the count on a full read', async () => {
     const f = fleet(2, 2)
     const host = fakeHost(f)
     const read = createReader({ call: host.call, isLocal })
     assert.equal((await read(null))?.working, 2)
     f.workspaces[1] = { id: 'ws-1', hostId: 'local', status: { state: 'inactive', terminalCount: 0 } }
-    assert.equal((await read(new Set(['ws-1'])))?.working, 1)
+    assert.equal((await read(null))?.working, 1)
+  })
+
+  /** Records which workspaces agents.list was asked about, in order. */
+  function recording(host) {
+    const asked = []
+    const call = (method, params) => {
+      if (method === 'agents.list') asked.push(params.workspaceId)
+      return host.call(method, params)
+    }
+    return { call, asked }
+  }
+
+  test('an event id is read on its own: other cached workspaces are not asked again (review F1)', async () => {
+    const f = fleet(3, 3)
+    const host = fakeHost(f)
+    const rec = recording(host)
+    const read = createReader({ call: rec.call, isLocal })
+    await read(null)
+    rec.asked.length = 0
+    assert.equal((await read(new Set(['ws-1'])))?.working, 3)
+    assert.deepEqual(rec.asked, ['ws-1'])
+  })
+
+  test('an event id that no listed workspace has reads every candidate instead (review F1)', async () => {
+    const f = fleet(3, 3)
+    const host = fakeHost(f)
+    const rec = recording(host)
+    const read = createReader({ call: rec.call, isLocal })
+    await read(null)
+    rec.asked.length = 0
+    await read(new Set(['raw-id-that-is-not-listed']))
+    assert.deepEqual(rec.asked.slice().sort(), ['ws-0', 'ws-1', 'ws-2'])
+  })
+
+  test('a workspace an event marked is read whatever its status says (review F3)', async () => {
+    const f = fleet(2, 2)
+    const host = fakeHost(f)
+    const rec = recording(host)
+    const read = createReader({ call: rec.call, isLocal })
+    await read(null)
+    // Orca's status can lag the agents: it says inactive while the agent works.
+    f.workspaces[1] = { id: 'ws-1', hostId: 'local', status: { state: 'inactive', terminalCount: 0 } }
+    rec.asked.length = 0
+    await read(new Set(['ws-1']))
+    assert.deepEqual(rec.asked, ['ws-1'], 'the marked workspace is read although its status is inactive')
+  })
+
+  test('after a timed-out call, no new host call until the backoff ends, then the reading recovers (review F5)', async () => {
+    const saved = { hostCallTimeoutMs: TIMING.hostCallTimeoutMs, backoffBaseMs: TIMING.backoffBaseMs }
+    Object.assign(TIMING, { hostCallTimeoutMs: 30, backoffBaseMs: 300 })
+    try {
+      const f = fleet(2, 2)
+      const hang = new Set(['ws-1'])
+      const host = fakeHost({ ...f, hang })
+      const rec = recording(host)
+      const read = createReader({ call: rec.call, isLocal })
+      assert.equal(await read(null), null, 'a hung agents.list makes the read unreadable')
+      const callsAfterFirst = rec.asked.length
+      // One round of agents.list calls (ws-0 and ws-1 at once), and no retry round after the timeout.
+      assert.equal(callsAfterFirst, 2, 'no immediate retry after a timeout')
+      assert.equal(await read(null), null)
+      assert.equal(rec.asked.length, callsAfterFirst, 'no call during the backoff')
+      assert.ok(read.backoffLeftMs() > 0)
+      hang.delete('ws-1')
+      await new Promise((resolve) => setTimeout(resolve, 350))
+      assert.equal(read.backoffLeftMs(), 0)
+      assert.equal((await read(null))?.working, 2, 'the reading recovers once Orca answers')
+    } finally {
+      Object.assign(TIMING, saved)
+    }
+  })
+
+  test('calls not yet answered are bounded by maxInFlight, abandoned timeouts included (review F5)', async () => {
+    const saved = { hostCallTimeoutMs: TIMING.hostCallTimeoutMs, backoffBaseMs: TIMING.backoffBaseMs, maxInFlight: TIMING.maxInFlight }
+    Object.assign(TIMING, { hostCallTimeoutMs: 20, backoffBaseMs: 0, maxInFlight: 3 })
+    try {
+      const listed = { workspaces: [{ id: 'ws-0', hostId: 'local', status: { state: 'working', terminalCount: 1 } }], truncated: false, statusTruncated: false }
+      let agentCalls = 0
+      // Orca never answers agents.list here: every call is abandoned at its timeout and still counts.
+      const call = (method) => {
+        if (method === 'workspace.list') return Promise.resolve(listed)
+        agentCalls += 1
+        return new Promise(() => {})
+      }
+      const read = createReader({ call, isLocal })
+      for (let i = 0; i < 6; i++) assert.equal(await read(null), null)
+      assert.ok(agentCalls <= 3, `agents.list calls ${agentCalls}: at most maxInFlight unanswered calls`)
+    } finally {
+      Object.assign(TIMING, saved)
+    }
   })
 
   test('a host without status (before host API 1.7) reads every local workspace', async () => {

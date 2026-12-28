@@ -17,6 +17,7 @@
       },
       {
         "worktreeId": "git:synthetic-chat-blocked",
+        "identity": { "key": "synthetic-identity-chat-blocked" },
         "hostId": "local",
         "workspaceKind": "git",
         "status": "permission",

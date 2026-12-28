@@ -1,71 +1,13 @@
-// The worker against a mock host (synthetic data only). Each workspace answers with its own rows.
-// Covers: remote hosts excluded, a read failure shown as error and never 0, a truncated list
-// unreadable, status bar text, events within 2 s, bounded debounce, the reconcile timer, the
-// call budget, and cleanup: a worker that leaves a timer running fails with a message, not a hang.
+// The worker against a mock host built from the shared fixtures (synthetic data only, Orca's real shapes).
+// Covers: remote hosts excluded, a read failure shown as error and never 0, a truncated list unreadable,
+// status bar text, end-to-end updates within 2 s (cached and previously inactive workspaces), event
+// ids that match the listed workspace (F1), the reconcile re-armed after a publish (F2), status
+// stale for 1 s (F3), the watchdog for stale readings (F4), the call budget, and cleanup: a worker
+// that leaves a timer running fails with a message, not a hang.
 import { assert, hostError, mockHost, mountWorker, test } from 'orca/testing'
 import * as main from './worker'
 import { TIMING } from './busy-logic.js'
-
-const LOCAL_A = {
-  id: 'ws-local-a',
-  kind: 'worktree',
-  name: 'synthetic-a',
-  path: '/x/a',
-  branch: 'a',
-  hostId: 'local',
-  status: { state: 'working', unread: false, terminalCount: 2, lastActivityAt: null }
-}
-const LOCAL_B = {
-  id: 'ws-local-b',
-  kind: 'worktree',
-  name: 'synthetic-b',
-  path: '/x/b',
-  branch: 'b',
-  hostId: null,
-  status: { state: 'permission', unread: false, terminalCount: 1, lastActivityAt: null }
-}
-const REMOTE = {
-  id: 'ws-ssh-c',
-  kind: 'worktree',
-  name: 'synthetic-c',
-  path: '/x/c',
-  branch: 'c',
-  hostId: 'ssh:example',
-  status: { state: 'working', unread: false, terminalCount: 1, lastActivityAt: null }
-}
-const IDLE_WS = (i: number) => ({
-  id: `ws-idle-${i}`,
-  kind: 'worktree',
-  name: `synthetic-idle-${i}`,
-  path: `/x/idle-${i}`,
-  branch: `idle-${i}`,
-  hostId: 'local',
-  status: { state: 'inactive', unread: false, terminalCount: 0, lastActivityAt: null }
-})
-// A chat-mode workspace: working status, no terminal (liveTerminalCount 0), chat agents with terminalId null.
-const CHAT_WS = {
-  id: 'ws-chat',
-  kind: 'worktree',
-  name: 'synthetic-chat',
-  path: '/x/chat',
-  branch: 'chat',
-  hostId: 'local',
-  status: { state: 'working', unread: false, terminalCount: 0, lastActivityAt: null }
-}
-
-/** Rows per workspace id, so each workspace answers with different agents. */
-const ROWS: Record<string, Array<{ terminalId: string; state: string }>> = {
-  'ws-local-a': [
-    { terminalId: 'a1', state: 'working' },
-    { terminalId: 'a2', state: 'blocked' }
-  ],
-  'ws-local-b': [{ terminalId: 'b1', state: 'working' }],
-  'ws-ssh-c': [{ terminalId: 'c1', state: 'working' }]
-}
-const rowsFor = (params: unknown) => {
-  const id = (params as { workspaceId: string }).workspaceId
-  return { agents: (ROWS[id] ?? []).map((r) => ({ ...r, title: null, agent: null, stateStartedAt: 1 })) }
-}
+import { chat, createFleet, pane, type WorkspaceSpec } from './test-fixtures'
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -132,26 +74,53 @@ async function start(results: Record<string, unknown>, timing: Partial<typeof TI
   }
 }
 
-const lastPayload = (worker: { posts: readonly { event: string; payload?: unknown }[] }) =>
-  worker.posts.filter((p) => p.event === 'busy.changed').at(-1)?.payload as Payload
+type Worker = { posts: readonly { event: string; payload?: unknown }[] }
+const lastPayload = (worker: Worker) => worker.posts.filter((p) => p.event === 'busy.changed').at(-1)?.payload as Payload | undefined
+const lastBar = (host: { callsOf(method: string): unknown[] }) => host.callsOf('statusBar.update').at(-1) as Bar
+
+/** Waits until the panel's latest reading matches. Fails with the last reading after `ms`. */
+async function until(worker: Worker, ok: (p: Payload) => boolean, label: string, ms = 2000): Promise<number> {
+  const started = Date.now()
+  for (;;) {
+    const last = lastPayload(worker)
+    if (last && ok(last)) return Date.now() - started
+    if (Date.now() - started >= ms) {
+      const shown = last ? { status: last.status, working: last.working, waiting: last.waiting } : null
+      throw new Error(`${label}: not reached within ${ms} ms (last reading ${JSON.stringify(shown)})`)
+    }
+    await wait(10)
+  }
+}
+
+/** Waits for the first reading (status ok), so later steps cannot be mistaken for it. */
+const firstReading = (worker: Worker) => until(worker, (p) => p.status === 'ok', 'first reading')
+
+// Synthetic workspaces. A worktree with an identity key is listed as `identity:<key>`, while its
+// events carry the raw id. A folder has no identity. The remote one is excluded from counts.
+const A: WorkspaceSpec = { raw: 'raw-a', identityKey: 'key-a' }
+const B: WorkspaceSpec = { raw: 'raw-b', identityKey: 'key-b' }
+const LEGACY: WorkspaceSpec = { raw: 'raw-legacy', hostId: null }
+const REMOTE: WorkspaceSpec = { raw: 'raw-ssh', identityKey: 'key-ssh', hostId: 'ssh:example' }
+const FOLDER: WorkspaceSpec = { raw: 'folder:bot-home', kind: 'folder', hostId: 'local' }
+const IDLE = (i: number): WorkspaceSpec => ({ raw: `raw-idle-${i}`, identityKey: `key-idle-${i}` })
 
 test('counts each local workspace from its own rows, excludes remote, publishes to the panel and status bar', async () => {
-  const s = await start({
-    'workspace.list': { workspaces: [LOCAL_A, LOCAL_B, REMOTE], truncated: false, statusTruncated: false },
-    'agents.list': rowsFor
-  })
+  const fleet = createFleet([A, LEGACY, REMOTE], { 'raw-a': 'working', 'raw-legacy': 'permission', 'raw-ssh': 'working' })
+  fleet.setAgents('raw-a', [pane('a1', 'working'), pane('a2', 'blocked')])
+  fleet.setAgents('raw-legacy', [pane('b1', 'working')])
+  fleet.setAgents('raw-ssh', [pane('c1', 'working')])
+  const s = await start(fleet.results)
   try {
-    await wait(20)
+    await firstReading(s.worker)
     const queried = s.host.callsOf('agents.list').map((params) => (params as { workspaceId: string }).workspaceId)
-    assert.deepEqual(queried.sort(), ['ws-local-a', 'ws-local-b'], 'the remote workspace must not be read')
-    const listParams = s.host.callsOf('workspace.list')[0] as { includeStatus?: boolean } | undefined
-    assert.equal(listParams?.includeStatus, true, 'the workspace list asks for status')
-    const last = lastPayload(s.worker)
+    assert.deepEqual(queried.sort(), [fleet.listedId('raw-a'), 'raw-legacy'].sort(), 'the remote workspace must not be read')
+    assert.equal((s.host.callsOf('workspace.list')[0] as { includeStatus?: boolean }).includeStatus, true)
+    const last = lastPayload(s.worker)!
     assert.deepEqual(
       { status: last.status, working: last.working, waiting: last.waiting, animation: last.animation },
       { status: 'ok', working: 2, waiting: 1, animation: 'walk' }
     )
-    const bar = s.host.callsOf('statusBar.update').at(-1) as Bar
+    const bar = lastBar(s.host)
     assert.equal(bar.id, 'busy')
     assert.equal(bar.text, 'Busy Pets: 2 working · 1 waiting')
     assert.equal(bar.tone, 'warning')
@@ -162,18 +131,13 @@ test('counts each local workspace from its own rows, excludes remote, publishes 
 })
 
 test('a chat-only workspace (no terminal, status working) is counted, with terminalId null (review blocker)', async () => {
-  const s = await start({
-    'workspace.list': { workspaces: [CHAT_WS], truncated: false, statusTruncated: false },
-    'agents.list': {
-      agents: [
-        { terminalId: null, title: null, agent: 'claude', state: 'working', stateStartedAt: 1 },
-        { terminalId: null, title: null, agent: 'codex', state: 'blocked', stateStartedAt: 1 }
-      ]
-    }
-  })
+  const chatWs: WorkspaceSpec = { raw: 'raw-chat', identityKey: 'key-chat' }
+  const fleet = createFleet([chatWs], { 'raw-chat': 'working' })
+  fleet.setAgents('raw-chat', [chat('working'), chat('blocked')])
+  const s = await start(fleet.results)
   try {
-    await wait(20)
-    const last = lastPayload(s.worker)
+    await firstReading(s.worker)
+    const last = lastPayload(s.worker)!
     assert.deepEqual({ status: last.status, working: last.working, waiting: last.waiting }, { status: 'ok', working: 1, waiting: 1 })
     assert.equal(s.host.callsOf('agents.list').length, 1)
   } finally {
@@ -182,132 +146,163 @@ test('a chat-only workspace (no terminal, status working) is counted, with termi
 })
 
 test('a failed agent read shows unable to read, never 0', async () => {
-  const s = await start({
-    'workspace.list': { workspaces: [LOCAL_A], truncated: false, statusTruncated: false },
-    'agents.list': hostError('unavailable', 'synthetic failure')
-  })
+  const fleet = createFleet([A], { 'raw-a': 'working' })
+  const s = await start({ ...fleet.results, 'agents.list': hostError('unavailable', 'synthetic failure') })
   try {
-    await wait(20)
-    assert.equal(lastPayload(s.worker).status, 'error')
-    const bar = s.host.callsOf('statusBar.update').at(-1) as Bar
-    assert.equal(bar.text, 'Busy Pets: unable to read')
-    assert.equal(bar.tone, 'danger')
+    await until(s.worker, (p) => p.status === 'error', 'error after a failed read')
+    assert.equal(lastBar(s.host).text, 'Busy Pets: unable to read')
+    assert.equal(lastBar(s.host).tone, 'danger')
   } finally {
     await s.close()
   }
 })
 
 test('a truncated workspace list is unreadable rather than a partial count', async () => {
-  const s = await start({
-    'workspace.list': { workspaces: [LOCAL_A], truncated: true },
-    'agents.list': rowsFor
-  })
+  const fleet = createFleet([A], { 'raw-a': 'working' })
+  const s = await start({ ...fleet.results, 'workspace.list': { workspaces: [], truncated: true, statusTruncated: false } })
   try {
-    await wait(20)
-    assert.equal(lastPayload(s.worker).status, 'error')
+    await until(s.worker, (p) => p.status === 'error', 'error on a truncated list')
+    assert.equal(s.host.callsOf('agents.list').length, 0)
   } finally {
     await s.close()
   }
 })
 
-test('an agent status event for one workspace updates the counts within 2 s', async () => {
-  const s = await start({
-    'workspace.list': { workspaces: [LOCAL_A], truncated: false, statusTruncated: false },
-    'agents.list': { agents: [] }
-  })
+test('end to end, cached workspace: idle to working to blocked to done, each within 2 s (F1, F3)', async () => {
+  // Reconcile is far away: only the events can cause these reads.
+  const fleet = createFleet([A], { 'raw-a': 'active' })
+  const s = await start(fleet.results, { activeReconcileMs: 60_000, idleReconcileMs: 60_000 })
   try {
-    await wait(20)
-    assert.equal(lastPayload(s.worker).working, 0)
-    s.host.respond('agents.list', {
-      agents: [
-        { terminalId: 't1', title: null, agent: null, state: 'working', stateStartedAt: 1 },
-        { terminalId: 't2', title: null, agent: null, state: 'working', stateStartedAt: 1 },
-        { terminalId: 't3', title: null, agent: null, state: 'working', stateStartedAt: 1 }
-      ]
-    })
-    const started = Date.now()
-    await s.worker.emit('agent.status.changed', {
-      workspaceId: 'ws-local-a',
-      paneKey: 'p1',
-      state: 'working',
-      receivedAt: started
-    })
-    let working = -1
-    while (Date.now() - started < 2000 && working !== 3) {
-      await wait(25)
-      working = lastPayload(s.worker).working
-    }
-    assert.equal(working, 3)
-    assert.ok(Date.now() - started < 2000, 'the update must land within 2 s')
+    await firstReading(s.worker)
+    // The workspace is read once at the start, so it is cached from now on.
+    fleet.setAgents('raw-a', [chat('working')])
+    await s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'working') as never)
+    await until(s.worker, (p) => p.working === 1 && p.waiting === 0, 'idle to working')
+    fleet.setAgents('raw-a', [chat('blocked')])
+    await s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'blocked') as never)
+    await until(s.worker, (p) => p.working === 0 && p.waiting === 1, 'working to blocked')
+    fleet.setAgents('raw-a', [chat('done')])
+    await s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'done') as never)
+    await until(s.worker, (p) => p.working === 0 && p.waiting === 0 && p.status === 'ok', 'blocked to done')
   } finally {
     await s.close()
   }
 })
 
-test('a workspace removed event triggers a fresh reading (subscription, review M3)', async () => {
-  // Reconcile is pushed far away, so only the event can cause the read that follows it.
-  const s = await start(
-    {
-      'workspace.list': { workspaces: [LOCAL_A], truncated: false, statusTruncated: false },
-      'agents.list': { agents: [] }
-    },
-    { activeReconcileMs: 60_000, idleReconcileMs: 60_000 }
-  )
+test('end to end, previously inactive workspace: its status says inactive for 1 s after work starts (F3)', async () => {
+  const fleet = createFleet([A], { 'raw-a': 'inactive' })
+  const s = await start(fleet.results, { activeReconcileMs: 60_000, idleReconcileMs: 60_000 })
   try {
-    // Wait for the first reading to land before the change, so it cannot be mistaken for the event's.
-    const firstReadBy = Date.now() + 2000
-    while (s.worker.posts.filter((p) => p.event === 'busy.changed').length === 0) {
-      assert.ok(Date.now() < firstReadBy, 'the first reading never arrived')
-      await wait(5)
-    }
-    const before = s.worker.posts.length
-    s.host.respond('agents.list', { agents: [{ terminalId: 't9', title: null, agent: null, state: 'blocked', stateStartedAt: 1 }] })
-    await s.worker.emit('workspace.removed', { ...LOCAL_A, id: 'ws-gone', workspaceId: 'ws-gone', workspaceListId: 'ws-gone' } as never)
-    await wait(300)
-    const after = s.worker.posts.slice(before).filter((p) => p.event === 'busy.changed')
-    assert.ok(after.length >= 1, 'workspace.removed must cause a read')
-    assert.equal(lastPayload(s.worker).waiting, 1)
+    await firstReading(s.worker)
+    assert.equal(s.host.callsOf('agents.list').length, 0, 'an inactive workspace is not read on a full read')
+    // Orca's status lags: it still says inactive for 1 s after the agent starts.
+    fleet.setAgents('raw-a', [chat('working')])
+    fleet.setStatus('raw-a', 'working', 1000)
+    await s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'working') as never)
+    await until(s.worker, (p) => p.working === 1, 'inactive to working')
+    fleet.setStatus('raw-a', 'working')
+    fleet.setAgents('raw-a', [chat('blocked')])
+    await s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'blocked') as never)
+    await until(s.worker, (p) => p.working === 0 && p.waiting === 1, 'working to blocked')
+    fleet.setAgents('raw-a', [chat('done')])
+    fleet.setStatus('raw-a', 'active')
+    await s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'done') as never)
+    await until(s.worker, (p) => p.working === 0 && p.waiting === 0 && p.status === 'ok', 'blocked to done')
   } finally {
     await s.close()
   }
 })
 
-test('with no events, the reconcile timer still corrects the counts (review M3)', async () => {
-  const s = await start(
-    {
-      'workspace.list': { workspaces: [LOCAL_A], truncated: false, statusTruncated: false },
-      'agents.list': { agents: [] }
-    },
-    { activeReconcileMs: 120, idleReconcileMs: 120 }
-  )
+test('an event for one identity workspace reads only that workspace (F1: the event id is the listed id)', async () => {
+  const fleet = createFleet([A, B], { 'raw-a': 'active', 'raw-b': 'active' })
+  const s = await start(fleet.results, { activeReconcileMs: 60_000, idleReconcileMs: 60_000 })
   try {
-    await wait(20)
-    assert.equal(lastPayload(s.worker).working, 0)
-    s.host.respond('agents.list', { agents: [{ terminalId: 't1', title: null, agent: null, state: 'working', stateStartedAt: 1 }] })
+    await firstReading(s.worker)
+    const readsOf = (id: string) => s.host.callsOf('agents.list').filter((p) => (p as { workspaceId: string }).workspaceId === id).length
+    const bBefore = readsOf(fleet.listedId('raw-b'))
+    fleet.setAgents('raw-a', [chat('working')])
+    await s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'working') as never)
+    await until(s.worker, (p) => p.working === 1, 'event updates A')
+    assert.equal(readsOf(fleet.listedId('raw-a')) >= 2, true, 'A is read again')
+    assert.equal(readsOf(fleet.listedId('raw-b')), bBefore, 'B is not read again: the event named A, not everything')
+  } finally {
+    await s.close()
+  }
+})
+
+test('a folder workspace event (no identity) reads that folder', async () => {
+  const fleet = createFleet([FOLDER], { 'folder:bot-home': 'active' })
+  const s = await start(fleet.results, { activeReconcileMs: 60_000, idleReconcileMs: 60_000 })
+  try {
+    await firstReading(s.worker)
+    fleet.setAgents('folder:bot-home', [chat('blocked')])
+    await s.worker.emit('agent.status.changed', fleet.eventFor('folder:bot-home', 'blocked') as never)
+    await until(s.worker, (p) => p.waiting === 1, 'folder event')
+  } finally {
+    await s.close()
+  }
+})
+
+test('the reconcile timer is re-armed after a publish: a pane closed without an event is corrected soon (F2)', async () => {
+  // Idle at the start: the first reading arms a long (60 s) reconcile. An event then makes the
+  // workspace busy, and the faster active delay must replace the pending long one.
+  const fleet = createFleet([A], { 'raw-a': 'active' })
+  const s = await start(fleet.results, { activeReconcileMs: 120, idleReconcileMs: 60_000 })
+  try {
+    await firstReading(s.worker)
+    fleet.setAgents('raw-a', [chat('working')])
+    await s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'working') as never)
+    await until(s.worker, (p) => p.working === 1, 'event shows working')
+    // The pane closes and no event is sent: only the (re-armed) reconcile can notice.
+    fleet.setAgents('raw-a', [])
+    await until(s.worker, (p) => p.working === 0, 'reconcile corrects without an event', 2000)
+  } finally {
+    await s.close()
+  }
+})
+
+test('with no events, the reconcile timer still corrects the counts', async () => {
+  const fleet = createFleet([A], { 'raw-a': 'active' })
+  const s = await start(fleet.results, { activeReconcileMs: 120, idleReconcileMs: 120 })
+  try {
+    await firstReading(s.worker)
+    assert.equal(lastPayload(s.worker)!.working, 0)
+    fleet.setAgents('raw-a', [chat('working')])
     // No event is sent: only the reconcile timer can notice the change.
-    await wait(400)
-    assert.equal(lastPayload(s.worker).working, 1)
+    await until(s.worker, (p) => p.working === 1, 'reconcile picks up the change', 1000)
+  } finally {
+    await s.close()
+  }
+})
+
+test('a workspace removed event triggers a fresh reading', async () => {
+  // Reconcile is pushed far away, so only the event can cause the read that follows it.
+  const fleet = createFleet([A], { 'raw-a': 'active' })
+  const s = await start(fleet.results, { activeReconcileMs: 60_000, idleReconcileMs: 60_000 })
+  try {
+    await firstReading(s.worker)
+    const before = s.worker.posts.length
+    fleet.setAgents('raw-a', [chat('blocked')])
+    await s.worker.emit('workspace.removed', fleet.removedFor('raw-a') as never)
+    await until(s.worker, (p) => p.waiting === 1, 'removed event causes a read')
+    assert.ok(s.worker.posts.slice(before).some((p) => p.event === 'busy.changed'))
   } finally {
     await s.close()
   }
 })
 
 test('a continuous stream of events still updates within the bounded wait, not only at the reconcile', async () => {
-  const s = await start(
-    {
-      'workspace.list': { workspaces: [LOCAL_A], truncated: false, statusTruncated: false },
-      'agents.list': rowsFor
-    },
-    { activeReconcileMs: 60_000, idleReconcileMs: 60_000 }
-  )
+  const fleet = createFleet([A], { 'raw-a': 'active' })
+  fleet.setAgents('raw-a', [pane('a1', 'working')])
+  const s = await start(fleet.results, { activeReconcileMs: 60_000, idleReconcileMs: 60_000 })
   try {
-    await wait(20)
+    await firstReading(s.worker)
     const before = s.worker.posts.length
     const started = Date.now()
     // An event every 60 ms for 2.4 s: the 200 ms quiet period never comes, so only the
-    // bounded wait (1 s) can trigger reads. The reconcile is set far away for this test.
+    // bounded wait (1 s) can trigger reads.
     while (Date.now() - started < 2400) {
-      await s.worker.emit('agent.status.changed', { workspaceId: 'ws-local-a', paneKey: 'p1', state: 'working', receivedAt: Date.now() })
+      await s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'working') as never)
       await wait(60)
     }
     const posts = s.worker.posts.slice(before).filter((p) => p.event === 'busy.changed')
@@ -317,49 +312,59 @@ test('a continuous stream of events still updates within the bounded wait, not o
   }
 })
 
-test('a capped workspace (50 rows) publishes capped counts and "50+" text', async () => {
-  const agents = Array.from({ length: 50 }, (_, i) => ({ terminalId: `t${i}`, title: null, agent: null, state: 'working', stateStartedAt: 1 }))
-  const s = await start({
-    'workspace.list': { workspaces: [LOCAL_A], truncated: false, statusTruncated: false },
-    'agents.list': { agents }
+test('a stale reading (no read for longer than staleAfterMs) shows unable to read without any event (F4)', async () => {
+  // Reads are far away and the reading is busy, so only the watchdog can notice the reading is old.
+  const fleet = createFleet([A], { 'raw-a': 'active' })
+  fleet.setAgents('raw-a', [pane('a1', 'working')])
+  const s = await start(fleet.results, {
+    activeReconcileMs: 60_000,
+    idleReconcileMs: 60_000,
+    staleAfterMs: 150,
+    watchdogMs: 30
   })
   try {
-    await wait(20)
-    const last = lastPayload(s.worker)
+    await until(s.worker, (p) => p.working === 1, 'first reading')
+    await until(s.worker, (p) => p.status === 'error', 'watchdog turns the old reading into an error', 2000)
+    assert.equal(lastBar(s.host).text, 'Busy Pets: unable to read')
+  } finally {
+    await s.close()
+  }
+})
+
+test('a capped workspace (50 rows) publishes capped counts and "50+" text', async () => {
+  const fleet = createFleet([A], { 'raw-a': 'working' })
+  fleet.setAgents('raw-a', Array.from({ length: 50 }, (_, i) => pane(`t${i}`, 'working')))
+  const s = await start(fleet.results)
+  try {
+    await firstReading(s.worker)
+    const last = lastPayload(s.worker)!
     assert.equal(last.capped, true)
     assert.equal(last.working, 50)
-    const bar = s.host.callsOf('statusBar.update').at(-1) as Bar
-    assert.equal(bar.text, 'Busy Pets: 50+ working · 0+ waiting')
+    assert.equal(lastBar(s.host).text, 'Busy Pets: 50+ working · 0+ waiting')
   } finally {
     await s.close()
   }
 })
 
 test('the panel locale changes the status bar text', async () => {
-  const s = await start({
-    'workspace.list': { workspaces: [LOCAL_B], truncated: false, statusTruncated: false },
-    'agents.list': { agents: [{ terminalId: 't1', title: null, agent: null, state: 'blocked', stateStartedAt: 1 }] }
-  })
+  const fleet = createFleet([LEGACY], { 'raw-legacy': 'permission' })
+  fleet.setAgents('raw-legacy', [pane('t1', 'blocked')])
+  const s = await start(fleet.results)
   try {
-    await wait(20)
-    assert.equal((s.host.callsOf('statusBar.update').at(-1) as Bar).text, 'Busy Pets: 0 working · 1 waiting')
+    await firstReading(s.worker)
+    assert.equal(lastBar(s.host).text, 'Busy Pets: 0 working · 1 waiting')
     await s.worker.request('busy.locale', { locale: 'zh-TW' })
     await wait(20)
-    assert.equal((s.host.callsOf('statusBar.update').at(-1) as Bar).text, '忙碌小寵物：0 個工作中・1 個等你')
+    assert.equal(lastBar(s.host).text, '忙碌小寵物：0 個工作中・1 個等你')
   } finally {
     await s.close()
   }
 })
 
-test('idle: 77 workspaces with no live terminal make no agents.list calls at all (review H2)', async () => {
-  const many = Array.from({ length: 77 }, (_, i) => IDLE_WS(i))
-  const s = await start(
-    {
-      'workspace.list': { workspaces: many, truncated: false, statusTruncated: false },
-      'agents.list': rowsFor
-    },
-    { idleReconcileMs: 40, activeReconcileMs: 40 }
-  )
+test('idle: 77 workspaces with nothing running make no agents.list calls at all (review H2)', async () => {
+  const many = Array.from({ length: 77 }, (_, i) => IDLE(i))
+  const fleet = createFleet(many)
+  const s = await start(fleet.results, { idleReconcileMs: 40, activeReconcileMs: 40 })
   try {
     await wait(260)
     assert.equal(s.host.callsOf('agents.list').length, 0)
@@ -371,25 +376,15 @@ test('idle: 77 workspaces with no live terminal make no agents.list calls at all
   }
 })
 
-test('active: 5 live agents among 77 workspaces cost at most one list plus five reads per tick (review H2)', async () => {
-  const many = Array.from({ length: 77 }, (_, i) =>
-    i < 5
-      ? { ...IDLE_WS(i), id: `ws-live-${i}`, status: { state: 'working', unread: false, terminalCount: 0, lastActivityAt: null } }
-      : IDLE_WS(i)
-  )
-  const s = await start(
-    {
-      'workspace.list': { workspaces: many, truncated: false, statusTruncated: false },
-      // Chat agents: no terminal, so terminalId is null (dedupe then uses the workspace and row).
-      'agents.list': { agents: [{ terminalId: null, title: null, agent: null, state: 'working', stateStartedAt: 1 }] }
-    },
-    { activeReconcileMs: 100, idleReconcileMs: 100 }
-  )
+test('active: 5 running chat workspaces among 77 cost at most one list plus five reads per tick (review H2)', async () => {
+  const many = Array.from({ length: 77 }, (_, i) => IDLE(i))
+  const fleet = createFleet(many, Object.fromEntries(many.slice(0, 5).map((w) => [w.raw, 'working'])))
+  for (const w of many.slice(0, 5)) fleet.setAgents(w.raw, [chat('working')])
+  const s = await start(fleet.results, { activeReconcileMs: 100, idleReconcileMs: 100 })
   try {
     await wait(330)
     const listCalls = s.host.callsOf('workspace.list').length
     const agentCalls = s.host.callsOf('agents.list').length
-    // Per tick at most 1 list + 5 reads: the total can never reach the old 78 per tick.
     assert.ok(agentCalls <= 5 * listCalls, `agents.list ${agentCalls} for ${listCalls} lists`)
     assert.ok(agentCalls >= 5, 'the five working chat workspaces must be read')
     assert.ok(listCalls >= 2)

@@ -47,7 +47,9 @@ them.
 ## What the adapter does
 
 - `workspace.list` answers each `worktree.ps` row as `{ id, hostId, status: { state, unread,
-  terminalCount, lastActivityAt } }`.
+  terminalCount, lastActivityAt } }`. The `id` is the listed id, as Orca's `pluginWorkspaceId` gives it:
+  `identity:<key>` for a non-folder row with an identity key, else the raw `worktreeId` (review F1; the
+  adapter used the raw id before, so it did not exercise the event-id path).
 - `agents.list` answers each row's `agents` (first 50) as `{ terminalId, state, ... }`.
   A chat agent (has `orcaSessionId`) has `terminalId: null`. A terminal agent is keyed by its pane key,
   because `worktree.ps` does not carry the terminal id.
