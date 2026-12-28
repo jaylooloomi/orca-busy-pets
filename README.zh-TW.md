@@ -8,7 +8,23 @@
 
 點選預覽觀看 25 秒無聲介面示範。畫面為模擬動畫，並非實際螢幕錄影。
 
-<picture><source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="assets/readme/tw-dark-still.svg"><source media="(prefers-reduced-motion: reduce)" srcset="assets/readme/tw-light-still.svg"><source media="(prefers-color-scheme: dark)" srcset="assets/readme/tw-dark.svg"><img src="assets/readme/tw-light.svg" alt="兩個範例。6 個工作中、0 個等你時，一隻鯨魚往左游。23 個工作中、1 個等你時，兩隻長頸龍往左游。" width="100%"></picture>
+## 安裝
+
+第一版只在 Windows 上測試過，尚未上架。請在執行 Orca 的電腦上準備好 Git 和 Orca 1.4.260 以上版本，再執行以下命令。
+
+```sh
+git clone https://github.com/jaylooloomi/orca-busy-pets.git
+orca plugin validate orca-busy-pets
+orca plugin install ./orca-busy-pets
+```
+
+如果 Orca 要求核准背景程式，請先確認下方的權限，再執行 Orca 顯示的命令，結尾是 `--approve <fingerprint>`。安裝後就能在底部狀態列看到鯨魚。
+
+## 在 Orca 中的樣子
+
+![兩隻鯨魚，14 個工作中，0 個等你](docs/media/real-zh.png)
+
+**實機截圖**：Windows 上的 Orca 1.4.322，當時有 14 個 Agent 正在工作。狀態列文字會跟著電腦的系統語言切換。
 
 | 操作 | 狀態列上的變化 |
 | --- | --- |
@@ -19,7 +35,7 @@
 
 [在瀏覽器試玩 Busy Pets](https://jaylooloomi.github.io/orca-busy-pets/)
 
-[![Busy Pets 互動示範，兩隻鯨魚在游，23 個 Agent 工作中，沒有人等你回覆](docs/media/site-zh-TW.png)](https://jaylooloomi.github.io/orca-busy-pets/)
+<a href="https://jaylooloomi.github.io/orca-busy-pets/"><img src="docs/media/site-zh-TW.png" alt="Busy Pets 互動示範，兩隻鯨魚在游，23 個 Agent 工作中，沒有人等你回覆" width="480"></a>
 
 ## 越忙，寵物越多
 
@@ -32,18 +48,6 @@
 | 501+ | 5　🐋🐋🐋🐋🐋 |
 
 只有工作中的 Agent 會影響寵物數量和速度。沒有工作時，寵物停在原地。1～2 個工作中，每秒一步，3～5 個每秒兩步，6 個以上每秒四步。游到最左邊後，寵物會從右邊再出現。
-
-## 安裝
-
-第一版只在 Windows 上測試過，尚未上架。請在執行 Orca 的電腦上準備好 Git 和 Orca 1.4.260 以上版本，再執行以下命令。
-
-```sh
-git clone https://github.com/jaylooloomi/orca-busy-pets.git
-orca plugin validate orca-busy-pets
-orca plugin install ./orca-busy-pets
-```
-
-如果 Orca 要求核准背景程式，請先確認下方的權限，再執行 Orca 顯示的命令，結尾是 `--approve <fingerprint>`。安裝後就能在底部狀態列看到鯨魚。
 
 ## 隱私與權限
 
@@ -70,9 +74,9 @@ orca plugin install ./orca-busy-pets
 - 只在 Windows 上驗證過。
 
 - 讀取失敗或最後一次讀取已超過 60 秒時，數字會換成「無法讀取」。
-- 上方示意圖是原創插畫。外掛使用系統的 emoji，支援 11 種語言。
+- 外掛使用系統的 emoji，支援 11 種語言。
 
-在 Windows 的 Orca 1.4.322 上，4243995 已實機看到：兩種寵物、點一下換動物、滑鼠提示的三個數字，以及數字和 Orca 一致。尚未實機看到：兩隻以上的寵物、有 Agent 在等你、整個 Orca 重新啟動。
+在 Windows 上使用 Orca 1.4.322 實測，14 個 Agent 工作時看到了兩隻鯨魚。尚未實測的情況包括有 Agent 等你回覆、同時出現三隻以上的寵物，以及完整重啟 Orca。
 
 </details>
 
@@ -87,4 +91,4 @@ orca plugin install ./orca-busy-pets
 
 </details>
 
-**授權** · 尚未訂定授權條款，擁有者保留所有權利。
+**授權** · [MIT](LICENSE)

@@ -26,7 +26,6 @@ The pure logic is split by purpose, and no two modules import each other:
 - `src/worker.ts`: connects them: the reader, the writer, the animation, the events, the pet command and `busy.state`.
   Orca runs it for as long as the plugin is enabled, because the manifest has `main` and a status bar item.
 - `src/*.test.ts`, `src/test-fixtures.ts`: the tests (see [verification.md](verification.md)).
-- `assets/readme/*.svg`: the status bar pictures in the READMEs. See [assets.md](assets.md).
 - `tools/compare-with-orca.mjs`: a read-only comparison of the counts with Orca's own agent states. See [compare-with-orca.md](compare-with-orca.md).
 - `docs/plan.md` (the approved scope, in Traditional Chinese), `docs/section8-findings.md` (what Orca's source says about the
   open questions), `docs/live-test.md` (steps for the live checks), `docs/assets.md` (image origin and licence status).
