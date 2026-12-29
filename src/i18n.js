@@ -7,6 +7,20 @@
 // There are no plural forms and no names or times in the texts.
 
 /** The Orca language tags Busy Pets has text for, in Orca's order. */
+export const ACTIONS = {
+  en: ['Press to switch pets', 'Press to go to the next waiting agent'],
+  zh: ['点击切换宠物', '点击前往下一个等待中的智能体'],
+  'zh-Hant': ['按一下換動物', '按一下，前往下一個等你的 Agent'],
+  ko: ['눌러서 펫 변경', '눌러서 대기 중인 다음 에이전트로 이동'],
+  ja: ['押してペットを変更', '押すと次の待機中のエージェントへ移動'],
+  es: ['Pulsa para cambiar de mascota', 'Pulsa para ir al siguiente agente en espera'],
+  fr: ['Cliquer pour changer de compagnon', 'Cliquer pour accéder au prochain agent en attente'],
+  pt: ['Clique para trocar de mascote', 'Clique para ir ao próximo agente em espera'],
+  ru: ['Нажмите для смены питомца', 'Нажмите, чтобы перейти к следующему ожидающему агенту'],
+  tr: ['Hayvanı değiştirmek için basın', 'Sıradaki bekleyen ajana geçmek için basın'],
+  de: ['Drücken zum Tierwechsel', 'Drücken, um zum nächsten wartenden Agenten zu wechseln']
+}
+
 export const LOCALES = ['en', 'zh', 'zh-Hant', 'ko', 'ja', 'es', 'fr', 'pt', 'ru', 'tr', 'de']
 
 /** A unit with one form for every number (no plural change). */

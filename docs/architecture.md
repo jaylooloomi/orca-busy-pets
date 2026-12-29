@@ -18,7 +18,7 @@ The pure logic is split by purpose, and no two modules import each other:
   the host for workspaces or agents, apart from the status bar writer.
 - `src/track.js`: the pet tiers (`petsFor`), the "∿" track, the pet's step (`petStepMs`) and position, the bar text
   (`statusText`), its tone (`toneFor`) and the hover text (`tooltipText`).
-- `src/pets.js`: the pets, one table entry each (emoji and direction). A press goes through the table in order.
+- `src/pets.js`: the pets, one table entry each (emoji and direction). The switch command cycles through the table.
 - `src/i18n.js`: the words in the eleven languages (one table, the same keys in each) and the language matching, as Orca does it.
 - `src/status-bar-writer.ts`: the one writer of `statusBar.update`. It reads what the bar shows through a small `view`
   (text, tone, tooltip, the pet's cell) and makes the one host call.
@@ -49,18 +49,28 @@ orca plugin dev request . busy.state # print the counts and the pet from a loade
 ## What the plugin reads and keeps
 
 Permissions in the manifest: `workspace:read` (list the local workspaces) and `agent:read` (read each agent's state and
-hear status changes). Execution is `trusted-worker`, so Orca asks for approval before the background worker runs.
+hear status changes), `workspace:write` (terminal focus and workspace opening) and `settings:own` (the four preferences). Execution is `trusted-worker`, so Orca asks for approval before the background worker runs.
 
 - Each agent row: the plugin keeps `terminalId`, `state` and `stateStartedAt`, and nothing else from the row.
 - Each local workspace: its path is checked on each read to tell a bot's home (a path under `.orca/bots/`, either slash).
   The path is not kept.
 - Kept rows exist only for workspaces still counted or swept. They are dropped when a full read no longer counts the
   workspace, or when a read gives up.
-- Kept in memory only, nothing written to disk. The pet choice is in memory too, so a new worker starts with the orca.
+- Rows stay in memory only. Orca persists the declared preferences.
 - The plugin's code writes no files and no logs of its own. It makes no network requests and controls no agent.
   `busy.state` answers only the counts and the pet.
 - Orca's approval prompt describes the capabilities more broadly (names, branches, paths, terminals). The plugin reads
   only the fields listed above.
+
+## Press and settings in 0.2.0
+
+The worker serializes presses. The reader uses the last counted lists, excluding sweeps and duplicate terminal IDs. Blocked and waiting rows are ordered by state start time, with unknown times last. Each terminal gets a stop. Rows without terminal IDs share a stop per workspace, using the oldest chat’s start time. Counts still include each chat. The worker resumes after the last successful stop, wrapping once.
+
+A press tries `terminal.focus` for a pane. On error, timeout or false focus, or immediately for chats, it calls [`workspace.open`](https://github.com/stablyai/orca/blob/main/docs/reference/plugin-host-api.md#workspaceopen) with the exact ID from `workspace.list`. This acts like selecting the workspace in the sidebar. The plugin API exposes no method to select a particular chat. An unsuccessful open advances to the next stop. If none succeeds the press runs the palette’s pet switch. Hover text announces navigation whenever a stop exists. Timed-out host calls cannot be cancelled.
+
+Settings are read independently of counts. A change event refreshes the snapshot and invalidates older reads. The pet command writes the declared setting. No storage permission or second persistent copy is needed. Defaults are whale, automatic language, animation on and pet visible. Failed reads leave defaults or the last good view. Pause and counts-only mode disable the step timer without changing the published counts.
+
+The [host API reference](https://github.com/stablyai/orca/blob/main/docs/reference/plugin-host-api.md) and generated worker typings place settings reads/writes at 1.0, workspace opening at 1.3 and terminal focus at 1.7. The existing workspace-specific `agents.list` requires 1.10 (Orca 1.4.260). The [manifest](https://github.com/stablyai/orca/blob/main/docs/reference/plugin-manifest.md) takes the major `pluginApi: 1`. Declared settings date to 1.4.246. The workspace write grant also permits opening files, changing workspace names and running built-in commands. Terminal input and closing use a separate, unrequested capability.
 
 ## Limits of Orca's plugin API
 
@@ -80,9 +90,9 @@ release; the owner's live runs used Orca 1.4.322 on Windows.
   when it cut. A workspace Orca does not report as inactive that returns 50 rows makes the counts carry a "+" (for
   example "3+"; the real total may be higher). Done rows fill that cap too, since `agents.list` cannot filter by state.
   A workspace Orca reports as inactive is never read, so it never adds this "+".
-- **Language.** The text follows the computer's system language (`Intl`, read in the worker), in the eleven languages
+- **Language.** In automatic mode the text follows the computer's system language (`Intl`, read in the worker), in the eleven languages
   Orca speaks (`SUPPORTED_UI_LOCALES`). Any other language, and an empty or invalid tag, gives English. The worker
-  cannot read Orca's own language setting, so the two can differ. The manifest's fixed texts (the command's title and
+  cannot read Orca's own language setting, so the two can differ. The manifest's fixed texts (command and setting labels and
   the status bar's default tooltip) are not translated.
 - **The pet has no moving parts.** Orca's `statusBar.update` takes only text, a built-in icon name, a tone, a tooltip
   and visibility. It cannot take a custom sprite or SVG, so the pet is an emoji in text. How it looks depends on the
@@ -137,7 +147,7 @@ release; the owner's live runs used Orca 1.4.322 on Windows.
 
 ## Host call limits
 
-- Every host call has a 4 s timeout, which doubles for each stall (up to 16 s), so a host slower than 4 s is still read.
+- Each workspace or agent read has a 4 s timeout, which doubles for each stall (up to 16 s), so a host slower than 4 s is still read.
 - Orca does not cancel a call that times out, so the plugin keeps counting it as in flight: at most 8 unanswered calls
   at once. A call unanswered for 30 s stops counting.
 - Calls that time out together are one stall. After a stall, no new host call for 2 s; each further stall doubles that,
@@ -186,7 +196,7 @@ Orca's limit of 64 (measured in [verification.md](verification.md)).
 - Pet count from the working count: `petsFor` in `src/track.js`. Waiting does not count.
 - Track: `pets + TRACK_WAVES[pets]` cells, with `∿` (U+223F) for the rest. Pets are spaced evenly. A tier change keeps the
   place, modulo the new track length, and goes out in the same `statusBar.update` as the count that caused it.
-- Speed: `PET_STEP_MS` (walk 1000 ms, trot 500 ms, sprint 250 ms), chosen by `animationFor`. Zero working is still.
+- Speed: `PET_STEP_MS` (1000, 750, 500, 350 and 250 ms starting at 1, 5, 10, 15 and 20 working agents), chosen by `animationFor`. Zero working is still.
 - A reading that is loading, unreadable, stale, or asleep has no step timer at all.
 - Adding a pet means adding a table entry, and checking its width against the orca (see [verification.md](verification.md)).
   Speeds are not per pet.

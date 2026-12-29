@@ -89,8 +89,8 @@ Five live runs, 10 s apart, on the owner's machine (counts only):
 Each run saw 77 local workspaces and 0 remote ones. Status counts: `working` 3, `active` 2, `inactive` 72.
 The fixture run gave 1 working and 1 waiting, with one remote workspace excluded, and agreed.
 
-Note: the snapshot has no blocked or waiting agents, so the waiting path is checked only by the fixture
-and the unit tests, not by live data.
+This snapshot had no blocked or waiting agents. A [later live test](live-test.md) at 0c80171 confirmed
+the warning tone and focus rotation with two waiting agents.
 
 Fourth round (after the L4 revert, folder rows answered with hostId null): 3 live runs over 76 local rows, 0 remote; visible working 8, waiting 0, done 65; all 3 agree. The synthetic fixture agrees too. This comparison cannot test the host rule: worktree ps fills in the host, so the agreement says nothing about folder hosts.
 

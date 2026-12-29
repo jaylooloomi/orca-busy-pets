@@ -4,13 +4,15 @@ import { animationFor, countAgents, makeState } from './counts.js'
 import { statusText, toneFor } from './track.js'
 
 describe('speed buckets', () => {
-  test('0 sleeps, 1 and 2 walk, 3 to 5 trot, 6 and up sprint', () => {
+  test('0 sleeps, five speeds up to 20', () => {
     assert.equal(animationFor(0), 'sleep')
     assert.equal(animationFor(1), 'walk')
     assert.equal(animationFor(2), 'walk')
-    assert.equal(animationFor(3), 'trot')
+    assert.equal(animationFor(3), 'walk')
     assert.equal(animationFor(5), 'trot')
-    assert.equal(animationFor(6), 'sprint')
+    assert.equal(animationFor(10), 'run')
+    assert.equal(animationFor(15), 'dash')
+    assert.equal(animationFor(20), 'sprint')
     assert.equal(animationFor(40), 'sprint')
   })
 
@@ -90,7 +92,7 @@ describe('published state', () => {
 
   test('an ok reading carries the speed bucket', () => {
     const state = makeState({ working: 6, waiting: 1, done: 0, capped: false }, 2)
-    assert.deepEqual(state, { status: 'ok', working: 6, waiting: 1, done: 0, capped: false, doneCapped: false, animation: 'sprint', updatedAt: 2 })
+    assert.deepEqual(state, { status: 'ok', working: 6, waiting: 1, done: 0, capped: false, doneCapped: false, animation: 'trot', updatedAt: 2 })
     assert.equal(statusText(state), '🐋∿∿∿∿∿∿∿∿∿∿∿ 6 working · 1 waiting')
   })
 

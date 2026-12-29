@@ -192,13 +192,13 @@ describe('status bar pet: text', () => {
 })
 
 describe('status bar pet: speed and stillness', () => {
-  test('walk, trot and sprint step at 1000, 500 and 250 ms (250 ms is the ceiling)', () => {
-    assert.deepEqual(PET_STEP_MS, { walk: 1000, trot: 500, sprint: 250 })
+  test('five speeds from 1000 to 250 ms (250 ms is the ceiling)', () => {
+    assert.deepEqual(PET_STEP_MS, { walk: 1000, trot: 750, run: 500, dash: 350, sprint: 250 })
     const now = 1_000_000
     assert.equal(petStepMs(makeState({ working: 1, waiting: 0, done: 0, capped: false }, now), now), 1000)
-    assert.equal(petStepMs(makeState({ working: 3, waiting: 0, done: 0, capped: false }, now), now), 500)
-    assert.equal(petStepMs(makeState({ working: 6, waiting: 0, done: 0, capped: false }, now), now), 250)
-    assert.equal(petStepMs(makeState({ working: 6, waiting: 9, done: 0, capped: false }, now), now), 250, 'waiting does not change the speed')
+    assert.equal(petStepMs(makeState({ working: 10, waiting: 0, done: 0, capped: false }, now), now), 500)
+    assert.equal(petStepMs(makeState({ working: 20, waiting: 0, done: 0, capped: false }, now), now), 250)
+    assert.equal(petStepMs(makeState({ working: 20, waiting: 9, done: 0, capped: false }, now), now), 250, 'waiting does not change the speed')
   })
 
   test('asleep: nobody working, with or without people waiting, is still', () => {
@@ -212,7 +212,7 @@ describe('status bar pet: speed and stillness', () => {
     const loading = { status: 'loading', working: 0, waiting: 0, done: 0, capped: false, animation: 'sleep', updatedAt: null }
     assert.equal(petStepMs(loading, now), null)
     assert.equal(petStepMs(makeState(null, now), now), null)
-    const busy = { working: 6, waiting: 0, done: 0, capped: false }
+    const busy = { working: 20, waiting: 0, done: 0, capped: false }
     assert.equal(petStepMs(makeState(busy, now - TIMING.staleAfterMs - 1), now), null, 'a stale reading stops the pet')
     assert.equal(petStepMs(makeState(busy, now - 1000), now), 250, 'a fresh reading moves it')
   })

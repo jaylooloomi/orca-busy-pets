@@ -5,12 +5,12 @@
 // reader.js), the status bar writer (status-bar-writer.ts), the pet's animation (pet-animation.ts). The counts and
 // the bar text are in counts.js and track.js.
 import type { OrcaWorkerApi } from 'orca/worker'
-import { TIMING, nextReconcileMs } from './timing.js'
+import { TIMING, nextReconcileMs, withTimeout } from './timing.js'
 import { createCoalescer, createReader, isLocalRow } from './reader.js'
 import { effectiveState, makeState } from './counts.js'
 import { statusText, toneFor, tooltipText } from './track.js'
-import { localeFor } from './i18n.js'
-import { DEFAULT_PET, nextPet } from './pets.js'
+import { ACTIONS, LOCALES, localeFor } from './i18n.js'
+import { PETS, DEFAULT_PET, nextPet } from './pets.js'
 import { createStatusBarWriter } from './status-bar-writer'
 import { createPetAnimation } from './pet-animation'
 
@@ -25,7 +25,7 @@ export type BusyState = {
   capped: boolean
   /** The just-finished count is a minimum: the first sweep has not read every inactive workspace yet. */
   doneCapped: boolean
-  animation: 'sleep' | 'walk' | 'trot' | 'sprint'
+  animation: 'sleep' | 'walk' | 'trot' | 'run' | 'dash' | 'sprint'
   updatedAt: number | null
 }
 
@@ -78,8 +78,12 @@ export default function activate(orca: OrcaWorkerApi): void {
 export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
   let state: BusyState = { status: 'loading', working: 0, waiting: 0, done: 0, capped: false, doneCapped: false, animation: 'sleep', updatedAt: null }
   // The computer's language. Orca tells a worker nothing about its own language setting.
-  const locale = startLocale(deps.systemLocale ?? readSystemLocale)
-  // Kept in memory only: a new worker starts with the default pet again.
+  const automatic = startLocale(deps.systemLocale ?? readSystemLocale)
+  let locale = automatic
+  let paused = false
+  let showPet = true
+  let candidates: { key: string; workspaceId: string; terminalId: string | null }[] = []
+  let previous: string | undefined
   let pet: string = DEFAULT_PET
   let stopped = false
   // Every gap, pause and due time below is on performance.now(), which a change of the computer's clock does
@@ -114,14 +118,14 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
   const writer = createStatusBarWriter({
     updateBar: (params) => orca.host.call('statusBar.update', params as never),
     view: {
-      text: (position) => statusText(state, locale, position, pet),
+      text: (position) => statusText(state, locale, position, pet, showPet),
       tone: () => toneFor(state),
-      tooltip: () => tooltipText(state, locale),
+      tooltip: () => [tooltipText(state, locale), ACTIONS[locale][candidates.length ? 1 : 0]].join(' · '),
       position: () => animation.position()
     }
   })
   const animation = createPetAnimation({
-    reading: () => state,
+    reading: () => paused || !showPet ? { ...state, working: 0 } : state,
     pet: () => pet,
     writer
   })
@@ -143,6 +147,8 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
     // The writer sends only for a change the bar shows (its text, tone or hover text), so a reading that leaves them
     // as they are sends nothing. The text is compared at position 0; the hover text with the one Orca shows.
     const barBefore = writer.barLine()
+    candidates = next.status === 'ok' && next.waiting ? reader.waitingTargets() : []
+    if (previous && !candidates.some(target => target.key === previous)) previous = undefined
     state = next
     deps.onReading?.(next)
     writer.readingChanged(barBefore)
@@ -196,12 +202,90 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
   // No panel asks this: `orca plugin dev request . busy.state` does, to check the counts from the command line.
   orca.panels.handle('busy.state', async () => ({ ...state, pet }))
 
+  // Ignore late replies when a newer Settings change has already arrived.
+  let revision = 0
+  let readable = false
+  async function reloadSettings() {
+    const request = ++revision
+    try {
+      const values = await withTimeout(orca.settings.get(), TIMING.hostCallTimeoutMs)
+      if (stopped || request !== revision) return
+      const before = writer.barLine()
+      pet = typeof values.pet === 'string' && Object.hasOwn(PETS, values.pet) ? values.pet : DEFAULT_PET
+      locale = typeof values.language === 'string' && LOCALES.includes(values.language) ? values.language : automatic
+      paused = values.pause === true
+      showPet = values.showPet !== false
+      readable = true
+      if (state.status !== 'loading') writer.readingChanged(before)
+      animation.sync()
+    } catch {
+      // Keep the last good view. Counting runs independently.
+    }
+  }
+
+  let settingsRead = Promise.resolve()
+  function readSettings() {
+    settingsRead = reloadSettings()
+  }
+
+  async function switchPet() {
+    await settingsRead
+    if (stopped) return
+    const next = nextPet(pet)
+    try {
+      await withTimeout(orca.settings.set('pet', next), TIMING.hostCallTimeoutMs)
+    } catch {
+      if (readable) return
+    }
+    if (stopped) return
+    ++revision
+    pet = next
+    writer.changed()
+    readSettings()
+  }
+
+  async function press() {
+    const targets = candidates
+    const start = targets.findIndex(target => target.key === previous) + 1
+    for (let i = 0; i < targets.length && !stopped; i++) {
+      const { key, terminalId, workspaceId } = targets[(start + i) % targets.length]
+      const stillWaiting = () => !stopped && candidates.some(target => target.key === key && target.workspaceId === workspaceId)
+      if (!stillWaiting()) continue
+      if (terminalId) {
+        try {
+          const result = await withTimeout(orca.host.call('terminal.focus', { terminalId }), TIMING.hostCallTimeoutMs)
+          if (result.focused) {
+            previous = key
+            return
+          }
+        } catch {
+          // If a pane disappeared, its workspace can still be opened.
+        }
+        if (!stillWaiting()) continue
+      }
+      try {
+        const result = await withTimeout(orca.host.call('workspace.open', { workspaceId }), TIMING.hostCallTimeoutMs)
+        if (result.opened) {
+          previous = key
+          return
+        }
+      } catch {
+        // A workspace may have disappeared since the last read.
+      }
+    }
+    if (!stopped) await switchPet()
+  }
+
+  // Serialize rapid presses so each sees the previous focus or pet.
+  let pending = Promise.resolve()
+  function enqueue(action: () => Promise<void>) {
+    pending = pending.then(() => stopped ? undefined : action())
+    return pending
+  }
+
   const subscriptions = [
-    // Pressing the status bar item. The writer sends the new text; nothing is read, and the pet keeps its place.
-    orca.commands.register(SWITCH_PET_COMMAND, () => {
-      pet = nextPet(pet)
-      writer.changed()
-    }),
+    orca.commands.register(SWITCH_PET_COMMAND, () => enqueue(switchPet)),
+    orca.commands.register('busy.press', () => enqueue(press)),
     orca.events.on('agent.status.changed', (payload) => {
       const id = eventWorkspaceId(payload)
       // Only that workspace's agents need reading again; without an id, read everything.
@@ -210,6 +294,15 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
     orca.events.on('workspace.created', () => schedule({ all: true })),
     orca.events.on('workspace.removed', () => schedule({ all: true }))
   ]
+
+  if (orca.settings) {
+    try {
+      subscriptions.push(orca.settings.onDidChange(readSettings))
+    } catch {
+      // Even if subscription fails, try the initial snapshot.
+    }
+    readSettings()
+  }
 
   // Orca's status bar keeps the text it was given. This watchdog turns a reading older than
   // staleAfterMs into "unable to read" even when no read has happened since (review F4). It cannot

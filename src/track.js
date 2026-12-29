@@ -94,11 +94,12 @@ function countShown(value, capped) {
  * the counts. The plugin name is in the loading and unreadable texts only;
  * the hover text (tooltipText) says what is going on. "loading" says loading, not unreadable (review L2).
  */
-export function statusText(state, locale = 'en', position = 0, petId = DEFAULT_PET) {
+export function statusText(state, locale = 'en', position = 0, petId = DEFAULT_PET, showPet = true) {
   const T = TABLE[locale] ?? TABLE.en
   if (state.status === 'loading') return T.loading
   if (state.status !== 'ok') return T.unreadable
   const counts = fill(T.count, { n: countShown(state.working, state.capped), m: countShown(state.waiting, state.capped) })
+  if (!showPet) return counts
   return `${petTrack(position, petId, petsFor(state.working))} ${counts}`
 }
 

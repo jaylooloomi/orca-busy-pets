@@ -113,6 +113,7 @@ function sweepEntry(ws, rows, needsRead) {
  * }} options
  * @returns {((request: null | Set<string> | { all?: boolean, ids?: string[] }) => Promise<{ working: number, waiting: number, done: number, capped: boolean } | null>) & {
  *   backoffLeftMs: () => number,
+ *   waitingTargets: () => { key: string, terminalId: string | null, workspaceId: string }[],
  *   recount: (now?: number) => ({ working: number, waiting: number, done: number, capped: boolean } | null),
  *   sweepPending: () => number,
  *   sweepStats: () => { total: number, read: number, pending: number, workingOrWaiting: number }
@@ -351,6 +352,25 @@ export function createReader({ call, isLocal = isLocalRow, attempts = 2, onSweep
   }
   // What is kept between reads, for the tests: each workspace's agent rows with the kept fields only.
   read.kept = () => [...cache].map(([workspaceId, agents]) => ({ workspaceId, agents }))
+  // Use the same counted lists and terminal deduplication as countAgents. Chats
+  // share a workspace stop, ordered by the oldest waiting chat in that workspace.
+  read.waitingTargets = () => {
+    const terminals = new Set()
+    const targets = new Map()
+    for (const { workspaceId, agents } of last?.lists ?? []) {
+      for (const { terminalId, state, stateStartedAt } of agents) {
+        if (terminalId && terminals.has(terminalId)) continue
+        if (terminalId) terminals.add(terminalId)
+        if (state !== 'blocked' && state !== 'waiting') continue
+        const key = terminalId ? `terminal:${terminalId}` : `workspace:${workspaceId}`
+        const since = stateStartedAt ?? Infinity
+        if (!targets.has(key) || since < targets.get(key).since) {
+          targets.set(key, { key, workspaceId, terminalId, since })
+        }
+      }
+    }
+    return [...targets.values()].sort((a, b) => a.since - b.since)
+  }
   // The counts again from the rows already kept, with no host call. Null when the last read failed.
   read.recount = (now = Date.now()) => (last === null ? null : countAgents(last.lists, now, sweptLists()))
   // Inactive workspaces not read yet. Until it is 0, the just-finished count is a minimum.

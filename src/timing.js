@@ -49,10 +49,9 @@ export const TIMING = {
 export const TIMEOUT_MESSAGE = 'host call timed out'
 
 /**
- * Milliseconds per pet step while the pet moves; null when it stays still. Walk, trot and sprint step at
- * 1000, 500 and 250 ms: 250 ms is the ceiling, 4 status bar updates a second. Sleep has no step.
+ * Milliseconds per pet step while the pet moves; null when it stays still. At top speed, 250 ms is the ceiling, 4 status bar updates a second. Sleep has no step.
  */
-export const PET_STEP_MS = { walk: 1000, trot: 500, sprint: 250 }
+export const PET_STEP_MS = { walk: 1000, trot: 750, run: 500, dash: 350, sprint: 250 }
 
 /** Rejects if `promise` does not settle within `ms`. The timer is always cleared. */
 export function withTimeout(promise, ms) {

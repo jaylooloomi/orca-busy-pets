@@ -3,12 +3,18 @@
   "id": "busy-pets",
   "name": "Busy Pets",
   "publisher": "jaylooloomi",
-  "cover": { "path": "docs/media/cover.png", "alt": "Busy Pets with two whales in the Orca status bar" },
+  "cover": {
+    "path": "docs/media/cover.png",
+    "alt": "Busy Pets with two whales in the Orca status bar"
+  },
   "screenshots": [
-    { "path": "docs/media/status.png", "alt": "Windows status bar in Traditional Chinese showing 14 working and 0 waiting" }
+    {
+      "path": "docs/media/status.png",
+      "alt": "Windows status bar in Traditional Chinese showing 14 working and 0 waiting"
+    }
   ],
   "license": "MIT",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A pet in the status bar swims faster as more agents work; one glance shows how busy they are and whether one waits for you. / 狀態列的小寵物，工作中的 Agent 越多游得越快，一眼就知道多忙、有沒有人在等你。",
   "engines": {
     "orca": ">=1.4.260"
@@ -21,6 +27,10 @@
       {
         "id": "busy.switchPet",
         "title": "Busy Pets: switch pet / 忙碌小寵物：換動物"
+      },
+      {
+        "id": "busy.press",
+        "title": "Busy Pets: focus waiting agent or switch pet / 忙碌小寵物：前往等待中的 Agent 或換動物"
       }
     ],
     "statusBarItems": [
@@ -29,17 +39,97 @@
         "text": "Busy Pets",
         "tone": "neutral",
         "tooltip": "Busy Pets / 忙碌小寵物",
-        "command": "busy.switchPet"
+        "command": "busy.press"
       }
     ],
     "events": [
-      { "on": "agent.status.changed" },
-      { "on": "workspace.created" },
-      { "on": "workspace.removed" }
+      {
+        "on": "agent.status.changed"
+      },
+      {
+        "on": "workspace.created"
+      },
+      {
+        "on": "workspace.removed"
+      }
+    ],
+    "settings": [
+      {
+        "key": "pet",
+        "title": "Pet / 寵物",
+        "type": "string",
+        "default": "orca",
+        "enum": [
+          "orca",
+          "sauropod"
+        ],
+        "enumLabels": [
+          "🐋 Whale / 鯨魚",
+          "🦕 Sauropod / 長頸龍"
+        ]
+      },
+      {
+        "key": "language",
+        "title": "Language / 語言",
+        "type": "string",
+        "default": "auto",
+        "enum": [
+          "auto",
+          "en",
+          "zh",
+          "zh-Hant",
+          "ko",
+          "ja",
+          "es",
+          "fr",
+          "pt",
+          "ru",
+          "tr",
+          "de"
+        ],
+        "enumLabels": [
+          "Automatic / 自動",
+          "English",
+          "简体中文",
+          "繁體中文",
+          "한국어",
+          "日本語",
+          "Español",
+          "Français",
+          "Português",
+          "Русский",
+          "Türkçe",
+          "Deutsch"
+        ]
+      },
+      {
+        "key": "pause",
+        "title": "Pause animation / 暫停動畫",
+        "description": "Keep the pet still while counts update. / 讓寵物停在原地，數字照常更新。",
+        "type": "boolean",
+        "default": false
+      },
+      {
+        "key": "showPet",
+        "title": "Show pet / 顯示寵物",
+        "description": "Turn off to show counts only. / 關閉後只顯示計數。",
+        "type": "boolean",
+        "default": true
+      }
     ]
   },
   "capabilities": [
-    { "kind": "workspace:read" },
-    { "kind": "agent:read" }
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "agent:read"
+    },
+    {
+      "kind": "settings:own"
+    },
+    {
+      "kind": "workspace:write"
+    }
   ]
 }

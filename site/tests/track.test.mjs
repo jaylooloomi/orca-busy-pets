@@ -45,8 +45,11 @@ test('speed buckets match the plugin', () => {
   }
   assert.equal(demo.stepMsFor(0), null, 'still at 0')
   assert.equal(demo.stepMsFor(2), 1000)
-  assert.equal(demo.stepMsFor(3), 500)
-  assert.equal(demo.stepMsFor(6), 250)
+  assert.equal(demo.stepMsFor(5), 750)
+  assert.equal(demo.stepMsFor(10), 500)
+  assert.equal(demo.stepMsFor(15), 350)
+  assert.equal(demo.stepMsFor(19), 350)
+  assert.equal(demo.stepMsFor(20), 250)
 })
 
 test('pets and wave glyph match the plugin', () => {

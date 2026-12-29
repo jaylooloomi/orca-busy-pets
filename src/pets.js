@@ -15,7 +15,7 @@ export const PETS = {
   sauropod: { emoji: '\u{1F995}', barStep: -1 }
 }
 
-/** The pet a new worker starts with. The choice is kept in memory only. */
+/** Default when no setting is available. */
 export const DEFAULT_PET = 'orca'
 
 /** The pet after this one, back to the first after the last. */
