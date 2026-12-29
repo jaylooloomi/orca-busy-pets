@@ -2,7 +2,7 @@
 
 ## 0.2.0
 
-Run `orca plugin validate .`, `orca plugin check .`, `orca plugin test .`, `node --test site/tests/track.test.mjs` and `python site/tests/layout.py`. Mocked workers exercise oldest-first rotation, focus failure and fallback, saved preferences, live changes and failed reads. The site checks compare timing and layout across all eleven languages. Desktop focus, actual persistence across application restarts and native settings rendering still need the owner’s live test.
+Run `orca plugin validate .`, `orca plugin check .`, `orca plugin test .`, `node --test site/tests/track.test.mjs` and `python site/tests/layout.py`. Mocked workers exercise oldest-first rotation, focus failure and fallback, saved preferences, live changes and failed reads. The site checks compare timing and layout across all eleven languages. The [owner’s live test](live-test.md) at 0c80171 confirmed the warning tone, rotation between two waiting agents, idle switching and persistence after a worker restart. The settings page and a full Orca restart remain unverified.
 
 ## Earlier verification records
 
@@ -13,8 +13,7 @@ What has been checked, how, and what has not. The user-facing summary is in the 
 
 - **Commit 4243995 (main), owner's Orca 1.4.322 on Windows:** seen live: both pets (🐋 and 🦕), press to switch, the
   three counts in the hover text, and equal counts.
-- **Not seen live yet:** two or more pets (a working count of at least 10), an agent that is waiting for you, and a full
-  restart of Orca.
+- Two whales were seen live with 14 agents working. Three or more pets and a full Orca restart remain unverified.
 - **Earlier commit 4d99ed7** (it still had a panel): a short live test in Orca 1.4.322 passed for counts, update time,
   motion and the status bar. See [live-test.md](live-test.md), section 4.
 - Not run in Orca: what happens to the status bar text when the plugin's worker stops, and the restored-agents and
@@ -139,7 +138,7 @@ versions: 5 of 5 live runs). It checks the counting, not the plugin's host calls
 ## Not verified
 
 - The real status bar, drawing 🐋 and 🦕 on a computer other than the owner's. The widths above are from a headless page.
-- Two or more pets, an agent waiting, and a full Orca restart, live (see the top of this file).
+- Three or more pets, the native settings page and a full Orca restart.
 - What Orca does to the status bar text when the plugin stops.
 - Other Orca versions. The source reading in [architecture.md](architecture.md) is not re-checked against each release.
 - The translations, by native speakers.

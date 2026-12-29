@@ -159,12 +159,12 @@ test('a press changes the pet only: same counts and tone, no reading published a
     // Orca shows a command's text result as a message; a press should say nothing.
     assert.equal(await s.press(), undefined)
     // The tooltip was accepted with the first send, so the writer does not repeat it.
-    assert.deepEqual(s.bars().at(-1), { id: 'busy', text: before.bar.text.replace(ORCA + '∿'.repeat(11), SAUROPOD + '∿'.repeat(11)), tone: 'warning', tooltip: 'Waiting on you 1 · Working 0 · Just done 0 · Press for next waiting agent, or switch pets if unavailable' })
+    assert.deepEqual(s.bars().at(-1), { id: 'busy', text: before.bar.text.replace(ORCA + '∿'.repeat(11), SAUROPOD + '∿'.repeat(11)), tone: 'warning', tooltip: 'Waiting on you 1 · Working 0 · Just done 0 · Press to go to the next waiting agent' })
     assert.deepEqual(await s.worker.request('busy.state'), { ...before.state, pet: 'sauropod' })
     assert.equal(s.reads(), before.reads)
     assert.equal(s.readings.length, before.readings)
     // The hover text names who waits (the workspace's name; the fixture's start time is the epoch, so no time).
-    assert.equal(before.bar.tooltip, 'Waiting on you 1 · Working 0 · Just done 0 · Press for next waiting agent, or switch pets if unavailable', 'the hover text is the reading, not the manifest text')
+    assert.equal(before.bar.tooltip, 'Waiting on you 1 · Working 0 · Just done 0 · Press to go to the next waiting agent', 'the hover text is the reading, not the manifest text')
     assert.equal(manifest.contributes.statusBarItems[0].tooltip, 'Busy Pets / 忙碌小寵物')
     assert.deepEqual(s.worker.refusals, [])
   } finally {

@@ -90,7 +90,7 @@ In Orca Settings, open Busy Pets. Choose **Pet** (whale or sauropod) or **Langua
 - **Unable to read** replaces the counts if reading fails or the last reading is over 60 seconds old.
 - The plugin uses system emoji and supports 11 languages.
 
-We tested Busy Pets on Windows with Orca 1.4.322 and saw two whales with 14 agents working. We haven’t yet observed an agent waiting, three or more pets, or a full Orca restart in live testing.
+On Windows with Orca 1.4.322, we saw two whales with 14 agents working. With two agents waiting, the bar showed a warning and three presses visited the first, second and first agent. The sauropod stayed selected after a worker restart. The settings page, three or more pets and a full Orca restart still need live testing.
 
 </details>
 

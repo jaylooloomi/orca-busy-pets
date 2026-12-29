@@ -82,7 +82,7 @@ they are copied here, not re-run. The plugin was **not** unloaded after the test
 **Not verified live**
 
 - Orca's CPU load: it varied as much with the plugin off as on, so the load result is inconclusive.
-- A waiting agent (blocked or waiting counts above 0 in Orca).
+- This earlier run had no waiting agents. Section 5 records a later run with two.
 - Light theme.
 - Reduced motion.
 - The animation stopping when the panel is hidden.
@@ -90,13 +90,16 @@ they are copied here, not re-run. The plugin was **not** unloaded after the test
 - Identity-worktree updates were not named separately in the report; treat them as not verified live.
 - Stale-reading and backoff behaviour under a real slow host (covered by tests only).
 
-## 5. Not run live yet
+## 5. Owner’s live test passed at 0c80171 on Orca 1.4.322
 
-Nothing of the status-bar-only version has run in the owner's Orca. The tests cover the text in both languages, the step
-rates (real timers, mock host), a press in every state (also during a
-live call and a pause), and saved choices across mocked restarts. Not verified:
+- With two agents waiting, the status bar showed the warning tone.
+- Three presses focused the first waiting agent, then the second, then the first again.
+- An idle press switched pets.
+- The sauropod remained selected after a worker restart.
 
-- how the real status bar draws 🐋, 🦕 and the track;
-- a real press, by mouse and by keyboard, and the command palette;
+**Still awaiting live verification**
+
+- the native settings page, a full Orca restart and the shorter hover hint added after this run;
+- keyboard activation and the command palette;
 - the real step rate under Orca's load;
 - what Orca does to the status bar text when the plugin stops.
