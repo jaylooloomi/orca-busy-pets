@@ -28,6 +28,8 @@ Only run the `--approve` line with the fingerprint Orca printed, after the owner
 
 For a safe waiting state, open two local **terminal** agents with interactive questions enabled. In each, a few seconds apart, ask “Use your interactive question tool to ask me to pick tea or coffee. Wait for my answer. Do not run commands or change files.” Leave both prompts open and verify Orca marks them waiting or blocked. A plain text reply may just finish. Press three times and expect oldest, newest, oldest. Run the switch command while they wait and verify the pet changes. Dismiss the prompts. Run the switch-only checks below with no waiting agents.
 
+For chat navigation, repeat the interactive question in two chats in one local workspace and one chat in a second workspace. Verify that all three count, while presses alternate between the two workspaces, starting with the oldest wait. Orca may leave another tab selected. A waiting terminal in either workspace should have its own stop. Dismiss the prompts when finished.
+
 In Settings → Busy Pets, change the pet and language, pause with agents working and check the counts still change. Turn off Show pet and check counts alone. Restore the defaults and compare a saved pet across worker and app restarts.
 
 | Check | Steps | Pass when |
@@ -97,9 +99,13 @@ they are copied here, not re-run. The plugin was **not** unloaded after the test
 - An idle press switched pets.
 - The sauropod remained selected after a worker restart.
 
+## 6. Owner’s settings test at 0c80171 through 75f8e36
+
+All four settings appeared. Pause stopped the pet and turning it off resumed animation. Turning Show pet off left counts alone and turning it on restored the pet. The owner did not select a pet or language from the menus.
+
 **Still awaiting live verification**
 
-- the native settings page, a full Orca restart and the shorter hover hint added after this run;
+- opening a waiting chat’s workspace, fallback after terminal focus fails, pet and language menu selections, a full Orca restart and the shorter hover hint;
 - keyboard activation and the command palette;
 - the real step rate under Orca's load;
 - what Orca does to the status bar text when the plugin stops.

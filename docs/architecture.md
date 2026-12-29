@@ -49,7 +49,7 @@ orca plugin dev request . busy.state # print the counts and the pet from a loade
 ## What the plugin reads and keeps
 
 Permissions in the manifest: `workspace:read` (list the local workspaces) and `agent:read` (read each agent's state and
-hear status changes), `workspace:write` (focus only) and `settings:own` (the four preferences). Execution is `trusted-worker`, so Orca asks for approval before the background worker runs.
+hear status changes), `workspace:write` (terminal focus and workspace opening) and `settings:own` (the four preferences). Execution is `trusted-worker`, so Orca asks for approval before the background worker runs.
 
 - Each agent row: the plugin keeps `terminalId`, `state` and `stateStartedAt`, and nothing else from the row.
 - Each local workspace: its path is checked on each read to tell a bot's home (a path under `.orca/bots/`, either slash).
@@ -64,11 +64,13 @@ hear status changes), `workspace:write` (focus only) and `settings:own` (the fou
 
 ## Press and settings in 0.2.0
 
-The worker serializes presses. The reader uses the last counted lists, excluding sweeps and duplicate terminal IDs. It orders blocked and waiting terminals by ascending state start time, with unknown times last. The worker resumes after the last successful focus, wrapping once. Missing IDs, errors, timeouts and false results are skipped. No success runs the same pet switch as the palette. Hover text reflects available targets. A timed-out focus cannot be cancelled.
+The worker serializes presses. The reader uses the last counted lists, excluding sweeps and duplicate terminal IDs. Blocked and waiting rows are ordered by state start time, with unknown times last. Each terminal gets a stop. Rows without terminal IDs share a stop per workspace, using the oldest chat’s start time. Counts still include each chat. The worker resumes after the last successful stop, wrapping once.
+
+A press tries `terminal.focus` for a pane. On error, timeout or false focus, or immediately for chats, it calls [`workspace.open`](https://github.com/stablyai/orca/blob/main/docs/reference/plugin-host-api.md#workspaceopen) with the exact ID from `workspace.list`. This acts like selecting the workspace in the sidebar. The plugin API exposes no method to select a particular chat. An unsuccessful open advances to the next stop. If none succeeds the press runs the palette’s pet switch. Hover text announces navigation whenever a stop exists. Timed-out host calls cannot be cancelled.
 
 Settings are read independently of counts. A change event refreshes the snapshot and invalidates older reads. The pet command writes the declared setting. No storage permission or second persistent copy is needed. Defaults are whale, automatic language, animation on and pet visible. Failed reads leave defaults or the last good view. Pause and counts-only mode disable the step timer without changing the published counts.
 
-The [host API reference](https://github.com/stablyai/orca/blob/main/docs/reference/plugin-host-api.md) and generated worker typings place settings reads/writes at 1.0 and terminal focus at 1.7. The existing workspace-specific `agents.list` requires 1.10 (Orca 1.4.260). The [manifest](https://github.com/stablyai/orca/blob/main/docs/reference/plugin-manifest.md) takes the major `pluginApi: 1`. Declared settings date to 1.4.246. The workspace write grant also permits opening files, changing workspace names and running built-in commands. Terminal input and closing use a separate, unrequested capability.
+The [host API reference](https://github.com/stablyai/orca/blob/main/docs/reference/plugin-host-api.md) and generated worker typings place settings reads/writes at 1.0, workspace opening at 1.3 and terminal focus at 1.7. The existing workspace-specific `agents.list` requires 1.10 (Orca 1.4.260). The [manifest](https://github.com/stablyai/orca/blob/main/docs/reference/plugin-manifest.md) takes the major `pluginApi: 1`. Declared settings date to 1.4.246. The workspace write grant also permits opening files, changing workspace names and running built-in commands. Terminal input and closing use a separate, unrequested capability.
 
 ## Limits of Orca's plugin API
 

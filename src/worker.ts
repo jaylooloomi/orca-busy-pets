@@ -82,7 +82,7 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
   let locale = automatic
   let paused = false
   let showPet = true
-  let candidates: string[] = []
+  let candidates: { key: string; workspaceId: string; terminalId: string | null }[] = []
   let previous: string | undefined
   let pet: string = DEFAULT_PET
   let stopped = false
@@ -147,8 +147,8 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
     // The writer sends only for a change the bar shows (its text, tone or hover text), so a reading that leaves them
     // as they are sends nothing. The text is compared at position 0; the hover text with the one Orca shows.
     const barBefore = writer.barLine()
-    candidates = next.status === 'ok' && next.waiting ? reader.waitingIds() : []
-    if (previous && !candidates.includes(previous)) previous = undefined
+    candidates = next.status === 'ok' && next.waiting ? reader.waitingTargets() : []
+    if (previous && !candidates.some(target => target.key === previous)) previous = undefined
     state = next
     deps.onReading?.(next)
     writer.readingChanged(barBefore)
@@ -245,18 +245,32 @@ export function activateWith(orca: OrcaWorkerApi, deps: WorkerDeps): void {
   }
 
   async function press() {
-    const ids = candidates
-    const start = previous ? ids.indexOf(previous) + 1 : 0
-    for (let i = 0; i < ids.length; i++) {
-      const terminalId = ids[(start + i) % ids.length]
-      if (stopped || !candidates.includes(terminalId)) continue
+    const targets = candidates
+    const start = targets.findIndex(target => target.key === previous) + 1
+    for (let i = 0; i < targets.length && !stopped; i++) {
+      const { key, terminalId, workspaceId } = targets[(start + i) % targets.length]
+      const stillWaiting = () => !stopped && candidates.some(target => target.key === key && target.workspaceId === workspaceId)
+      if (!stillWaiting()) continue
+      if (terminalId) {
+        try {
+          const result = await withTimeout(orca.host.call('terminal.focus', { terminalId }), TIMING.hostCallTimeoutMs)
+          if (result.focused) {
+            previous = key
+            return
+          }
+        } catch {
+          // If a pane disappeared, its workspace can still be opened.
+        }
+        if (!stillWaiting()) continue
+      }
       try {
-        if ((await withTimeout(orca.host.call('terminal.focus', { terminalId }), TIMING.hostCallTimeoutMs)).focused) {
-          previous = terminalId
+        const result = await withTimeout(orca.host.call('workspace.open', { workspaceId }), TIMING.hostCallTimeoutMs)
+        if (result.opened) {
+          previous = key
           return
         }
       } catch {
-        // A pane may have disappeared since the last read.
+        // A workspace may have disappeared since the last read.
       }
     }
     if (!stopped) await switchPet()

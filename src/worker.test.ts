@@ -112,6 +112,13 @@ async function until(worker: Worker, ok: (p: Payload) => boolean, label: string,
   }
 }
 
+// Publishing a reading only schedules the writer. Wait for the first actual
+// call, then assert its content so an incorrect initial zero cannot slip by.
+async function firstBar(s: Awaited<ReturnType<typeof start>>) {
+  await until(s.worker, () => s.host.callsOf('statusBar.update').length > 0, 'first status bar update')
+  return s.host.callsOf('statusBar.update')[0] as Bar
+}
+
 /** Waits for the first reading (status ok), so later steps cannot be mistaken for it. */
 const firstReading = (worker: Worker) => until(worker, (p) => p.status === 'ok', 'first reading')
 
@@ -140,7 +147,7 @@ test('counts each local workspace from its own rows, excludes remote, publishes 
       { status: last.status, working: last.working, waiting: last.waiting, animation: last.animation },
       { status: 'ok', working: 2, waiting: 1, animation: 'walk' }
     )
-    const bar = lastBar(s.host)
+    const bar = await firstBar(s)
     assert.equal(bar.id, 'busy')
     assert.equal(bar.text, '🐋∿∿∿∿∿∿∿∿∿∿∿ 2 working · 1 waiting')
     assert.equal(bar.tone, 'warning')
@@ -170,8 +177,9 @@ test('a failed agent read shows unable to read, never 0', async () => {
   const s = await start({ ...fleet.results, 'agents.list': hostError('unavailable', 'synthetic failure') })
   try {
     await until(s.worker, (p) => p.status === 'error', 'error after a failed read')
-    assert.equal(lastBar(s.host).text, 'Busy Pets: unable to read')
-    assert.equal(lastBar(s.host).tone, 'danger')
+    const bar = await firstBar(s)
+    assert.equal(bar.text, 'Busy Pets: unable to read')
+    assert.equal(bar.tone, 'danger')
   } finally {
     await s.close()
   }
@@ -363,7 +371,7 @@ test('a capped workspace (50 rows) publishes capped counts and "50+" text', asyn
     const last = lastPayload(s.worker)!
     assert.equal(last.capped, true)
     assert.equal(last.working, 50)
-    assert.equal(lastBar(s.host).text, '🐋∿∿∿∿🐋∿∿∿∿🐋∿∿∿∿ 50+ working · 0+ waiting')
+    assert.equal((await firstBar(s)).text, '🐋∿∿∿∿🐋∿∿∿∿🐋∿∿∿∿ 50+ working · 0+ waiting')
   } finally {
     await s.close()
   }
@@ -452,7 +460,7 @@ async function firstTextWithSystem(system: () => string) {
   const s = await start(fleet.results, {}, system)
   try {
     await firstReading(s.worker)
-    return { first: lastBar(s.host).text }
+    return { first: (await firstBar(s)).text }
   } finally {
     await s.close()
   }

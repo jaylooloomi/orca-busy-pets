@@ -8,7 +8,7 @@ import { makeState } from './counts.js'
 import { petTrack, nextPetPosition, petStarts, petsFor, statusText, trackCells } from './track.js'
 import { LOCALES } from './i18n.js'
 import { DEFAULT_PET, PETS, nextPet } from './pets.js'
-import { createFleet, pane, type WorkspaceSpec } from './test-fixtures'
+import { chat, createFleet, pane, type WorkspaceSpec } from './test-fixtures'
 
 const manifest = JSON.parse(readFileSync(new URL('../orca-plugin.json', import.meta.url), 'utf8'))
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -355,29 +355,83 @@ test('a timed-out call with the old pet that lands after a press does not bring 
   }
 })
 
-test('press rotates oldest first, skipping chats, exceptions and unfocused panes', async () => {
-  const calls: string[] = []
-  let available = true
-  const agents = ['new', 'old', 'gone', 'lost'].map((id, i) => ({
-    ...pane(id, i === 0 ? 'waiting' : 'blocked'), stateStartedAt: [40, 30, 10, 20][i]
-  }))
+test('chat-only waiting announces a jump and opens the listed workspace ID', async () => {
   const s = await start({ results: {
-    'agents.list': { agents: [{ ...agents[0], terminalId: null }, ...agents] },
+    'agents.list': { agents: [chat('waiting')] },
+    'workspace.open': { opened: true }
+  } })
+  try {
+    assert.ok(s.bars().at(-1)?.tooltip?.includes('Press to go to the next waiting agent'))
+    await s.worker.command('busy.press')
+    assert.deepEqual(s.host.callsOf('workspace.open'), [{ workspaceId: s.fleet.listedId(A.raw) }])
+    assert.deepEqual(s.host.callsOf('terminal.focus'), [])
+    assert.equal(s.host.data().settings.pet, undefined)
+  } finally { await s.close() }
+})
+
+test('mixed rotation groups two chats by oldest wait and keeps a terminal in that workspace separate', async () => {
+  const B = { raw: 'raw-b', identityKey: 'key-b' }
+  const fleet = createFleet([A, B], { [A.raw]: 'permission', [B.raw]: 'permission' })
+  fleet.setAgents(A.raw, [
+    { ...chat('waiting'), stateStartedAt: 40 },
+    { ...pane('pane-a', 'blocked'), stateStartedAt: 30 },
+    { ...chat('blocked'), stateStartedAt: 10 }
+  ])
+  fleet.setAgents(B.raw, [{ ...chat('waiting'), stateStartedAt: 20 }])
+  const calls: string[] = []
+  const s = await start({ results: {
+    ...fleet.results,
+    'workspace.open': ({ workspaceId }: { workspaceId: string }) => {
+      calls.push(workspaceId)
+      return { opened: true }
+    },
     'terminal.focus': ({ terminalId }: { terminalId: string }) => {
       calls.push(terminalId)
-      if (terminalId === 'gone') throw new Error('gone')
-      return { focused: available && terminalId !== 'lost' }
+      return { focused: true }
     }
   } })
   try {
-    for (let i = 0; i < 3; i++) await s.worker.command('busy.press')
-    assert.deepEqual(calls, ['gone', 'lost', 'old', 'new', 'gone', 'lost', 'old'])
+    assert.equal(s.readings.at(-1)?.waiting, 4)
+    for (let i = 0; i < 4; i++) await s.worker.command('busy.press')
+    assert.deepEqual(calls, [fleet.listedId(A.raw), fleet.listedId(B.raw), 'pane-a', fleet.listedId(A.raw)])
+  } finally { await s.close() }
+})
+
+test('both rejected and unfocused terminals fall back to their workspace and advance rotation', async () => {
+  const s = await start({ blocked: 2, results: {
+    'terminal.focus': ({ terminalId }: { terminalId: string }) => {
+      if (terminalId === 'b0') throw new Error('gone')
+      return { focused: false }
+    },
+    'workspace.open': { opened: true }
+  } })
+  try {
+    await s.worker.command('busy.press')
+    await s.worker.command('busy.press')
+    assert.deepEqual(s.host.callsOf('terminal.focus'), [{ terminalId: 'b0' }, { terminalId: 'b1' }])
+    assert.deepEqual(s.host.callsOf('workspace.open'), Array(2).fill({ workspaceId: s.fleet.listedId(A.raw) }))
+    assert.equal(s.host.data().settings.pet, undefined)
+  } finally { await s.close() }
+})
+
+test('skip unavailable stops, then switch pets only when all workspaces and panes fail', async () => {
+  let available = true
+  const s = await start({ results: {
+    'agents.list': { agents: [chat('waiting'), pane('gone', 'blocked'), pane('last', 'waiting')] },
+    'workspace.open': () => { throw new Error('unavailable') },
+    'terminal.focus': ({ terminalId }: { terminalId: string }) => ({ focused: available && terminalId === 'last' })
+  } })
+  try {
+    await s.worker.command('busy.press')
+    assert.equal(s.host.callsOf('workspace.open').length, 2)
+    assert.equal(s.host.data().settings.pet, undefined)
     available = false
     await s.worker.command('busy.press')
+    assert.equal(s.host.callsOf('workspace.open').length, 5)
     assert.equal(s.host.data().settings.pet, 'sauropod')
     await s.worker.command('busy.switchPet')
     assert.equal(s.host.data().settings.pet, 'orca')
-    assert.equal(calls.length, 11)
+    assert.equal(s.host.callsOf('terminal.focus').length, 4)
   } finally { await s.close() }
 })
 
