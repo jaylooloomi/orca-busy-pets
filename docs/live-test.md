@@ -103,9 +103,13 @@ they are copied here, not re-run. The plugin was **not** unloaded after the test
 
 All four settings appeared. Pause stopped the pet and turning it off resumed animation. Turning Show pet off left counts alone and turning it on restored the pet. The owner did not select a pet or language from the menus.
 
+## 7. Chat test at fa44c7c
+
+Two chat agents waited in two workspaces and the plugin counted both. The owner pressed the item and reported that the waiting workspaces opened. No screenshot was taken.
+
 **Still awaiting live verification**
 
-- opening a waiting chat’s workspace, fallback after terminal focus fails, pet and language menu selections, a full Orca restart and the shorter hover hint;
+- fallback after terminal focus fails, pet and language menu selections, a full Orca restart and the shorter hover hint;
 - keyboard activation and the command palette;
 - the real step rate under Orca's load;
 - what Orca does to the status bar text when the plugin stops.
