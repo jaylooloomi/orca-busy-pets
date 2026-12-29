@@ -549,11 +549,11 @@ function working(n: number) {
   return fleet
 }
 
-test('the pet walks at its speed: walk 1000 ms, trot 500 ms, sprint 250 ms; each step is a full send', async () => {
+test('the pet walks at its speed: walk 1000 ms, trot 750 ms, sprint 250 ms; each step is a full send', async () => {
   const cases = [
     { label: 'walk', working: 1, step: 1000, window: 2300, min: 2 },
-    { label: 'trot', working: 3, step: 500, window: 1200, min: 2 },
-    { label: 'sprint', working: 6, step: 250, window: 1300, min: 4 }
+    { label: 'trot', working: 5, step: 750, window: 1700, min: 2 },
+    { label: 'sprint', working: 20, step: 250, window: 1300, min: 4 }
   ]
   for (const c of cases) {
     const fleet = working(c.working)
@@ -582,7 +582,7 @@ test('a pet step carries the newest hover text too: every step is a whole state,
     await firstReading(s.worker)
     await wait(3200)
     assert.ok(bar.log.length >= 3, `steps went out: ${bar.log.length}`)
-    assert.ok(bar.log.every((call) => call.params.tooltip === 'Waiting on you 0 · Working 1 · Just done 0'), 'every call carries the hover text')
+    assert.ok(bar.log.every((call) => call.params.tooltip === 'Waiting on you 0 · Working 1 · Just done 0 · Press to switch pets'), 'every call carries the hover text')
   } finally {
     await s.close()
   }
@@ -617,9 +617,9 @@ test('every send names the newest state, and carries its hover text', async () =
     assert.ok(bar.log.length >= 2)
     // Every call carries the hover text of its own state: one working agent, then two in one workspace ("×2").
     // The start is the fixture's epoch, so no time is shown.
-    assert.equal(bar.log[0].params.tooltip, 'Waiting on you 0 · Working 1 · Just done 0', 'the first send names the one working agent')
+    assert.equal(bar.log[0].params.tooltip, 'Waiting on you 0 · Working 1 · Just done 0 · Press to switch pets', 'the first send names the one working agent')
     assert.ok(bar.log.every((call) => call.params.tooltip !== undefined), 'no call leaves the hover text out')
-    assert.equal(bar.log.at(-1)!.params.tooltip, 'Waiting on you 0 · Working 2 · Just done 0')
+    assert.equal(bar.log.at(-1)!.params.tooltip, 'Waiting on you 0 · Working 2 · Just done 0 · Press to switch pets')
     assert.ok(bar.log.at(-1)!.params.text.endsWith('2 working · 0 waiting'), `newest: ${bar.log.at(-1)!.params.text}`)
   } finally {
     await s.close()
@@ -938,7 +938,7 @@ test('the pet keeps its position across speed and count changes: each send is th
     fleet.setAgents('raw-a', Array.from({ length: 6 }, (_, i) => pane(`t${i}`, 'working')))
     await s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'working') as never)
     await until(s.worker, (p) => p.working === 6, 'speed up')
-    await wait(600)
+    await wait(1700)
     fleet.setAgents('raw-a', [])
     await s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'working') as never)
     await until(s.worker, (p) => p.working === 0, 'stop')
@@ -1023,7 +1023,7 @@ test('a tier change keeps the place: after one walking step with one pet, two pe
 })
 
 test('two pets make a whole lap without a jump: each send moves both pets one cell left, and after 14 steps the track is back', async () => {
-  const fleet = working(11) // sprint: one cell every 250 ms
+  const fleet = working(20) // sprint: one cell every 250 ms
   const bar = barLog()
   const s = await start({ ...fleet.results, 'statusBar.update': bar.fn }, quiet)
   try {
@@ -1135,7 +1135,7 @@ for (const [label, shift] of SHIFTS) {
   })
 
   test(`clock ${label} an hour: the pet goes on at its speed after the next read`, async () => {
-    const fleet = working(6)
+    const fleet = working(20)
     const bar = barLog()
     const s = await start({ ...fleet.results, 'statusBar.update': bar.fn }, { ...quiet, activeReconcileMs: 200 })
     try {

@@ -3,7 +3,7 @@
 import { assert, describe, test } from 'orca/testing'
 import { makeState } from './counts.js'
 import { TIP_MAX, petTrack, statusText, trackCells, tooltipText } from './track.js'
-import { LOCALES, TABLE, localeFor } from './i18n.js'
+import { ACTIONS, LOCALES, TABLE, localeFor } from './i18n.js'
 
 const KEYS = Object.keys(TABLE.en).sort()
 
@@ -112,6 +112,10 @@ describe('length limits in every language', () => {
     test(`${locale}: the hover text at 9999+ with every count capped is at most 256 units, and has all three counts in order`, () => {
       const state = { status: 'ok', working: 99999, waiting: 99999, done: 99999, capped: true, animation: 'sprint', updatedAt: 1 }
       const text = tooltipText(state, locale)
+      assert.equal(ACTIONS[locale].length, 2)
+      for (const action of ACTIONS[locale]) {
+        assert.ok(action && [text, action].join(' · ').length <= TIP_MAX, locale)
+      }
       assert.ok(text.length <= TIP_MAX, `${locale}: ${text.length}`)
       assert.equal(text.split('9999+').length - 1, 3, locale)
       assert.ok(text.indexOf(TABLE[locale].tipWait.split('{n}')[0]) < text.indexOf(TABLE[locale].tipWork.split('{n}')[0]), locale)

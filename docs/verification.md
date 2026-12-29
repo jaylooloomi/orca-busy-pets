@@ -1,5 +1,11 @@
 # Verification
 
+## 0.2.0
+
+Run `orca plugin validate .`, `orca plugin check .`, `orca plugin test .`, `node --test site/tests/track.test.mjs` and `python site/tests/layout.py`. Mocked workers exercise oldest-first rotation, focus failure and fallback, saved preferences, live changes and failed reads. The site checks compare timing and layout across all eleven languages. Desktop focus, actual persistence across application restarts and native settings rendering still need the owner’s live test.
+
+## Earlier verification records
+
 What has been checked, how, and what has not. The user-facing summary is in the [README](../README.md); the design is in
 [architecture.md](architecture.md). Most of what follows is simulated. Only the live results below come from Orca itself.
 

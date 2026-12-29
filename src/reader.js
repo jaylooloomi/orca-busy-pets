@@ -113,6 +113,7 @@ function sweepEntry(ws, rows, needsRead) {
  * }} options
  * @returns {((request: null | Set<string> | { all?: boolean, ids?: string[] }) => Promise<{ working: number, waiting: number, done: number, capped: boolean } | null>) & {
  *   backoffLeftMs: () => number,
+ *   waitingIds: () => string[],
  *   recount: (now?: number) => ({ working: number, waiting: number, done: number, capped: boolean } | null),
  *   sweepPending: () => number,
  *   sweepStats: () => { total: number, read: number, pending: number, workingOrWaiting: number }
@@ -352,6 +353,17 @@ export function createReader({ call, isLocal = isLocalRow, attempts = 2, onSweep
   // What is kept between reads, for the tests: each workspace's agent rows with the kept fields only.
   read.kept = () => [...cache].map(([workspaceId, agents]) => ({ workspaceId, agents }))
   // The counts again from the rows already kept, with no host call. Null when the last read failed.
+  read.waitingIds = () => {
+    const rows = (last?.lists ?? []).flatMap(list => list.agents)
+    const seen = new Set()
+    const waiting = rows.filter(row => {
+      if (!row.terminalId || seen.has(row.terminalId)) return false
+      seen.add(row.terminalId)
+      return row.state === 'blocked' || row.state === 'waiting'
+    })
+    waiting.sort((a, b) => (a.stateStartedAt ?? Infinity) - (b.stateStartedAt ?? Infinity))
+    return waiting.map(row => row.terminalId)
+  }
   read.recount = (now = Date.now()) => (last === null ? null : countAgents(last.lists, now, sweptLists()))
   // Inactive workspaces not read yet. Until it is 0, the just-finished count is a minimum.
   read.sweepPending = () => [...swept.values()].filter((entry) => entry.rows === null).length

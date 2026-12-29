@@ -9,9 +9,9 @@ import { createFleet, pane, type WorkspaceSpec } from './test-fixtures'
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 const A: WorkspaceSpec = { raw: 'raw-a', identityKey: 'key-a' }
 const quiet = { activeReconcileMs: 60_000, idleReconcileMs: 60_000, watchdogMs: 60_000 }
-const IDLE = 'Waiting on you 0 · Working 0 · Just done 0'
-const WAITING = 'Waiting on you 1 · Working 0 · Just done 0'
-const WORKING = 'Waiting on you 0 · Working 1 · Just done 0'
+const IDLE = 'Waiting on you 0 · Working 0 · Just done 0 · Press to switch pets'
+const WAITING = 'Waiting on you 1 · Working 0 · Just done 0 · Press for next waiting agent, or switch pets if unavailable'
+const WORKING = 'Waiting on you 0 · Working 1 · Just done 0 · Press to switch pets'
 
 type Call = { text: string; tooltip: string | undefined; t: number }
 

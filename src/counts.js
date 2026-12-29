@@ -10,8 +10,10 @@ export const AGENT_LIST_CAP = 50
 /** Speed buckets from plan section 3. */
 export function animationFor(working) {
   if (!(working > 0)) return 'sleep'
-  if (working <= 2) return 'walk'
-  if (working <= 5) return 'trot'
+  if (working < 5) return 'walk'
+  if (working < 10) return 'trot'
+  if (working < 15) return 'run'
+  if (working < 20) return 'dash'
   return 'sprint'
 }
 

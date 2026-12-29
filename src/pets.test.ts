@@ -1,4 +1,4 @@
-// Pressing the status bar item: it switches the pet at once, in every state, and changes nothing else.
+// The switch command switches the pet at once, in every state, and changes nothing else.
 // Also the pet table and the manifest that connects the press to the command. Synthetic data only.
 import { readFileSync } from 'node:fs'
 import { assert, describe, hostError, mockHost, mountWorker, test } from 'orca/testing'
@@ -21,15 +21,15 @@ type PetId = keyof typeof PETS
 const PET_IDS = Object.keys(PETS) as PetId[]
 
 describe('manifest', () => {
-  test('no panel is left: a status bar item whose press runs the one command, and the worker behind it', () => {
+  test('no panel is left: a status bar item whose press runs the focus command, and the worker behind it', () => {
     assert.equal(manifest.contributes.panels, undefined)
     assert.equal(manifest.main, 'src/worker.ts')
-    assert.deepEqual(manifest.contributes.commands.map((c: { id: string }) => c.id), [PRESS])
-    assert.deepEqual(manifest.contributes.statusBarItems.map((i: { id: string; command: string }) => [i.id, i.command]), [['busy', PRESS]])
+    assert.deepEqual(manifest.contributes.commands.map((c: { id: string }) => c.id), [PRESS, 'busy.press'])
+    assert.deepEqual(manifest.contributes.statusBarItems.map((i: { id: string; command: string }) => [i.id, i.command]), [['busy', 'busy.press']])
   })
 
-  test('no capability or event beyond reading workspaces and agents', () => {
-    assert.deepEqual(manifest.capabilities, [{ kind: 'workspace:read' }, { kind: 'agent:read' }])
+  test('only the four required permissions and three read events', () => {
+    assert.deepEqual(manifest.capabilities, [{ kind: 'workspace:read' }, { kind: 'agent:read' }, { kind: 'settings:own' }, { kind: 'workspace:write' }])
     assert.deepEqual(manifest.contributes.events.map((e: { on: string }) => e.on), ['agent.status.changed', 'workspace.created', 'workspace.removed'])
   })
 })
@@ -90,7 +90,7 @@ describe('pet table', () => {
 })
 
 /** A worker on a fake Orca. No timed re-read, so every call after the first reading is the test's own. */
-async function start(o: { working?: number; blocked?: number; system?: string; results?: Record<string, unknown>; until?: string | null; timing?: Partial<typeof TIMING> } = {}) {
+async function start(o: { host?: ReturnType<typeof mockHost>; working?: number; blocked?: number; system?: string; results?: Record<string, unknown>; until?: string | null; timing?: Partial<typeof TIMING> } = {}) {
   const saved = { ...TIMING }
   Object.assign(TIMING, { activeReconcileMs: 60_000, idleReconcileMs: 60_000, ...o.timing })
   const fleet = createFleet([A], { 'raw-a': 'active' })
@@ -98,11 +98,12 @@ async function start(o: { working?: number; blocked?: number; system?: string; r
     ...Array.from({ length: o.working ?? 0 }, (_, i) => pane(`w${i}`, 'working')),
     ...Array.from({ length: o.blocked ?? 0 }, (_, i) => pane(`b${i}`, 'blocked'))
   ])
-  const host = mockHost({ results: { ...fleet.results, ...o.results } as never })
+  const host = o.host ?? mockHost({ results: { ...fleet.results, ...o.results } as never })
   const readings: main.BusyState[] = []
+  let settings: import('orca/worker').OrcaWorkerApi['settings']
   const worker = await mountWorker(
     {
-      default: (orca) => main.activateWith(orca, { systemLocale: () => o.system ?? 'en-US', onReading: (r) => void readings.push(r) }),
+      default: (orca) => { settings = orca.settings; main.activateWith(orca, { systemLocale: () => o.system ?? 'en-US', onReading: (r) => void readings.push(r) }) },
       deactivate: main.deactivate
     },
     { host }
@@ -113,6 +114,7 @@ async function start(o: { working?: number; blocked?: number; system?: string; r
   await wait(10)
   return {
     host,
+    settings: settings!,
     fleet,
     worker,
     bars,
@@ -157,12 +159,12 @@ test('a press changes the pet only: same counts and tone, no reading published a
     // Orca shows a command's text result as a message; a press should say nothing.
     assert.equal(await s.press(), undefined)
     // The tooltip was accepted with the first send, so the writer does not repeat it.
-    assert.deepEqual(s.bars().at(-1), { id: 'busy', text: before.bar.text.replace(ORCA + '∿'.repeat(11), SAUROPOD + '∿'.repeat(11)), tone: 'warning', tooltip: 'Waiting on you 1 · Working 0 · Just done 0' })
+    assert.deepEqual(s.bars().at(-1), { id: 'busy', text: before.bar.text.replace(ORCA + '∿'.repeat(11), SAUROPOD + '∿'.repeat(11)), tone: 'warning', tooltip: 'Waiting on you 1 · Working 0 · Just done 0 · Press for next waiting agent, or switch pets if unavailable' })
     assert.deepEqual(await s.worker.request('busy.state'), { ...before.state, pet: 'sauropod' })
     assert.equal(s.reads(), before.reads)
     assert.equal(s.readings.length, before.readings)
     // The hover text names who waits (the workspace's name; the fixture's start time is the epoch, so no time).
-    assert.equal(before.bar.tooltip, 'Waiting on you 1 · Working 0 · Just done 0', 'the hover text is the reading, not the manifest text')
+    assert.equal(before.bar.tooltip, 'Waiting on you 1 · Working 0 · Just done 0 · Press for next waiting agent, or switch pets if unavailable', 'the hover text is the reading, not the manifest text')
     assert.equal(manifest.contributes.statusBarItems[0].tooltip, 'Busy Pets / 忙碌小寵物')
     assert.deepEqual(s.worker.refusals, [])
   } finally {
@@ -171,7 +173,7 @@ test('a press changes the pet only: same counts and tone, no reading published a
 })
 
 test('during a run: a press keeps the place on the track, and the new pet goes on from there at the same speed', async () => {
-  for (const [working, step] of [[1, PET_STEP_MS.walk], [3, PET_STEP_MS.trot], [6, PET_STEP_MS.sprint]]) {
+  for (const [working, step] of [[1, PET_STEP_MS.walk], [5, PET_STEP_MS.trot], [20, PET_STEP_MS.sprint]]) {
     const log: { t: number; text: string }[] = []
     const s = await start({
       working,
@@ -179,18 +181,18 @@ test('during a run: a press keeps the place on the track, and the new pet goes o
     })
     try {
       await wait(step + step / 2) // one step made, half way to the next
-      const at = [...log.at(-1)!.text].indexOf(ORCA)
-      assert.equal(at, trackCells(1) - 1, `${working} working: one step to the left`)
+      const at = [...log.at(-1)!.text].lastIndexOf(ORCA)
+      assert.equal(at, trackCells(petsFor(working)) - 1, `${working} working: one step to the left`)
       const from = log.length
       await s.worker.command(PRESS)
       await wait(step * 2 + TIMING.statusGapMs * 2)
       const after = log.slice(from)
       assert.ok(after.every((l) => l.text.includes(SAUROPOD) && !l.text.includes(ORCA)), `${working} working: only the sauropod after the press`)
-      const cells = after.map((l) => [...l.text].indexOf(SAUROPOD))
+      const cells = after.map((l) => [...l.text].lastIndexOf(SAUROPOD))
       // At a sprint the press can share its send with the step that is due at the same moment.
       assert.ok(cells[0] === at || (step === TIMING.statusGapMs && cells[0] === at - 1), `${working} working: same place, got ${cells[0]}`)
       const steps = after.filter((_, i) => i > 0)
-      assert.deepEqual(steps.slice(0, 2).map((l) => [...l.text].indexOf(SAUROPOD)), [cells[0] - 1, cells[0] - 2], `${working} working`)
+      assert.deepEqual(steps.slice(0, 2).map((l) => [...l.text].lastIndexOf(SAUROPOD)), [cells[0] - 1, cells[0] - 2], `${working} working`)
       const gap = steps[1].t - steps[0].t
       assert.ok(gap >= step * 0.9 && gap <= step * 1.5, `${working} working: gap ${gap} ms, expected about ${step} ms`)
     } finally {
@@ -244,7 +246,7 @@ test('unreadable: a press is kept, the text stays "unable to read", and the next
   }
 })
 
-test('a restarted worker is the orca again: the choice is not stored', async () => {
+test('independent settings stores start with the default pet', async () => {
   const first = await start({ blocked: 1 })
   await first.press()
   assert.ok(first.text()?.startsWith(SAUROPOD))
@@ -351,4 +353,73 @@ test('a timed-out call with the old pet that lands after a press does not bring 
     release()
     await s.close()
   }
+})
+
+test('press rotates oldest first, skipping chats, exceptions and unfocused panes', async () => {
+  const calls: string[] = []
+  let available = true
+  const agents = ['new', 'old', 'gone', 'lost'].map((id, i) => ({
+    ...pane(id, i === 0 ? 'waiting' : 'blocked'), stateStartedAt: [40, 30, 10, 20][i]
+  }))
+  const s = await start({ results: {
+    'agents.list': { agents: [{ ...agents[0], terminalId: null }, ...agents] },
+    'terminal.focus': ({ terminalId }: { terminalId: string }) => {
+      calls.push(terminalId)
+      if (terminalId === 'gone') throw new Error('gone')
+      return { focused: available && terminalId !== 'lost' }
+    }
+  } })
+  try {
+    for (let i = 0; i < 3; i++) await s.worker.command('busy.press')
+    assert.deepEqual(calls, ['gone', 'lost', 'old', 'new', 'gone', 'lost', 'old'])
+    available = false
+    await s.worker.command('busy.press')
+    assert.equal(s.host.data().settings.pet, 'sauropod')
+    await s.worker.command('busy.switchPet')
+    assert.equal(s.host.data().settings.pet, 'orca')
+    assert.equal(calls.length, 11)
+  } finally { await s.close() }
+})
+
+test('idle press persists across workers and every setting applies live', async () => {
+  const fleet = createFleet([A], { 'raw-a': 'active' })
+  fleet.setAgents('raw-a', Array.from({ length: 20 }, (_, i) => pane(String(i), 'working')))
+  const host = mockHost({ results: fleet.results })
+  const first = await start({ host })
+  try { await first.worker.command('busy.press') } finally { await first.close() }
+  const s = await start({ host })
+  try {
+    assert.ok(s.text()?.includes(SAUROPOD))
+    await s.settings.set('pause', true)
+    await wait(550)
+    const count = s.bars().length
+    await wait(550)
+    assert.equal(s.bars().length, count)
+    await s.settings.set('pet', 'orca')
+    await wait(300)
+    assert.ok(s.text()?.includes(ORCA))
+    await s.settings.set('language', 'zh-Hant')
+    await wait(300)
+    assert.ok(s.text()?.includes('工作中'))
+    await s.settings.set('showPet', false)
+    await wait(300)
+    assert.equal(s.text(), '20 個工作中・0 個等你')
+    fleet.setAgents('raw-a', [pane('one', 'working')])
+    await s.worker.emit('agent.status.changed', fleet.eventFor('raw-a', 'working') as never)
+    await wait(500)
+    assert.equal(s.text(), '1 個工作中・0 個等你')
+    await s.settings.set('showPet', true)
+    await s.settings.set('pause', false)
+    await s.settings.set('language', 'auto')
+    await wait(350)
+    assert.ok(s.text()?.includes('1 working'))
+    const still = s.text()
+    await wait(1000)
+    assert.notEqual(s.text(), still)
+  } finally { await s.close() }
+})
+
+test('failed settings reads leave counts running', async () => {
+  const s = await start({ working: 1, results: { 'settings.get': () => { throw new Error('offline') } } })
+  try { assert.ok(s.text()?.includes('1 working')) } finally { await s.close() }
 })

@@ -7,6 +7,20 @@
 // There are no plural forms and no names or times in the texts.
 
 /** The Orca language tags Busy Pets has text for, in Orca's order. */
+export const ACTIONS = {
+  en: ['Press to switch pets', 'Press for next waiting agent, or switch pets if unavailable'],
+  zh: ['点击切换宠物', '点击跳到下一个等待中的智能体，无法跳转时切换宠物'],
+  'zh-Hant': ['按一下換動物', '按一下前往下一個等待中的代理，無法前往時換動物'],
+  ko: ['눌러서 펫 변경', '누르면 다음 대기 중인 에이전트로 이동하거나 불가능하면 펫 변경'],
+  ja: ['押してペットを変更', '押すと次の待機中のエージェントへ移動。移動できない場合はペットを変更'],
+  es: ['Pulsa para cambiar de mascota', 'Pulsa para ir al siguiente agente en espera o cambiar de mascota si no se puede'],
+  fr: ['Cliquer pour changer de compagnon', 'Cliquer pour voir le prochain agent en attente ou, à défaut, changer de compagnon'],
+  pt: ['Clique para trocar de mascote', 'Clique para ir ao próximo agente em espera ou, se indisponível, trocar de mascote'],
+  ru: ['Нажмите для смены питомца', 'Нажмите для перехода к следующему ожидающему агенту или смены питомца, если переход невозможен'],
+  tr: ['Hayvanı değiştirmek için basın', 'Sıradaki bekleyen ajana geçmek veya mümkün değilse hayvanı değiştirmek için basın'],
+  de: ['Drücken zum Tierwechsel', 'Drücken für den nächsten wartenden Agenten, sonst Tier wechseln']
+}
+
 export const LOCALES = ['en', 'zh', 'zh-Hant', 'ko', 'ja', 'es', 'fr', 'pt', 'ru', 'tr', 'de']
 
 /** A unit with one form for every number (no plural change). */
