@@ -1,0 +1,351 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Busy Pets demo (simulation)</title>
+<style>
+  /* The light palette of site/index.html. --warn is the plugin's warning tone: Orca colours the item's text, not the bar. */
+  :root { --sky:#c3ebf7; --w1:#94dcec; --w2:#54c1da; --w3:#0a5d8c; --ink:#07263d; --soft:#1f4a63; --blue:#1762c4; --paper:#fff;
+    --panel:#e6f5fa; --line:#c4dce6; --rail:#5f8398; --bar:#05202f; --on-bar:#eefaff; --amber:#ffc55c; --on-amber:#3b2000; --warn:#eab308; }
+  html, body { margin:0; width:1920px; height:1080px; overflow:hidden; background:var(--sky); }
+  #stage { position:absolute; inset:0; width:1920px; height:1080px; overflow:hidden; color:var(--ink); background:var(--sky);
+    font-family:"Segoe UI","Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif; font-variant-numeric:tabular-nums; }
+  #stage [lang=ja] { font-family:"Segoe UI","Yu Gothic UI","Meiryo","Noto Sans TC",sans-serif; }
+  .a { position:absolute; white-space:nowrap; }
+  svg { display:block; overflow:visible; }
+  .h { font-weight:900; line-height:1.12; letter-spacing:-.035em; }
+  .zh .h { letter-spacing:0; line-height:1.22; }
+  .h b { color:var(--blue); font-weight:inherit; }
+  .pane { box-sizing:border-box; background:var(--paper); border:2px solid var(--line); border-radius:16px; overflow:hidden; }
+  .chip { border-radius:999px; font-weight:700; background:var(--amber); color:var(--on-amber); }
+</style>
+<div id="stage"></div>
+<script type="module">
+// One continuous scene, drawn as a pure function of time: renderAt(ms). The counts, the track, the pet's step times,
+// the tone and the languages come from the plugin's own modules (src/) and orca-plugin.json, so they cannot drift.
+import { TABLE, LOCALES } from '/src/i18n.js';
+import { petTrack, petsFor, petStarts, trackCells, statusText, toneFor, nextPetPosition, WAVE, TRACK_WAVES } from '/src/track.js';
+import { animationFor } from '/src/counts.js';
+import { PET_STEP_MS } from '/src/timing.js';
+import { PETS, nextPet } from '/src/pets.js';
+
+const query = new URLSearchParams(location.search);
+const ZH = query.get('lang') === 'zh-Hant';
+const PREVIEW = query.get('mode') === 'preview';
+const HOME = ZH ? 'zh-Hant' : 'en';
+const manifest = await (await fetch('/orca-plugin.json')).json();
+document.body.insertAdjacentHTML('afterbegin', (await (await fetch('./art.svg')).text()).replace(/<\?xml[^>]*\?>/, ''));
+const stage = document.getElementById('stage');
+stage.lang = HOME;
+stage.classList.toggle('zh', ZH);
+
+const COMMAND = 'orca plugin install jaylooloomi.busy-pets --catalog community';
+const C = ZH ? {
+  label: '非官方 / 介面示範',
+  ask: ['12 個 Agent 同時在跑，', '哪一個停下來等你？'],
+  speed: ['工作中的 Agent 越多，', '游得越快。'], speedNote: '工作中的 Agent → 每步間隔', ms: '毫秒',
+  pets: ['從 10 個 Agent 起，', '寵物也會變多。'], petsNote: '工作中的 Agent → 寵物數量',
+  warn: ['有 Agent 在等你，', '狀態列就變成警示色。'],
+  press: ['按一下，', '前往等最久的 Agent。'], longest: '等最久', question: '要執行測試嗎？',
+  yours: ['照你的', '喜好調整。'], settings: '設定',
+  notes: ['沒有人在等？按一下就換寵物。', `可選 ${LOCALES.length} 種語言。`, '暫停動畫，數字照常更新。', '也可以隱藏寵物。'],
+  sub: '忙碌小寵物',
+} : {
+  label: 'Unofficial / UI demo',
+  ask: ['12 agents are running.', 'Which one stopped to ask you?'],
+  speed: ['More agents working,', 'faster swimming.'], speedNote: 'Working agents → one step every', ms: 'ms',
+  pets: ['From 10 agents up,', 'more pets join in.'], petsNote: 'Working agents → pets',
+  warn: ['An agent needs you.', 'The item changes color.'],
+  press: ['One press goes to the agent', 'that waited longest.'], longest: 'Waited longest', question: 'Run the tests now?',
+  yours: ['Make it', 'yours.'], settings: 'Settings',
+  notes: ['No one waiting? Press to switch pets.', `Choose from ${LOCALES.length} languages.`, 'Pause it. The counts keep updating.', 'Or hide the pet.'],
+  sub: '',
+};
+
+// ---- Timeline (ms) -------------------------------------------------------------------------------------------------
+// What the plugin is told, and when. Fields carry over from the event before.
+const EVENTS = PREVIEW ? [
+  { at: 0, working: 8, waiting: 0 }, { at: 2600, working: 7, waiting: 1 }, { at: 3400, working: 6, waiting: 2 },
+  { at: 8000, working: 8, waiting: 0 },
+] : [
+  { at: 0, working: 12, waiting: 0 }, { at: 1300, working: 11, waiting: 1 }, { at: 3560, working: 1, waiting: 0 }, { at: 5600, working: 5 }, { at: 7250, working: 10 }, { at: 8800, working: 15 }, { at: 10300, working: 20 },
+  { at: 11900, working: 50 }, { at: 12900, working: 101 }, { at: 13900, working: 501 },
+  { at: 15400, working: 12 }, { at: 16400, working: 11, waiting: 1 }, { at: 17200, working: 10, waiting: 2 },
+  { at: 21300, working: 6, waiting: 0 }, { at: 22500, pet: nextPet('orca') }, { at: 23600, lang: 'ja' },
+  { at: 24600, paused: true }, { at: 25000, working: 7 }, { at: 25600, showPet: false },
+];
+const DURATION = PREVIEW ? 9000 : 30000;        // the preview is one lap: 12 cells of 750 ms, so it loops without a jump
+const PRESS = PREVIEW ? 4700 : 18500;           // the press while two agents wait
+const FOCUS = { in: PRESS + 100, out: PREVIEW ? 7600 : 1e9 };
+const AGENTS = PREVIEW ? 8 : 12, FIRST = 6, SECOND = PREVIEW ? 1 : 9;   // pane indexes: Agent 7 stops first
+// Headlines: when the old one leaves, when the new one comes, and which. The camera moves in the gap.
+const HEADS = PREVIEW ? [[0, 0, 'speed'], [2600, 2770, 'warn'], [PRESS, PRESS + 170, 'press'], [7600, 7770, 'speed']]
+  : [[0, 0, 'ask'], [3200, 3850, 'speed'], [11300, 11470, 'pets'], [14950, 15760, 'warn'], [PRESS, PRESS + 170, 'press'], [20850, 21500, 'yours'], [26350, 26350, null]];
+// The app window's panes fade before the camera dives into the bar, and come back once it has pulled away.
+const PANES = PREVIEW ? [] : [[3150, 3500, 0], [15250, 15750, 1], [20850, 21130, 0]];
+
+// ---- Small helpers -------------------------------------------------------------------------------------------------
+const clamp = (x) => Math.min(1, Math.max(0, x));
+const lerp = (a, b, p) => a + (b - a) * p;
+const smooth = (p) => { p = clamp(p); return p < .5 ? 4 * p ** 3 : 1 - (2 - 2 * p) ** 3 / 2; };
+const out = (p) => 1 - (1 - clamp(p)) ** 3;
+const pop = (p) => { p = clamp(p) - 1; return 1 + 2.7 * p ** 3 + 1.7 * p ** 2; };
+const span = (t, a, b) => clamp((t - a) / (b - a));
+const rand = (n) => { const x = Math.sin(n * 127.1 + 11.7) * 43758.5453; return x - Math.floor(x); };
+
+// Every change of the pet's place, simulated once with the plugin's rules: { at, pos, state, tier }.
+const LOG = (() => {
+  let state = { working: 0, waiting: 0, pet: 'orca', lang: HOME, paused: false, showPet: true };
+  const log = [{ at: -1e4, pos: PREVIEW ? 3 : 9, ...state }];
+  let pos = log[0].pos, next = Infinity, step = null;
+  const stepOf = (s) => s.paused || !s.showPet || !s.working ? null : PET_STEP_MS[animationFor(s.working)];
+  const stepsUntil = (end) => { for (; next <= end; next += step) { pos = nextPetPosition(pos, state.pet, petsFor(state.working)); log.push({ at: next, pos, ...state, stepped: true }); } };
+  for (const { at, ...change } of EVENTS) {
+    stepsUntil(at - 1);
+    state = { ...state, ...change };
+    pos %= trackCells(petsFor(state.working));
+    const now = stepOf(state);
+    if (now !== step) { step = now; next = step ? at + step : Infinity; }   // the same speed keeps its rhythm
+    log.push({ at, pos, ...state });
+  }
+  stepsUntil(DURATION);
+  return log;
+})();
+window.STEP_LOG = LOG;
+const logIndex = (t) => { let i = 0; while (i + 1 < LOG.length && LOG[i + 1].at <= t) i++; return i; };
+
+// ---- The status bar item -------------------------------------------------------------------------------------------
+// The preview has two rows of agents instead of three and a larger item, to stay clear at README width.
+const U = PREVIEW ? 2.8 : 1.9, FONT = PREVIEW ? 68 : 48, WAVE_W = 24 * U, PET_W = 52 * U, ITEM_X = 26;
+const WIN_W = 1720, PANES_H = PREVIEW ? 454 : 668, BAR_H = PREVIEW ? 214 : 150;
+// Where each pet and wave sits, read from the plugin's own track string.
+function layout(entry) {
+  const pets = petsFor(entry.working), len = trackCells(pets);
+  const at = [], waves = [];
+  let x = 0;
+  [...petTrack(entry.pos, entry.pet, pets)].forEach((ch) => {
+    const w = ch === WAVE ? WAVE_W : PET_W;
+    if (ch === WAVE) waves.push(x + w / 2); at.push(x + w / 2); x += w;
+  });
+  return { pets: petStarts(pets).map((start) => at[(start + entry.pos) % len]), waves, width: x };
+}
+// A step slides the pet over one wave in 130 ms. A new tier, or a pet starting its next lap, switches at once, as the plugin's text does.
+function item(t) {
+  const i = logIndex(t), now = LOG[i], before = LOG[Math.max(0, i - 1)], cur = layout(now), old = layout(before);
+  const slides = now.stepped && cur.pets.length === old.pets.length && cur.pets.every((x, k) => x < old.pets[k]) && cur.pets.every((x, k) => old.pets[k] - x < PET_W * .9);
+  const age = t - now.at, p = slides ? out(age / 130) : 1, art = now.pet === 'orca' ? 'whale' : 'dino';
+  const wave = (x, o) => `<use href="#wave" transform="translate(${x} 6) scale(${U})"${o < 1 ? ` opacity="${o}"` : ''}/>`;
+  let html = '';
+  if (now.showPet) {
+    cur.waves.forEach((x, k) => { html += p === 1 || old.waves[k] === x ? wave(x, 1) : wave(old.waves[k], 1 - p) + wave(x, p); });
+    cur.pets.forEach((x, k) => {
+      const s = U * (now.pet !== before.pet ? .55 + .45 * pop(age / 320) : 1), tilt = slides ? -5 * Math.sin(Math.PI * clamp(age / 240)) : 0;
+      html += `<use href="#${art}" transform="translate(${p === 1 ? x : lerp(old.pets[k], x, p)} 0) rotate(${tilt}) scale(${s})"/>`;
+    });
+  }
+  const reading = { status: 'ok', working: now.working, waiting: now.waiting, capped: false };
+  return { now, width: now.showPet ? cur.width : 0, art: html, text: statusText(reading, now.lang, now.pos, now.pet, false), warn: toneFor(reading) === 'warning' };
+}
+
+// ---- Camera: the app window, the bar's place and the water line -----------------------------------------------------
+const close = (s, middle = 510) => ({ x: 96 - ITEM_X * s, y: middle - (PANES_H + BAR_H / 2) * s, s, bleed: 1, gap: 52, sea: middle + BAR_H / 2 * s - 24 });
+const WINDOW = { x: 186, y: 278, s: .9, bleed: 0, gap: 52, sea: 976 };
+// The camera pulls back before a longer track arrives, so the whole item always fits.
+const SHOTS = PREVIEW ? [[0, 0, { ...WINDOW, x: 108, y: 292, s: .99, sea: 905 }]] : [
+  [0, 0, WINDOW],
+  [3150, 4200, close(1.31)], [11400, 11880, close(1.2)], [12400, 12880, close(1.11)], [13400, 13880, close(.955)],
+  [15000, 15900, WINDOW], [20900, 21700, close(1.31, 838)], [26400, 27200, { ...close(1.31, 1290), sea: 400, gap: 146 }],
+];
+function camera(t) {
+  let c = SHOTS[0][2];
+  for (const [a, b, to] of SHOTS.slice(1)) {
+    if (t <= a) break;
+    const p = smooth(span(t, a, b));
+    c = Object.fromEntries(Object.keys(to).map((k) => [k, lerp(c[k], to[k], p)]));
+  }
+  c.panes = PANES.reduce((o, [a, b, to]) => lerp(o, to, smooth(span(t, a, b))), 1);
+  return c;
+}
+
+// ---- Drawing --------------------------------------------------------------------------------------------------------
+const box = (x, y, w, h, style, inner = '', cls = '') => `<div class="a ${cls}" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;${style}">${inner}</div>`;
+const petSvg = (id, w, style = '') => `<svg ${style} width="${w}" height="${w * 40 / 48}" viewBox="-22 -20 48 40"><use href="#${id}"/></svg>`;
+
+function seaLayer(y, amp, length, shift, fill) {
+  let d = `M${-length + shift % length - length} ${y}`;
+  for (let x = -2 * length; x < 1920 + length * 2; x += length) d += `q${length / 4} ${-amp} ${length / 2} 0t${length / 2} 0`;
+  return `<path d="${d}V1100H-900z" fill="${fill}"/>`;
+}
+const sheet = (inner) => `<svg class="a" style="left:0;top:0" width="1920" height="1080">${inner}</svg>`;
+const seaBack = (t, c) => sheet(seaLayer(c.sea, 26, 420, t * .03, 'var(--w1)'));
+const seaMiddle = (t, c) => sheet(seaLayer(c.sea + c.gap, 24, 460, -t * .022 + 200, 'var(--w2)'));
+function seaFront(t, c) {
+  const y = c.sea + 2 * c.gap - 104;
+  let h = seaLayer(y + 104, 22, 520, t * .016, 'var(--w3)');
+  const calm = 1 - span(t, 3900, 4300) * (1 - span(t, 15000, 15400));   // no bubbles beside the numbers
+  if (!PREVIEW && calm) for (let i = 0; i < 9; i++) {
+    const life = 5200 + rand(i) * 2600, q = ((t + rand(i + 40) * life) % life) / life, r = 6 + rand(i + 80) * 9;
+    const by = lerp(1100, y + 150, q);
+    h += `<circle cx="${60 + i * 220 + Math.sin(q * 9 + i) * 12}" cy="${by}" r="${r}" fill="none" stroke="#fff" stroke-width="3" opacity="${.32 * calm * Math.sin(Math.PI * q)}"/>`;
+  }
+  return sheet(h);
+}
+
+// A pane: an agent's terminal as plain colour lines. A waiting agent's lines stop at a question.
+const PW = (WIN_W - 44 - 54) / 4, PH = 196, INKS = ['var(--w2)', 'var(--line)', 'var(--line)', '#8fb9e6', 'var(--line)', '#8fd6c1'];
+const LINES = 21;                               // the pattern repeats after this many lines: the preview's loop
+const paneXY = (i) => [22 + (i % 4) * (PW + 18), 22 + Math.floor(i / 4) * (PH + 18)];
+function waitsFrom(i, t) {
+  if (!PREVIEW && t < 6000) return i === FIRST ? 1300 : Infinity;
+  if (PREVIEW && t >= FOCUS.out + 400) return Infinity;
+  const stops = EVENTS.filter((e) => e.waiting > 0 && (PREVIEW || e.at > 6000)).map((e) => e.at);
+  return i === FIRST ? stops[0] : i === SECOND ? stops[1] : Infinity;
+}
+function pane(i, x, y, z, t, chips, style = '') {
+  const stop = waitsFrom(i, t), waiting = t >= stop, clock = PREVIEW ? Math.floor(Math.min(t, stop) / 250) * 250 : Math.min(t, stop);
+  const lines = clock * (PREVIEW ? LINES / DURATION : .0016 + rand(i) * .0012) + Math.floor(rand(i + 9) * LINES), top = Math.floor(lines);
+  const rows = waiting ? 3 : 4;
+  let body = '';
+  for (let r = 0; r <= rows; r++) {
+    const n = ((top - rows + r) % LINES + LINES) % LINES + i * 50, grow = r === rows && !waiting ? clamp((lines - top) * 1.25 + .12) : 1;
+    if (r === rows && waiting) break;
+    body += `<rect x="${rand(n + 3) > .6 ? 28 : 0}" y="${r * 24}" width="${(70 + rand(n) * 230) * grow}" height="9" rx="4.5" fill="${INKS[Math.floor(rand(n + 7) * INKS.length)]}"/>`;
+  }
+  const caret = Math.floor((t - stop) / 500) % 2 === 0 ? 1 : 0;
+  const amber = waiting && chips;
+  return box(x, y, PW, PH, `transform:scale(${z});transform-origin:0 0;${amber ? 'border-color:#e79a1f;box-shadow:0 0 0 4px var(--amber);' : ''}${style}`,
+    `<div class="a" style="left:20px;top:13px;font-size:22px;line-height:30px;font-weight:700">Agent ${i + 1}</div>
+     ${amber ? `<div class="a chip" style="right:14px;top:12px;font-size:17px;line-height:32px;padding:0 14px">${TABLE[HOME].tipWait.replace('{n}', '').trim()}</div>` : ''}
+     <svg class="a" style="left:22px;top:60px" width="340" height="120">${body}</svg>
+     ${waiting ? `<div class="a" style="left:21px;top:${132}px;font-size:23px;line-height:34px;font-weight:700">${C.question}<span style="display:inline-block;width:11px;height:24px;margin-left:9px;vertical-align:-4px;background:var(--blue);opacity:${caret}"></span></div>` : ''}`, 'pane');
+}
+
+function appWindow(t, c) {
+  if (c.panes < .01) return '';
+  const chips = PREVIEW || t > 6000, focus = smooth(span(t, FOCUS.in, FOCUS.in + 480)) * (1 - smooth(span(t, FOCUS.out, FOCUS.out + 400)));
+  let h = `<div class="a" style="inset:0;border-radius:26px;background:var(--panel)"></div>`;
+  for (let i = 0; i < AGENTS; i++) if (!(i === FIRST && focus > 0)) { const [x, y] = paneXY(i); h += pane(i, x, y, 1, t, chips, focus ? `opacity:${1 - .55 * focus};` : ''); }
+  if (focus > 0) {
+    const [x, y] = paneXY(FIRST), zoom = PREVIEW ? 2.05 : 2.55, z = lerp(1, zoom, focus);
+    const fx = lerp(x, (WIN_W - PW * zoom) / 2, focus), fy = lerp(y, (PANES_H - PH * zoom) / 2 + 6, focus);
+    h += pane(FIRST, fx, fy, z, PREVIEW && t >= FOCUS.out ? FOCUS.out - 1 : t, chips, `box-shadow:0 0 0 3px var(--blue),0 22px 44px -14px rgba(0,26,51,.55);border-color:var(--blue);`);
+    h += `<div class="a" style="left:${fx + 30}px;top:${fy - 30}px;opacity:${focus};border-radius:999px;background:var(--blue);color:#fff;font-weight:700;font-size:34px;line-height:60px;padding:0 28px">${C.longest}</div>`;
+  }
+  return `<div class="a" style="left:${c.x}px;top:${c.y}px;width:${WIN_W}px;height:${PANES_H + BAR_H}px;transform:scale(${c.s});transform-origin:0 0;opacity:${c.panes};border-radius:26px;box-shadow:0 30px 60px -20px rgba(0,26,51,.45)">${h}</div>`;
+}
+
+// Attention comes from size: the bar grows a little while an agent waits. Its background never changes.
+const GROW = PREVIEW ? [2600, FOCUS.out + 400, .09] : [16400, 20900, .15];
+function barHtml(t, c, it) {
+  const grow = 1 + GROW[2] * smooth(span(t, GROW[0], GROW[0] + 420)) * (1 - smooth(span(t, GROW[1], GROW[1] + 360)));
+  const s = c.s * grow, middle = c.x + WIN_W * c.s / 2, x = middle - WIN_W * s / 2 * (1 - c.bleed) - WIN_W * c.s / 2 * c.bleed;
+  const left = lerp(x, -10, c.bleed), right = lerp(x + WIN_W * s, 1930, c.bleed), top = c.y + PANES_H * c.s - 60 * (grow - 1), r = lerp(26, 0, c.bleed) * s;
+  const ink = it.warn ? 'var(--warn)' : 'var(--on-bar)', upper = grow > 1.002 ? r : 0;
+  return box(left, top, right - left, BAR_H * s, `background:var(--bar);border-radius:${upper}px ${upper}px ${r}px ${r}px;${upper ? 'box-shadow:0 18px 40px -16px rgba(4,35,58,.7);' : ''}`)
+    + `<div class="a" style="left:${x + ITEM_X * s}px;top:${top}px;height:${BAR_H}px;transform:scale(${s});transform-origin:0 0;color:${ink}">
+      <svg class="a" style="left:0;top:${BAR_H / 2}px" width="10" height="10">${it.art}</svg>
+      <div class="a" id="counts" lang="${it.now.lang}" style="left:${it.width ? it.width + 26 : 6}px;top:0;line-height:${BAR_H - 6}px;font-size:${FONT}px;font-weight:700;letter-spacing:-.01em">${it.text}</div></div>`;
+}
+
+function headline(t) {
+  let i = 0; while (i + 1 < HEADS.length && HEADS[i + 1][0] <= t) i++;
+  const [gone, at, key] = HEADS[i], prev = HEADS[i - 1]?.[2];
+  const draw = (k, o, dy) => {
+    if (!k || o <= .01) return '';
+    const size = ZH ? 82 : 88, tall = k === 'yours', high = PREVIEW || k !== 'speed' && k !== 'pets';
+    return `<div class="a h" style="left:96px;top:${(tall ? 150 : (high ? 50 : 84) - (ZH ? 4 : 0)) + dy}px;font-size:${tall ? 128 : size}px;opacity:${o}">${C[k][0]}<br><b>${C[k][1]}</b></div>`;
+  };
+  return (at ? draw(prev, 1 - span(t, gone, gone + 160), 0) : '') + draw(key, at ? out(span(t, at, at + 340)) : 1, at ? 26 * (1 - out(span(t, at, at + 400))) : 0);
+}
+
+// The scale under the bar: five columns, with a white card on the one in use.
+const SPEEDS = [['1–4', 1], ['5–9', 5], ['10–14', 10], ['15–19', 15], ['20+', 20]].map(([r, n]) => [r, PET_STEP_MS[animationFor(n)]]);
+const TIERS = ['0–9', '10–49', '50–100', '101–500', '501+'];
+function scale(t) {
+  const on = span(t, 4000, 4500) * (1 - span(t, 15000, 15300));
+  if (!on) return '';
+  const speedOn = 1 - span(t, 11250, 11410), petsOn = span(t, 11430, 11640), list = EVENTS.filter((e) => e.at <= t && e.working);
+  const now = list.at(-1), before = list.at(-2), moved = span(t, now.at, now.at + 260);
+  const speedCol = (e) => SPEEDS.findLastIndex(([r]) => e && parseInt(r) <= e.working), petsCol = (e) => e ? petsFor(e.working) - 1 : -1;
+  const X = 96, W = 1728 / 5, Y = 790 + 40 * (1 - out(on));
+  const cells = (rows, o, col) => o < .01 ? '' : rows.map(([a, b], i) => {
+    const near = col(now) === col(before) ? +(col(now) === i) : col(now) === i ? moved : col(before) === i ? 1 - moved : 0, ink = near > .5 ? 'var(--ink)' : '#fff';
+    return `<div class="a" style="left:${X + i * W}px;top:${Y}px;width:${W}px;height:196px;text-align:center;color:${ink};opacity:${o}">
+      <div class="a" style="left:8px;right:8px;top:0;bottom:0;background:#fff;border-radius:28px;box-shadow:0 18px 36px -14px rgba(0,20,40,.6);opacity:${near}"></div>
+      <div style="position:relative;font-size:${ZH ? 60 : 62}px;line-height:78px;font-weight:700;margin-top:20px;letter-spacing:-.02em">${a}</div><div style="position:relative;height:72px;display:flex;justify-content:center;align-items:center;font-size:42px;font-weight:600">${b}</div></div>`;
+  }).join('');
+  const note = (text, o) => `<div class="a" style="left:96px;top:${Y - 66}px;font-size:36px;line-height:48px;font-weight:600;color:#fff;opacity:${o}">${text}</div>`;
+  return `<div style="opacity:${on}">`
+    + note(C.speedNote, speedOn) + note(C.petsNote, petsOn)
+    + cells(SPEEDS.map(([r, ms]) => [r, `${ms} ${C.ms}`]), speedOn, speedCol)
+    + cells(TIERS.map((r, i) => [r, petSvg('whale', 62, 'style="margin:0 -1px"').repeat(i + 1)]), petsOn, petsCol) + '</div>';
+}
+
+// ---- Settings: titles and choices exactly as orca-plugin.json gives them ---------------------------------------------
+const CARD = { x: 856, y: 132, w: 968, row: 116 };
+const setting = (key) => manifest.contributes.settings.find((s) => s.key === key);
+const both = (text) => { const [en, zh] = text.split(' / '); return zh ? (ZH ? `<span style="color:var(--rail)">${en} / </span>${zh}` : `${en}<span style="color:var(--rail)"> / ${zh}</span>`) : en; };
+const choice = (key, value) => { const s = setting(key); return s.enumLabels[s.enum.indexOf(value)]; };
+const rowY = (i) => CARD.y + 92 + i * CARD.row;
+function settingsCard(t, now) {
+  const p = out(span(t, 21150, 21700)) * (1 - smooth(span(t, 26300, 26700)));
+  if (!p) return '';
+  const changes = { pet: 'pet', language: 'lang', pause: 'paused', showPet: 'showPet' };
+  let h = box(0, 0, CARD.w, 92 + 4 * CARD.row + 14, 'background:var(--paper);border-radius:32px;box-shadow:0 30px 60px -22px rgba(0,26,51,.45)')
+    + `<div class="a" style="left:40px;top:26px;font-size:34px;line-height:48px;font-weight:700">Busy Pets<span style="color:var(--soft);font-weight:600"> · ${C.settings}</span></div>`;
+  ['pet', 'language', 'pause', 'showPet'].forEach((key, i) => {
+    const y = 92 + i * CARD.row, hit = EVENTS.find((e) => e.at > 22000 && changes[key] in e), lit = hit && t >= hit.at ? 1 - span(t, hit.at + 700, hit.at + 1000) : 0;
+    h += box(14, y + 4, CARD.w - 28, CARD.row - 8, `border-radius:22px;background:rgba(108,200,220,${.3 * lit})`);
+    h += `<div class="a" style="left:40px;top:${y}px;font-size:33px;line-height:${CARD.row}px;font-weight:600">${both(setting(key).title)}</div>`;
+    if (setting(key).type === 'string') {
+      const label = key === 'pet' ? choice('pet', now.pet) : choice('language', now.lang === HOME ? 'auto' : now.lang), text = label.replace(/^[^\p{L}]+/u, '');
+      h += box(CARD.w - 40 - 420, y + 22, 420, 72, 'box-sizing:border-box;border:2px solid var(--rail);border-radius:36px;display:flex;align-items:center;gap:12px;padding:0 24px;font-size:28px;font-weight:600',
+        `${key === 'pet' ? petSvg(now.pet === 'orca' ? 'whale' : 'dino', 52) : ''}<span lang="${now.lang}" style="flex:1">${both(text)}</span><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m6.5 9.5 5.5 5.5 5.5-5.5"/></svg>`);
+    } else {
+      const value = key === 'pause' ? now.paused : now.showPet, q = hit && t >= hit.at ? out((t - hit.at) / 180) : 1, knob = value ? q : 1 - q;
+      h += box(CARD.w - 40 - 112, y + 28, 112, 60, `border-radius:30px;background:${value ? 'var(--blue)' : 'var(--rail)'}`, `<div class="a" style="left:${6 + 52 * knob}px;top:6px;width:48px;height:48px;border-radius:50%;background:#fff"></div>`);
+    }
+  });
+  const times = [21500, 23500, 24500, 25500], k = times.findLastIndex((at) => t >= at), at = times[k];
+  const note = k < 0 ? '' : `<div class="a" style="left:100px;top:492px;width:700px;white-space:normal;text-wrap:balance;font-size:42px;line-height:58px;font-weight:600;color:var(--soft);opacity:${out((t - at) / 300) * p}">${C.notes[k]}</div>`;
+  return `<div class="a" style="left:${CARD.x}px;top:${CARD.y + 60 * (1 - p)}px;opacity:${p}">${h}</div>${note}`;
+}
+
+// ---- Pointer --------------------------------------------------------------------------------------------------------
+const POINTER = PREVIEW ? [[3650, 1560, 600], [4550, 1150, 870], [5500, 1150, 870], [6050, 1400, 1140]]
+  : [[17500, 1500, 660], [18350, 1010, 960], [19300, 1010, 960], [19800, 1300, 1140],
+     [21700, 1000, 1140], [22350, 470, 880], [22800, 470, 880], [23450, 1690, rowY(1) + 66], [23800, 1690, rowY(1) + 66], [24450, 1740, rowY(2) + 66], [24800, 1740, rowY(2) + 66], [25450, 1740, rowY(3) + 66], [26000, 1740, rowY(3) + 66], [26600, 1980, 1140]];
+const CLICKS = PREVIEW ? [PRESS] : [PRESS, 22500, 23600, 24600, 25600];
+function pointer(t) {
+  if (t <= POINTER[0][0] || t >= POINTER.at(-1)[0]) return '';
+  let i = 0; while (POINTER[i + 1][0] <= t) i++;
+  const [a, x0, y0] = POINTER[i], [b, x1, y1] = POINTER[i + 1], p = smooth(span(t, a, b));
+  const x = lerp(x0, x1, p), y = lerp(y0, y1, p), click = CLICKS.findLast((c) => c <= t + 80), age = t - click;
+  const down = click && Math.abs(age) < 110 ? .84 : 1, q = age / 520;
+  const ring = click && q >= 0 && q < 1 ? `<circle cx="${x}" cy="${y}" r="${14 + 74 * out(q)}" fill="none" stroke="var(--blue)" stroke-width="${9 * (1 - q)}" opacity="${1 - q}"/>` : '';
+  return sheet(`${ring}<path transform="translate(${x} ${y}) scale(${3.1 * down})" d="M0 0V17.5L4.6 13.6 7.7 20.6 11 19.1 8 12.3H14Z" fill="#fff" stroke="var(--ink)" stroke-width="1.5" stroke-linejoin="round"/>`);
+}
+
+function ending(t) {
+  const p = smooth(span(t, 26420, 27000));
+  if (!p) return '';
+  const drift = -t * .05, rise = 640 * (1 - p), bob = (d, a) => Math.sin(t / d) * a;
+  let waves = '';
+  for (let i = 0; i < 18; i++) waves += `<use href="#wave" transform="translate(${((i * 118 - drift) % 2124 + 2124) % 2124 - 100} ${632 + rise}) scale(3.4)"/>`;
+  const big = (id, x, py, s, tilt) => `<use href="#${id}" transform="translate(${x} ${py + rise}) rotate(${tilt}) scale(${s})"/>`;
+  const show = out(span(t, 26850, 27300));
+  return { back: sheet(`<g color="var(--foam)">${waves}</g><g>${big('whale', 640, 590 + bob(420, 7), 9, bob(610, 1.6))}${big('dino', 1270, 590 + bob(470, 7), 9, bob(560, 1.6))}</g>`),
+    front: `<div class="a h" style="left:0;width:1920px;text-align:center;top:${ZH ? 56 : 92}px;font-size:${ZH ? 158 : 172}px;line-height:1.1;letter-spacing:-.045em;opacity:${show}">Orca Busy Pets</div>
+      ${C.sub ? `<div class="a" style="left:0;width:1920px;text-align:center;top:236px;font-size:58px;line-height:74px;font-weight:700;color:var(--blue);opacity:${show}">${C.sub}</div>` : ''}
+      <div class="a" style="left:0;width:1920px;top:${830 + 40 * (1 - show)}px;text-align:center;opacity:${show}"><span style="display:inline-block;background:#fff;color:var(--ink);border-radius:30px;padding:0 46px;line-height:116px;font:600 45px/116px 'Cascadia Mono',Consolas,monospace;font-feature-settings:'calt' 0;letter-spacing:-.02em;box-shadow:0 24px 44px -18px rgba(0,20,40,.7)">${COMMAND}</span></div>` };
+}
+
+window.DURATION = DURATION;
+window.renderAt = (ms) => {
+  const t = ms % DURATION, c = camera(t), it = item(t), seaT = PREVIEW ? 0 : t, end = PREVIEW ? '' : ending(t);
+  stage.innerHTML = seaBack(seaT, c) + appWindow(t, c) + (c.y + PANES_H * c.s < 1090 ? barHtml(t, c, it) : '') + seaMiddle(seaT, c) + (end.back ?? '') + seaFront(seaT, c)
+    + (PREVIEW ? '' : scale(t) + settingsCard(t, it.now)) + headline(t) + (end.front ?? '') + pointer(t)
+    + `<div class="a" style="right:40px;top:28px;font-size:28px;line-height:40px;font-weight:600;color:var(--soft)">${C.label}</div>`;
+};
+await document.fonts.ready;
+window.renderAt(0);
+window.READY = true;
+</script>
