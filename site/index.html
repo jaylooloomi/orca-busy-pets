@@ -179,8 +179,8 @@ input[type=range]:active::-webkit-slider-thumb{box-shadow:0 0 0 9px color-mix(in
 #bar:focus-visible{outline:3px solid currentColor;outline-offset:-6px}
 .wave{position:absolute;left:0;width:max(3600px,110vw);height:100%;transition:fill .7s}
 .wave.a{top:0;fill:var(--w1)}.wave.b{top:64px;fill:var(--w2)}.wave.c{top:196px;fill:var(--w3)}
-.moving .wave{animation:drift 14s linear infinite}
-.moving .wave.b{animation-duration:10s;animation-direction:reverse}
+.moving .wave{animation:drift 14s linear infinite reverse}
+.moving .wave.b{animation-duration:10s}
 .moving .wave.c{animation-duration:18s}
 @keyframes drift{to{transform:translateX(-8.3333%)}}
 #ocean{position:absolute;inset:0;pointer-events:none}
@@ -306,10 +306,10 @@ details li::before{content:"";position:absolute;left:0;top:.45em;width:22px;heig
 footer{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:12px 28px;margin-top:72px;font-size:15px;color:var(--on-deep-soft)}
 footer .rest{width:84px;height:62px}
 
-/* Reveal: sections rise a little as they come up. Only where the browser can tie it to scrolling. */
+/* Reveal: the pets on the scale grow to full size as they come up, always inside their tile. Only where the browser can tie it to scrolling. */
 @media(prefers-reduced-motion:no-preference){@supports(animation-timeline:view()){
 .pool svg{animation:surface linear both;animation-timeline:view();animation-range:entry 0% cover 34%}
-@keyframes surface{from{transform:translateY(26px) rotate(-7deg)}to{transform:none}}}}
+@keyframes surface{from{transform:scale(.8) rotate(-7deg)}to{transform:none}}}}
 
 @media(max-width:1080px){
 .scale{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 10px}
@@ -1461,39 +1461,43 @@ function nextPet(id) {
   /* ---- The sea ---- */
   const working = () => STOPS[$('work').value];
   const moves = () => !paused && show && working() > 0 && !document.hidden;
-  let pets = [], tildes = [], seaW = 0, petW = 0, len = 0;
+  let pets = [], tildes = [], seaW = 0, petW = 0, waveW = 0, close = false, len = 0;
 
+  // Every pet of the tier has its own place, so all of them can always be seen; the water passes them instead.
   function buildSea() {
     const n = petsFor(working());
     len = trackCells(n);
     seaW = $('swim').clientWidth;
-    petW = Math.min(seaW <= 560 ? 132 : seaW <= 1080 ? 156 : 252, seaW / n * .72);
+    petW = Math.min(seaW <= 560 ? 132 : seaW <= 1080 ? 156 : 252, seaW / n * .76);
+    waveW = Math.max(16, petW * .23);
+    // A wave fades before it meets a pet, or slips behind it where the pets are close together.
+    close = seaW / n - petW < waveW * 3;
     $('ocean').style.setProperty('--pet', petW + 'px');
-    const small = seaW <= 1080;
-    const tilde = `<svg class="tilde" width="${small ? 30 : 58}" height="${small ? 18 : 34}" viewBox="0 0 58 34" aria-hidden="true"><path d="M4 18C12 0 20 0 29 17S46 34 54 16"/></svg>`;
-    $('ocean').innerHTML = show ? tilde.repeat(len) + `<svg class="pet"><use href="#${pet === 'orca' ? 'whale' : 'dino'}"/></svg>`.repeat(n) : '';
+    const tilde = `<svg class="tilde" width="${waveW}" height="${waveW * .6}" viewBox="0 0 58 34" aria-hidden="true"><path d="M4 18C12 0 20 0 29 17S46 34 54 16"/></svg>`;
+    $('ocean').innerHTML = show ? tilde.repeat(Math.round((seaW + waveW) / (waveW * (close ? 1.7 : 2.1)))) + `<svg class="pet"><use href="#${pet === 'orca' ? 'whale' : 'dino'}"/></svg>`.repeat(n) : '';
     tildes = [...$('ocean').querySelectorAll('.tilde')];
     pets = [...$('ocean').querySelectorAll('.pet')];
     placeSea();
   }
-  // The large pets glide through the cell that the bar's pets jump across, so both keep the plugin's pace.
+  // The water moves one cell while the bar's pets move one step, so both keep the plugin's pace.
   function placeSea() {
     if (!show) return;
     const small = seaW <= 1080;
-    const line = small ? 96 : 154;
-    const lap = seaW + petW * 1.1;
-    const cellW = lap / len;
-    const at = petStarts(pets.length).map(s => (((s + pos - part + .5) % len) + len) % len);
-    at.forEach((c, i) => {
-      const x = c * cellW - petW * .55;
-      const swing = (x / (small ? 110 : 210)) * Math.PI;
-      const y = line + Math.sin(swing) * (small ? 5 : 11);
-      pets[i].style.transform = `translate(${x - petW * .45}px,${y - petW * .4}px) rotate(${Math.cos(swing) * 4}deg)`;
+    const bed = small ? 141 : 239;
+    const gone = (len - pos + part) / len;
+    const swells = Math.max(2, Math.round(seaW / (small ? 220 : 420)));
+    const at = pets.map((_, i) => (i + .5) * seaW / pets.length);
+    pets.forEach((el, i) => {
+      const swing = (at[i] / seaW - gone) * swells * 2 * Math.PI;
+      const y = bed - petW * .74 + Math.sin(swing) * petW * .042;
+      el.style.transform = `translate(${at[i] - petW / 2}px,${y}px) rotate(${Math.cos(swing) * 4}deg)`;
     });
+    const lap = seaW + waveW;
     tildes.forEach((el, i) => {
-      const gap = Math.min(...at.map(c => { const d = Math.abs(c - i - .5); return Math.min(d, len - d); })) * cellW;
-      el.style.transform = `translate(${(i + .5) * cellW - petW * .55 - (small ? 15 : 29)}px,${line - 6}px)`;
-      el.style.opacity = Math.max(0, Math.min(1, (gap - petW * .5) / (petW * .16)));
+      const x = (i / tildes.length + gone) % 1 * lap - waveW / 2;
+      const gap = Math.min(...at.map(p => Math.abs(p - x))) - petW / 2;
+      el.style.transform = `translate(${x - waveW / 2}px,${bed - petW * .34 - 6}px)`;
+      el.style.opacity = Math.max(0, Math.min(1, gap / waveW * 3 + (close ? 1 : -.5)));
     });
   }
   function drawBars() {

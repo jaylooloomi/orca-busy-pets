@@ -30,7 +30,9 @@ System fonts, with Segoe UI first and each Chinese, Japanese and Korean page on 
 
 ## Pets and motion
 
-The large pets are our own drawings and swim along a line of `~` strokes, half behind the front wave. They cover a cell in exactly the time the plugin's pet needs for one step, so the pace in the sea is the pace in the bar. The bar below shows the plugin's text, stepping cell by cell.
+The large pets are our own drawings and swim along a line of `~` strokes, dipping into the front wave. Each pet of the tier keeps its own place and the water streams past, like a camera that swims along, so every pet can be seen whole at any moment and any width; more pets means smaller pets. The water moves one cell in exactly the time the plugin's pet needs for one step, so the pace in the sea is the pace in the bar. The bar below shows the plugin's text, stepping cell by cell and wrapping at the end.
+
+The pets on the scale grow to full size as they scroll into view and never leave their tile.
 
 Everything stops when nobody works, when paused, or when the pet is hidden. Bubbles rise where the sea is pressed. Six seconds in, if the demo is untouched, one sample agent starts waiting; this happens once. With reduced motion the demo starts paused, nothing animates and that scene does not run.
 

@@ -8,6 +8,8 @@ One browser runs every check, a few pages at a time:
 - languages: at six widths, switching between the 11 languages moves no component, in several demo states;
 - loading: each language opens from the browser locale and from ?lang=, with the plugin's own words;
 - behaviour: the press, the reply, the settings, the copy button, the language list, reduced motion;
+- pets: the sea shows every pet of the tier, whole, at every slider stop and all through the lap;
+- scale: the pets on the scale stay inside their tile, in every language and all through the reveal;
 - looks: text contrast in light and dark, calm and waiting; touch targets; no sideways scroll.
 """
 import asyncio
@@ -25,6 +27,7 @@ PLUGIN = json.loads(subprocess.check_output([
 ]))
 WORDS = {"zh-Hans" if k == "zh" else k: {**t, "press": PLUGIN["ACTIONS"][k]} for k, t in PLUGIN["TABLE"].items()}
 WIDTHS = [360, 390, 768, 1024, 1440, 1920]
+STOPS = [0, 1, 5, 10, 15, 20, 50, 101, 501]
 COMMAND = "orca plugin install jaylooloomi.busy-pets --catalog community"
 
 # Every component's box. Left out: drawings, the inside of a text cell, the moving pets and the floating list.
@@ -82,6 +85,36 @@ CONTRAST = """() => {
   }
   return { bad, ...seen }
 }"""
+# Animation frames that come only when a check calls frames(ms).
+FRAMES = """(() => {
+  let now = 0, waiting = []
+  performance.now = () => now
+  window.requestAnimationFrame = f => waiting.push(f)
+  window.frames = ms => { now += ms; const due = waiting; waiting = []; due.forEach(f => f(now)) }
+})()"""
+# Pets of the sea seen whole: not cut by an edge, over another pet, under a control or deep in the front wave.
+SEA = """() => {
+  const box = e => e.getBoundingClientRect()
+  const sea = box(document.querySelector('#swim')), pets = [...document.querySelectorAll('#ocean .pet')].map(box)
+  const wave = box(document.querySelector('.wave.c')).top, under = ['.panel', '#get', '#counts', '.hint'].map(s => box(document.querySelector(s)))
+  const meet = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+  const whole = pets.filter((r, i) => r.width > 40 && r.left >= Math.max(0, sea.left) && r.right <= Math.min(innerWidth, sea.right) && r.top >= sea.top
+    && r.bottom - wave < r.height * .4 && !under.some(b => meet(r, b)) && !pets.some((b, j) => j !== i && meet(r, b)))
+  const waves = [...document.querySelectorAll('#ocean .tilde')].filter(e => e.style.opacity > .9 && box(e).left >= 0 && box(e).right <= innerWidth)
+  return { whole: whole.length, waves: waves.length, water: document.querySelector('#ocean .tilde').style.transform, track: document.querySelector('#track').textContent, boxes: pets.map(r => [r.left, r.top, r.right, r.bottom].map(Math.round)) }
+}"""
+SCALE = """() => {
+  const bad = [], box = e => e.getBoundingClientRect()
+  document.querySelectorAll('.pool').forEach((tile, n) => {
+    const t = box(tile), pets = [...tile.querySelectorAll('svg')].map(box)
+    if (pets.length !== n + 1) bad.push(`tile ${n + 1} has ${pets.length} pets`)
+    pets.forEach((r, i) => {
+      if (r.left < t.left || r.right > t.right || r.top < t.top || r.bottom > t.bottom) bad.push(`tile ${n + 1}, pet ${i + 1}: ${[r.left - t.left, t.right - r.right, r.top - t.top, t.bottom - r.bottom].map(Math.round)}`)
+      if (pets.some((b, j) => j < i && r.left < b.right - 1 && b.left < r.right - 1 && r.top < b.bottom - 1 && b.top < r.bottom - 1)) bad.push(`tile ${n + 1}, pet ${i + 1} is on another`)
+    })
+  })
+  return bad
+}"""
 SET = """([stop, wait]) => {
   const work = document.querySelector('#work')
   work.value = stop
@@ -101,7 +134,7 @@ class Checks:
     def __init__(self, browser):
         self.browser, self.gate = browser, asyncio.Semaphore(6)
 
-    async def run(self, name, check, *args, **options):
+    async def run(self, name, check, *args, by_hand=False, **options):
         if not all(word in name for word in sys.argv[1:]):
             return "skipped"
         async with self.gate:
@@ -110,6 +143,8 @@ class Checks:
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.on("console", lambda m: errors.append(m.text) if m.type in ("error", "warning") else None)
             page.on("request", lambda r: None if r.url.startswith((URL, "data:")) else errors.append(r.url))
+            if by_hand:
+                await page.add_init_script(FRAMES)
             await page.goto(URL)
             result = await check(page, *args)
             assert not errors, (name, errors)
@@ -151,8 +186,7 @@ async def languages(page, width):
 
 async def every_stop(page):
     """The slider stops, counts, hover text and hint are the plugin's."""
-    stops = [0, 1, 5, 10, 15, 20, 50, 101, 501]
-    for stop, n in enumerate(stops):
+    for stop, n in enumerate(STOPS):
         for w in range(4):
             await page.evaluate(SET, [stop, w])
             t = WORDS["en"]
@@ -173,7 +207,55 @@ async def every_stop(page):
       new MutationObserver(() => { if (track.textContent !== last) { last = track.textContent; steps++ } }).observe(track, { childList: true })
       setTimeout(() => done(steps), 3000) })""")
     assert 10 <= steps <= 13, steps
-    return f"{len(stops)} stops, {steps} steps in 3 s at 250 ms"
+    return f"{len(STOPS)} stops, {steps} steps in 3 s at 250 ms"
+
+
+async def pets(page):
+    """A whole lap at every slider stop, frame by frame: the sea always shows the tier's number of whole pets, as the bar does."""
+    looks = few = None
+    for name, emoji in [("orca", "\U0001F40B"), ("sauropod", "\U0001F995")]:
+        found = await page.evaluate("""([name, emoji, stops]) => {
+          const set = %s, look = %s, out = { looks: 0, few: 99 }
+          document.querySelector(`[name=pet][value=${name}]`).click()
+          stops.forEach((n, stop) => {
+            set([stop, 0])
+            const tier = petsFor(n), cells = trackCells(tier), step = stepMsFor(n), seen = new Set(), sea = new Set()
+            const frame = step ? step / Math.ceil(step / 50) : 50
+            for (let t = 0; t <= (step ? cells * step + step : 0); t += frame) {
+              const now = look()
+              if (now.whole !== tier || now.track.split(emoji).length - 1 !== tier) throw Error(`${name}, ${n} working, ${t} ms: ${now.whole} whole pets of ${tier}, bar ${now.track}, ${JSON.stringify(now.boxes)}`)
+              seen.add(now.track); sea.add(now.water); out.looks++; out.few = Math.min(out.few, now.waves)
+              frames(frame)
+            }
+            const all = new Set(Array.from({ length: step ? cells : 1 }, (_, p) => catTrack(p, name, tier)))
+            if (seen.size !== all.size) throw Error(`${n} working: ${seen.size} of ${all.size} positions seen`)
+            if (step && sea.size < cells) throw Error(`${n} working: the water stands still`)
+          })
+          return out
+        }""" % (SET, SEA), [name, emoji, STOPS])
+        looks, few = (looks or 0) + found["looks"], min(few or 99, found["few"])
+    assert few, "waves stay between the pets"
+    return f"{len(STOPS)} stops, 2 pets, {looks} looks, at least {few} waves"
+
+
+async def scale(page, width):
+    """Wherever the page is scrolled, so also halfway through the reveal, and in every language."""
+    count = 0
+    for lang in WORDS:
+        await page.evaluate(CHOOSE, lang)
+        bad = await page.evaluate("""async () => {
+          const look = %s, bad = [], top = document.querySelector('#scale').getBoundingClientRect().top + scrollY, tall = document.querySelector('#scale').offsetHeight
+          for (let y = 0; y <= innerHeight + tall; y += innerHeight / 8) {
+            scrollTo({ top: Math.max(0, top - innerHeight + y), behavior: 'instant' })
+            await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame)
+            const now = look(); if (now.length) bad.push([Math.round(y), ...now])
+          }
+          scrollTo({ top: 0, behavior: 'instant' }); await new Promise(requestAnimationFrame)
+          return bad.concat(look())
+        }""" % SCALE)
+        assert not bad, (lang, width, bad[:3])
+        count += 1
+    return f"{count} languages"
 
 
 async def loading(page, lang):
@@ -350,6 +432,8 @@ async def main():
         jobs = [c.run(f"languages at {w} px", languages, w, viewport={"width": w, "height": 900}, reduced_motion="reduce") for w in WIDTHS]
         jobs += [c.run(f"loading {lang}", loading, lang, locale=lang, reduced_motion="reduce") for lang in WORDS]
         jobs += [c.run(f"contrast {scheme}", contrast, color_scheme=scheme, reduced_motion="reduce") for scheme in ["light", "dark"]]
+        jobs += [c.run(f"pets at {w} px", pets, by_hand=True, viewport={"width": w, "height": 900}) for w in WIDTHS]
+        jobs += [c.run(f"scale at {w} px{' without motion' if still else ''}", scale, w, viewport={"width": w, "height": 900}, reduced_motion="reduce" if still else "no-preference") for w in WIDTHS for still in [False, True]]
         jobs += [c.run("language list", language_list, 900), c.run("language list on a short phone", language_list, 280, viewport={"width": 360, "height": 280}, reduced_motion="reduce")]
         jobs += [c.run("every stop", every_stop), c.run("press", press), c.run("settings", settings), c.run("bar", bar, reduced_motion="reduce"), c.run("copy", copy),
                  c.run("story", story), c.run("reduced motion", quiet, reduced_motion="reduce")]
