@@ -2,6 +2,7 @@
 
 | 檔案 File | 內容 Content | 來源 Origin | 授權 Licence |
 |---|---|---|---|
+| `docs/media/cover.png`, `status.png` | 市集圖片，示意圖，不是螢幕截圖 / Marketplace pictures, illustrations and not screen captures | 以影片原始檔的寵物圖、外掛文字和 Windows emoji 字型繪製 / Rendered from the video source artwork, the plugin's text and the Windows emoji font | [MIT](../LICENSE) |
 | `docs/media/bar-*.png` | 狀態列示意圖 / Status bar illustrations | 以外掛文字和 Windows emoji 字型繪製 / Rendered from the plugin's text with the Windows emoji font | [MIT](../LICENSE) |
 | `docs/media/busy-pets-*.mp4`, `busy-pets-*.webp` | 0.2.0 示範影片與預覽，無聲的模擬動畫，不是螢幕錄影 / Demo videos and previews for 0.2.0: a silent simulation, not a recording | 由 `docs/media/source/busy-pets-video` 產生，圖案與網站相同 / Rendered from `docs/media/source/busy-pets-video`, with the website's drawings | [MIT](../LICENSE) |
 | `docs/media/real-*.png` | 實機截圖 / Live captures | Windows, Orca 1.4.322 | [MIT](../LICENSE) |
