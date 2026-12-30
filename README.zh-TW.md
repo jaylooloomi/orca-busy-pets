@@ -81,7 +81,7 @@ orca plugin install ./orca-busy-pets
 「剛完成」只計入過去 24 小時內完成的 Agent，不含 Bot 家目錄裡的 Agent。
 
 <p align="center">
-  <a href="https://jaylooloomi.github.io/orca-busy-pets/"><img src="docs/media/site-zh-TW.png" width="720" alt="忙碌小寵物瀏覽器示範，兩隻鯨魚在游，23 個 Agent 工作中，沒有人等你回覆"></a><br>
+  <a href="https://jaylooloomi.github.io/orca-busy-pets/"><img src="docs/media/site-zh-TW.png" width="720" alt="忙碌小寵物瀏覽器示範，天空變成警示的橘黃色，兩隻鯨魚在游，10 個 Agent 工作中、2 個等你，按一下就到了等最久的 Agent B"></a><br>
   <sub><a href="https://jaylooloomi.github.io/orca-busy-pets/">在瀏覽器試玩</a>，不必安裝</sub>
 </p>
 

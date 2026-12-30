@@ -81,7 +81,7 @@ orca plugin install ./orca-busy-pets
 “Just done” covers the last 24 hours and excludes agents in bot home directories.
 
 <p align="center">
-  <a href="https://jaylooloomi.github.io/orca-busy-pets/"><img src="docs/media/site-en.png" width="720" alt="Busy Pets browser demo with two whales, 23 agents working and none waiting"></a><br>
+  <a href="https://jaylooloomi.github.io/orca-busy-pets/"><img src="docs/media/site-en.png" width="720" alt="Busy Pets browser demo: two whales swim under an amber sky with 10 agents working and 2 waiting, and one press has opened Agent B, which has waited longest"></a><br>
   <sub><a href="https://jaylooloomi.github.io/orca-busy-pets/">Try Busy Pets in your browser</a>, no installation required</sub>
 </p>
 
