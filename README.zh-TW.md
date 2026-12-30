@@ -21,8 +21,8 @@
 <p align="center"><a href="#安裝"><b>安裝</b></a> · <a href="https://jaylooloomi.github.io/orca-busy-pets/">在瀏覽器試玩</a> · <a href="#核心價值">核心價值</a> · <a href="#怎麼用">怎麼用</a> · <a href="#設定">設定</a> · <a href="#測試情況">測試情況</a></p>
 
 <p align="center">
-  <a href="docs/media/busy-pets-zh-TW.mp4"><img src="docs/media/busy-pets-zh-TW.webp" width="900" alt="動態預覽：忙碌小寵物在 Orca 狀態列顯示工作中和等待回覆的 Agent 數量。點擊可觀看完整示範。"></a><br>
-  <sub>▶ 點擊觀看 25 秒無聲完整示範。畫面為模擬動畫，並非實際螢幕錄影。<br>影片中的速度是 0.1.0 版的，目前的速度見<a href="#越忙寵物越多">下方表格</a>。</sub>
+  <a href="docs/media/busy-pets-zh-TW.mp4"><img src="docs/media/busy-pets-zh-TW.webp" width="900" alt="動態預覽：鯨魚在狀態列游動，旁邊是工作中和等你的數量。有 Agent 在等你時變成警示色，按一下就前往等最久的 Agent。點擊可觀看完整示範。"></a><br>
+  <sub>▶ 點擊觀看 30 秒無聲完整示範。畫面為模擬動畫，並非實際螢幕錄影。</sub>
 </p>
 
 > **已上架 [Orca 社群市集](https://orca.dev/plugins/jaylooloomi/orca-busy-pets)** · 由社群獨立開發，並非 Orca 官方產品。社群市集的外掛只經過自動檢查，未經人工審查。

@@ -21,8 +21,8 @@
 <p align="center"><a href="#install"><b>Install</b></a> · <a href="https://jaylooloomi.github.io/orca-busy-pets/">Try it in your browser</a> · <a href="#why-busy-pets">Why use it</a> · <a href="#how-to-use-it">How to use it</a> · <a href="#settings">Settings</a> · <a href="#what-has-been-tested">Test results</a></p>
 
 <p align="center">
-  <a href="docs/media/busy-pets-en.mp4"><img src="docs/media/busy-pets-en.webp" width="900" alt="Animated preview: Busy Pets shows working and waiting agent counts in Orca's status bar. Click to watch the full demo."></a><br>
-  <sub>▶ Click for the full 25-second silent demo. This is a simulation, not a screen recording.<br>Speeds in the video are from version 0.1.0. See the <a href="#more-agents-more-pets">current speeds</a>.</sub>
+  <a href="docs/media/busy-pets-en.mp4"><img src="docs/media/busy-pets-en.webp" width="900" alt="Animated preview: a whale swims in the status bar beside the working and waiting counts, the item turns amber when an agent waits, and one press opens the agent that waited longest. Click to watch the full demo."></a><br>
+  <sub>▶ Click for the full 30-second silent demo. This is a simulation, not a screen recording.</sub>
 </p>
 
 > **Available in the [Orca community catalog](https://orca.dev/plugins/jaylooloomi/orca-busy-pets)** · Independent plugin, not an official Orca product. Community listings pass automated checks without human review.

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- All the artwork of the demo videos, copied from site/index.html: its colour tokens, whale, sauropod and wave.
+     To change the drawings, replace the colours and the contents of the three groups (keep the ids) and render again.
+     Boxes after scaling: wave -12..12 x -8..8, whale and dino -22..28 x -20..17. Both pets face left. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
+  <style>:root { --whale:#2b7de0; --whale-dark:#1558ab; --whale-belly:#e2f6ff; --dino:#14936f; --dino-dark:#0b6b51; --dino-belly:#cdf07a; --eye:#062338; --foam:#f1fcff; }</style>
+  <defs>
+    <g id="wave"><path transform="scale(.37) translate(-29 -17)" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" d="M4 18C12 0 20 0 29 17S46 34 54 16"/></g>
+    <g id="whale"><g transform="scale(.2)">
+      <path fill="var(--whale)" d="M-98 10C-100-36-62-62-18-59C22-56 46-32 66-23C78-18 86-26 87-39C70-41 59-53 59-70C76-71 88-64 94-53C100-65 113-72 130-69C129-52 117-40 102-37C104-6 86 28 50 44C10 62-50 64-78 48C-92 39-98 26-98 10Z"/>
+      <path fill="var(--whale-belly)" d="M-97 17C-74 27-40 33-10 28C-4 40-12 54-30 56C-50 57-68 54-78 48C-90 40-95 29-97 17Z"/>
+      <path fill="none" stroke="var(--whale)" stroke-width="3" stroke-linecap="round" opacity=".45" d="M-80 34C-62 41-42 43-22 41M-66 46C-54 49-42 50-30 49"/>
+      <path fill="var(--whale-dark)" d="M-30 14C-31 40-14 62 14 66C19 67 20 62 18 58C12 45 9 32 9 14C-2 8-18 8-30 14Z"/>
+      <circle cx="-64" cy="-9" r="8" fill="var(--eye)"/><circle cx="-67" cy="-12" r="2.6" fill="#fff"/>
+      <path fill="none" stroke="var(--eye)" stroke-width="4" stroke-linecap="round" d="M-95 13C-85 20-72 21-62 14"/>
+      <path fill="none" stroke="var(--foam)" stroke-width="6" stroke-linecap="round" d="M-34-66C-33-82-43-92-54-86M-34-66C-34-84-22-94-12-86"/>
+    </g></g>
+    <g id="dino"><g transform="scale(.2)">
+      <path fill="var(--dino-dark)" d="M-6 34C-10 54-22 66-36 70C-41 72-40 78-34 79C-12 80 10 66 20 40ZM54 30C54 48 46 60 34 66C30 68 31 74 37 74C56 73 74 58 80 32Z"/>
+      <path fill="var(--dino)" d="M-46 24C-60 6-62-18-63-34C-64-45-69-49-79-48C-97-46-109-53-108-66C-107-81-90-91-70-88C-46-85-37-67-36-46C-35-29-28-20-13-23C12-30 40-34 62-22C76-14 90-14 101-24C110-32 118-42 128-50C133-53 137-49 136-44C133-12 112 18 82 32C54 45 8 52-18 45C-32 41-41 33-46 24Z"/>
+      <path fill="var(--dino-belly)" d="M-46 24C-58 8-61-12-63-30C-56-8-44 12-20 20C10 30 48 28 78 20C94 16 106 8 116-2C108 13 96 25 82 32C54 45 8 52-18 45C-32 41-41 33-46 24Z"/>
+      <circle cx="-79" cy="-71" r="7" fill="var(--eye)"/><circle cx="-81.5" cy="-73.5" r="2.3" fill="#fff"/>
+      <path fill="none" stroke="var(--eye)" stroke-width="4" stroke-linecap="round" d="M-105-61C-97-56-88-56-81-59"/>
+    </g></g>
+  </defs>
+</svg>
