@@ -66,8 +66,8 @@ orca plugin install ./orca-busy-pets
 ## How to use it
 
 <p align="center">
-  <img src="docs/media/real-pets.png" width="508" alt="Two whales swimming in the Orca status bar"><br>
-  <sub>Live capture from Orca 1.4.322 on Windows with 14 agents working. Only the pets are shown here.</sub>
+  <img src="docs/media/bar-en.png" width="720" alt="Three Orca status bar states: two whales with 14 agents working, an amber warning with 2 agents waiting, and a sauropod with 6 agents working"><br>
+  <sub>What the status bar item looks like. Drawn at high resolution with the plugin's own text and the Windows emoji font; not a screen capture.</sub>
 </p>
 
 | Action | What happens |
