@@ -66,8 +66,8 @@ orca plugin install ./orca-busy-pets
 ## 怎麼用
 
 <p align="center">
-  <img src="docs/media/real-zh.png" width="720" alt="Orca 狀態列上的兩隻鯨魚，14 個工作中，0 個等你"><br>
-  <sub>實機截圖：Windows 上的 Orca 1.4.322，當時有 14 個 Agent 正在工作。</sub>
+  <img src="docs/media/bar-zh-TW.png" width="720" alt="Orca 狀態列的三種樣子：14 個工作中時有兩隻鯨魚，2 個等你時變成琥珀色警示，6 個工作中時換成長頸龍"><br>
+  <sub>狀態列上的樣子。用外掛的實際文字和 Windows emoji 字型以高解析度繪製，並非螢幕截圖。</sub>
 </p>
 
 | 操作 | 會發生什麼 |
