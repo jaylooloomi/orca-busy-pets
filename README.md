@@ -1,26 +1,59 @@
-[繁體中文](README.zh-TW.md) · [Install](#install)
+<h1 align="center">🐋 Busy Pets</h1>
 
-# Busy Pets
+<p align="center">
+  <b>How many agents are working? Is anyone waiting for you?</b><br>
+  Busy Pets is a community plugin for <a href="https://orca.dev">Orca</a>. A small pet lives in the status bar and swims faster as more agents work. When an agent needs you, the item changes color, and one press takes you there.
+</p>
 
-**How many agents are working? Is anyone waiting for you?** Glance at Orca’s bottom status bar without switching screens. The pets swim faster as more agents work, and the item switches to a warning color when anyone is waiting.
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
+  <a href="https://orca.dev/plugins/jaylooloomi/orca-busy-pets"><img src="https://img.shields.io/badge/version-0.2.0-informational" alt="version 0.2.0"></a>
+  <a href="https://orca.dev/plugins/jaylooloomi/orca-busy-pets"><img src="https://img.shields.io/badge/Orca%20community-listed-brightgreen" alt="Listed in the Orca community catalog"></a>
+  <a href="src"><img src="https://img.shields.io/badge/tests-231%20passing-brightgreen" alt="231 tests passing"></a>
+  <a href="#more-agents-more-pets"><img src="https://img.shields.io/badge/pets-%F0%9F%90%8B%20%C2%B7%20%F0%9F%A6%95-b3301e" alt="Pets: whale and sauropod"></a>
+  <a href="#settings"><img src="https://img.shields.io/badge/languages-11-c98a2b" alt="11 languages"></a>
+  <a href="#privacy-and-permissions"><img src="https://img.shields.io/badge/network%20requests-none-637e64" alt="No network requests"></a>
+  <img src="https://img.shields.io/badge/platform-Windows-lightgrey" alt="Tested on Windows">
+  <img src="https://img.shields.io/badge/Orca-1.4.260%2B-black" alt="Orca 1.4.260 or later">
+  <a href="README.zh-TW.md"><img src="https://img.shields.io/badge/lang-%E7%B9%81%E9%AB%94%E4%B8%AD%E6%96%87-green" alt="繁體中文"></a>
+</p>
 
-[![Busy Pets shows working and waiting agent counts in Orca's status bar. Watch the full demo.](docs/media/busy-pets-en.webp)](docs/media/busy-pets-en.mp4)
+<p align="center"><a href="#install"><b>Install</b></a> · <a href="https://jaylooloomi.github.io/orca-busy-pets/">Try it in your browser</a> · <a href="#why-busy-pets">Why use it</a> · <a href="#how-to-use-it">How to use it</a> · <a href="#settings">Settings</a> · <a href="#what-has-been-tested">Test results</a></p>
 
-Select the preview for a 25-second silent UI demo. This is a simulation, not a screen recording.
+<p align="center">
+  <a href="docs/media/busy-pets-en.mp4"><img src="docs/media/busy-pets-en.webp" width="900" alt="Animated preview: Busy Pets shows working and waiting agent counts in Orca's status bar. Click to watch the full demo."></a><br>
+  <sub>▶ Click for the full 25-second silent demo. This is a simulation, not a screen recording.<br>Speeds in the video are from version 0.1.0. See the <a href="#more-agents-more-pets">current speeds</a>.</sub>
+</p>
+
+> **Available in the [Orca community catalog](https://orca.dev/plugins/jaylooloomi/orca-busy-pets)** · Independent plugin, not an official Orca product. Community listings pass automated checks without human review.
+
+## Why Busy Pets?
+
+**When many agents run at once, the hard part is noticing the one that stopped to ask you something.** Busy Pets keeps the answer in the status bar, so you don't have to open a panel or switch screens to check.
+
+| What you get | How it works |
+| --- | --- |
+| **See how busy it is** | The pet swims faster as more agents work, and more pets appear from 10 agents up. |
+| **Know when you're needed** | The item switches to a warning color as soon as Busy Pets sees an agent waiting for you. |
+| **Get there in one press** | Press the item to visit waiting agents, longest wait first. |
+| **Real numbers, always visible** | The working and waiting counts sit next to the pet. Hover to add what finished in the last 24 hours. |
+| **Make it yours** | Pick a whale or a sauropod, choose from 11 languages, pause the animation or hide the pet. |
+| **Nothing leaves your computer** | No network requests and no logs. |
 
 ## Install
 
-Run this command on the computer running Orca 1.4.260 or later. Busy Pets has been tested only on Windows.
+You need Orca 1.4.260 or later. Busy Pets has been tested only on Windows.
 
 ```sh
 orca plugin install jaylooloomi.busy-pets --catalog community
 ```
 
-Busy Pets is an independent community plugin, not an official Orca product. Community listings pass automated checks without human review.
+1. Run the command on the computer running Orca.
+2. If Orca asks for approval, review the [permissions](#privacy-and-permissions), then run the command it prints ending in `--approve <fingerprint>`.
+3. Look for the whale in the bottom bar.
 
-If Orca requests approval for the background worker, review the permissions below and run the command Orca prints ending in `--approve <fingerprint>`. Look for the whale in the bottom bar.
-
-### Install from source
+<details>
+<summary><strong>Install from source</strong></summary>
 
 ```sh
 git clone https://github.com/jaylooloomi/orca-busy-pets.git
@@ -28,50 +61,86 @@ orca plugin validate orca-busy-pets
 orca plugin install ./orca-busy-pets
 ```
 
-## In Orca
+</details>
 
-![Two whales in the status bar](docs/media/real-pets.png)
+## How to use it
 
-**Live capture** from Orca 1.4.322 on Windows with 14 agents working. Only the pets are shown here. By default the status text follows your computer’s language.
+<p align="center">
+  <img src="docs/media/real-pets.png" width="508" alt="Two whales swimming in the Orca status bar"><br>
+  <sub>Live capture from Orca 1.4.322 on Windows with 14 agents working. Only the pets are shown here.</sub>
+</p>
 
-| Action | What you see |
+| Action | What happens |
 | --- | --- |
-| **Hover** | `Waiting on you 0 · Working 6 · Just done 18 · Press to switch pets` |
-| **Press** | Visit waiting agents, longest wait first. Press again for the next. Chats open their workspace. If no stop is available, switch 🐋 ⇄ 🦕. |
+| **Glance** | Read how many agents are working and how many are waiting for you. |
+| **Hover** | See `Waiting on you 0 · Working 6 · Just done 18 · Press to switch pets`. |
+| **Press while someone waits** | Go to the agent that has waited longest. Press again for the next one. Chat agents open their workspace. |
+| **Press at any other time** | Switch 🐋 ⇄ 🦕. This also happens if no waiting agent can be opened. |
+| **Command palette** | Run **Busy Pets: switch pet**. |
 
-“Just done” covers the last 24 hours and excludes agents in bot home directories. You can also use **Busy Pets: switch pet** in the command palette.
+“Just done” covers the last 24 hours and excludes agents in bot home directories.
 
-[Try Busy Pets in your browser](https://jaylooloomi.github.io/orca-busy-pets/)
-
-<a href="https://jaylooloomi.github.io/orca-busy-pets/"><img src="docs/media/site-en.png" alt="Busy Pets demo with two whales, 23 agents working and none waiting" width="480"></a>
+<p align="center">
+  <a href="https://jaylooloomi.github.io/orca-busy-pets/"><img src="docs/media/site-en.png" width="720" alt="Busy Pets browser demo with two whales, 23 agents working and none waiting"></a><br>
+  <sub><a href="https://jaylooloomi.github.io/orca-busy-pets/">Try Busy Pets in your browser</a>, no installation required</sub>
+</p>
 
 ## More agents, more pets
 
-| Working | Pets |
-| --- | --- |
-| 0–9 | 1　🐋 |
-| 10–49 | 2　🐋🐋 |
-| 50–100 | 3　🐋🐋🐋 |
-| 101–500 | 4　🐋🐋🐋🐋 |
-| 501+ | 5　🐋🐋🐋🐋🐋 |
+Only working agents affect the number of pets and their speed.
 
-At zero working agents the pet rests. At 1, 5, 10, 15 and 20 working agents the step interval falls to 1000, 750, 500, 350 and 250 ms respectively. The bar updates at most four times a second. Pets wrap from left to right when they reach the edge.
+| Working | Pets | One step every |
+| --- | --- | --- |
+| **0** | 🐋 | Resting |
+| **1–4** | 🐋 | 1000 ms |
+| **5–9** | 🐋 | 750 ms |
+| **10–14** | 🐋🐋 | 500 ms |
+| **15–19** | 🐋🐋 | 350 ms |
+| **20–49** | 🐋🐋 | 250 ms (fastest) |
+| **50–100** | 🐋🐋🐋 | 250 ms |
+| **101–500** | 🐋🐋🐋🐋 | 250 ms |
+| **501+** | 🐋🐋🐋🐋🐋 | 250 ms |
 
 ## Settings
 
-In Orca Settings, open Busy Pets. Choose **Pet** (whale or sauropod) or **Language** (Automatic follows the system, or pick one of 11 languages). **Pause animation** stops steps while counts keep updating. Turn off **Show pet** for counts alone. Changes apply immediately. Switching pets also updates the saved choice, including while hidden.
+Open Busy Pets in Orca Settings. Changes apply immediately and are kept.
 
-## Privacy
+| Setting | Choices |
+| --- | --- |
+| **Pet** | 🐋 Whale (default) or 🦕 Sauropod. Switching from the status bar updates this too. |
+| **Language** | Automatic (default, follows your computer), English, 简体中文, 繁體中文, 한국어, 日本語, Español, Français, Português, Русский, Türkçe, Deutsch |
+| **Pause animation** | Keeps the pet still while the counts keep updating. Off by default. |
+| **Show pet** | Turn off to show the counts alone. On by default. |
 
-**No network requests or logs.** Busy Pets doesn’t control agents. Orca’s approval prompt lists broader access than the plugin uses.
+## Privacy and permissions
 
-- `workspace:read` lists local workspaces. Workspace IDs stay in memory for navigation. Folder paths identify bot homes and are discarded.
-- `agent:read` gives the plugin agent status. It keeps terminal IDs, states and state start times in memory only. It skips titles, tasks, session IDs and terminal text.
-- `settings:own` reads and saves only this plugin’s preferences through Orca.
-- `workspace:write` focuses waiting terminals and opens workspaces for chats or when terminal focus fails. This also allows renaming workspaces, hiding projects, opening files and running built-in commands. Busy Pets uses none of those extra actions. Typing in or closing terminals requires a separate permission it does not request.
+**No network requests or logs.** Busy Pets doesn't control agents. Orca's approval prompt lists broader access than the plugin uses.
+
+| Permission | What Busy Pets does with it |
+| --- | --- |
+| `workspace:read` | Lists local workspaces. Workspace IDs stay in memory for navigation. Folder paths identify bot homes and are discarded. |
+| `agent:read` | Reads agent status. Terminal IDs, states and state start times stay in memory only. It skips titles, tasks, session IDs and terminal text. |
+| `settings:own` | Reads and saves only this plugin's preferences through Orca. |
+| `workspace:write` | Focuses waiting terminals, and opens workspaces for chats or when terminal focus fails. |
+
+`workspace:write` also allows renaming workspaces, hiding projects, opening files and running built-in commands. Busy Pets uses none of those. Typing in or closing terminals requires a separate permission it does not request.
+
+## What has been tested
+
+Tested on Windows with Orca 1.4.322. macOS and Linux have not been tested.
+
+| Area | Result |
+| --- | --- |
+| Two whales with 14 agents working | ✅ Seen live |
+| Warning color, and pressing through two waiting agents in turn | ✅ Seen live |
+| Opening the workspace of a waiting chat agent | ✅ Seen live |
+| Pet choice kept after the plugin's worker restarts | ✅ Seen live |
+| Pausing and resuming, hiding and showing the pet | ✅ Seen live |
+| Choosing a pet or language from the settings menus | ⏳ Not yet tested live |
+| Three or more pets, and a full Orca restart | ⏳ Not yet tested live |
 
 <details>
-<summary>Known limits and Windows test coverage</summary>
+<summary><strong>Known limits</strong></summary>
 
 - After Orca restarts, agents it restored from disk can be counted until they report.
 - A closed pane's agent stays counted until the next read: within 5 seconds while anything is counted, within 30 seconds when nothing is.
@@ -91,14 +160,14 @@ In Orca Settings, open Busy Pets. Choose **Pet** (whale or sauropod) or **Langua
 - **Unable to read** replaces the counts if reading fails or the last reading is over 60 seconds old.
 - The plugin uses system emoji and supports 11 languages.
 
-On Windows with Orca 1.4.322, we saw two whales with 14 agents working. With two agents waiting, the bar showed a warning and three presses visited the first, second and first agent. The sauropod stayed selected after a worker restart. All four settings appeared. Pausing and resuming worked, as did hiding and restoring the pet. Pressing the item opened the workspace of a waiting chat agent. Choosing a pet or language from the menus, three or more pets and a full Orca restart still need live testing.
-
 </details>
 
-<details>
-<summary>Developer documents</summary>
+## Development
 
 Use `orca plugin dev load <folder>` for automatic reloads. Tests require Node 20 or later.
+
+<details>
+<summary><strong>Developer documents</strong></summary>
 
 - [Architecture (English only)](docs/architecture.md): what is read and kept, how the counts are made, Orca's API limits, the status bar writer, the code layout and the development commands.
 - [Verification (English only)](docs/verification.md): the test run, mutant checks, pet widths, call measurements, and what is not verified.
@@ -106,4 +175,6 @@ Use `orca plugin dev load <folder>` for automatic reloads. Tests require Node 20
 
 </details>
 
-**License** · [MIT](LICENSE)
+## License
+
+[MIT](LICENSE)
