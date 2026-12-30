@@ -1,8 +1,8 @@
-<h1 align="center">🐋 Busy Pets 忙碌小寵物</h1>
+<h1 align="center">🐋 Orca Busy Pets 忙碌小寵物</h1>
 
 <p align="center">
   <b>幾個 Agent 在工作？有沒有人在等你？瞄一眼就知道。</b><br>
-  忙碌小寵物是 <a href="https://orca.dev">Orca</a> 的社群外掛。一隻小寵物住在底部狀態列，工作中的 Agent 越多，牠游得越快。有 Agent 需要你時會變成警示色，按一下就能過去。
+  Orca Busy Pets（忙碌小寵物）是 <a href="https://orca.dev">Orca</a> 的社群外掛。一隻小寵物住在底部狀態列，工作中的 Agent 越多，牠游得越快。有 Agent 需要你時會變成警示色，按一下就能過去。
 </p>
 
 <p align="center">
