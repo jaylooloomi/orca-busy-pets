@@ -7,7 +7,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
-  <a href="https://orca.dev/plugins/jaylooloomi/orca-busy-pets"><img src="https://img.shields.io/badge/version-0.2.0-informational" alt="version 0.2.0"></a>
+  <a href="https://orca.dev/plugins/jaylooloomi/orca-busy-pets"><img src="https://img.shields.io/badge/version-0.2.1-informational" alt="version 0.2.1"></a>
   <a href="https://orca.dev/plugins/jaylooloomi/orca-busy-pets"><img src="https://img.shields.io/badge/Orca%20community-listed-brightgreen" alt="Listed in the Orca community catalog"></a>
   <a href="src"><img src="https://img.shields.io/badge/tests-231%20passing-brightgreen" alt="231 tests passing"></a>
   <a href="#more-agents-more-pets"><img src="https://img.shields.io/badge/pets-%F0%9F%90%8B%20%C2%B7%20%F0%9F%A6%95-b3301e" alt="Pets: whale and sauropod"></a>
