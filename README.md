@@ -1,8 +1,8 @@
-<h1 align="center">🐋 Busy Pets</h1>
+<h1 align="center">🐋 Orca Busy Pets</h1>
 
 <p align="center">
   <b>How many agents are working? Is anyone waiting for you?</b><br>
-  Busy Pets is a community plugin for <a href="https://orca.dev">Orca</a>. A small pet lives in the status bar and swims faster as more agents work. When an agent needs you, the item changes color, and one press takes you there.
+  Orca Busy Pets is a community plugin for <a href="https://orca.dev">Orca</a>. A small pet lives in the status bar and swims faster as more agents work. When an agent needs you, the item changes color, and one press takes you there.
 </p>
 
 <p align="center">
