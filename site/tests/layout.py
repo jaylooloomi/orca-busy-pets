@@ -234,6 +234,18 @@ async def press(page):
     return "order " + " ".join(order)
 
 
+async def bar(page):
+    """As in Orca, a warning changes the bar's text and waves, not its background."""
+    look = """() => ['#bar', '#bar2', '.case:first-child .strip', '.case:last-child .strip'].map(s => {
+      const e = document.querySelector(s); return [getComputedStyle(e).backgroundColor, getComputedStyle(e.querySelector('.track')).color,
+        getComputedStyle(e.querySelector('.reserve')).color] })"""
+    dark, calm, warn = "rgb(36, 36, 36)", "rgb(229, 229, 229)", "rgb(234, 179, 8)"
+    samples = [[dark, warn, warn], [dark, calm, calm]]
+    assert await page.evaluate(look) == [[dark, calm, calm]] * 2 + samples
+    await page.evaluate(SET, [3, 1])
+    assert await page.evaluate(look) == [[dark, warn, warn]] * 2 + samples
+
+
 async def settings(page):
     await page.check("[name=pet][value=sauropod]")
     assert await page.locator("#ocean .pet use").first.get_attribute("href") == "#dino"
@@ -339,7 +351,7 @@ async def main():
         jobs += [c.run(f"loading {lang}", loading, lang, locale=lang, reduced_motion="reduce") for lang in WORDS]
         jobs += [c.run(f"contrast {scheme}", contrast, color_scheme=scheme, reduced_motion="reduce") for scheme in ["light", "dark"]]
         jobs += [c.run("language list", language_list, 900), c.run("language list on a short phone", language_list, 280, viewport={"width": 360, "height": 280}, reduced_motion="reduce")]
-        jobs += [c.run("every stop", every_stop), c.run("press", press), c.run("settings", settings), c.run("copy", copy),
+        jobs += [c.run("every stop", every_stop), c.run("press", press), c.run("settings", settings), c.run("bar", bar, reduced_motion="reduce"), c.run("copy", copy),
                  c.run("story", story), c.run("reduced motion", quiet, reduced_motion="reduce")]
         results = await asyncio.gather(*jobs, return_exceptions=True)
         await browser.close()

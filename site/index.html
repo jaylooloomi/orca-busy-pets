@@ -19,7 +19,8 @@
   --w1:#94dcec;--w2:#54c1da;--w3:#0a5d8c;--foam:#f1fcff;
   --wait-row:#ffeecf;--d1:#0a4f79;--d2:#083f63;--d3:#06304d;--d4:#04233a;
   --on-deep:#eefaff;--on-deep-soft:#b9ddec;--deep-line:#ffffff38;
-  --bar:#05202f;--on-bar:#eefaff;
+  --bar:#05202f;
+  --orca:#242424;--orca-ink:#e5e5e5;--orca-warn:#eab308;
   --amber:#ffc55c;--on-amber:#3b2000;
   --lime:#cdf07a;--lime-hover:#dcf79b;--lime-press:#b4dc57;--on-lime:#12300a;
   --paper:#fff;--paper-line:#c4dce6;--paper-hover:#e6f5fa;--paper-press:#cdeaf3;--rail:#5f8398;--blue:#1762c4;
@@ -203,18 +204,15 @@ input[type=range]:active::-webkit-slider-thumb{box-shadow:0 0 0 9px color-mix(in
 .waiting .two>.calm,.first:not(.waiting) .two>.ask{visibility:hidden}
 .bubble{position:absolute;border-radius:50%;border:3px solid var(--foam);pointer-events:none}
 
-/* Status bar strips */
-.strip{position:relative;display:block;text-align:left;width:100%;min-height:52px;background:var(--bar);color:var(--on-bar);font-size:15px;line-height:1.5;font-variant-numeric:tabular-nums;transition:background-color .3s,color .3s}
+/* Orca's status bar: always dark. A warning turns the waves and the text amber, never the bar (docs/media/bar-en.png). */
+.strip{position:relative;display:block;text-align:left;width:100%;min-height:52px;background:var(--orca);color:var(--orca-ink);font-size:15px;font-weight:600;line-height:1.5;font-variant-numeric:tabular-nums;transition:background-color .3s,color .3s}
 .strip .in{display:flex;align-items:center;gap:12px;min-height:52px}
 .track{flex:none;white-space:nowrap;text-align:left}
-.strip.warn{background:var(--amber);color:var(--on-amber)}
-button.strip:hover{background:#0c3a53}
-button.strip.warn:hover{background:#ffd98f}
-button.strip:active{background:#02141f}
-button.strip.warn:active{background:#f0ae37}
+.strip.warn{color:var(--orca-warn)}
+button.strip:hover{background:#363636}
+button.strip:active{background:#141414}
 #bar{z-index:3}
-#bar .track{width:15.5em}
-#tip{position:absolute;z-index:4;left:max(24px,50% - 580px);bottom:calc(100% + 8px);max-width:calc(100% - 48px);padding:9px 14px;border-radius:12px;background:var(--bar);color:var(--on-bar);text-align:left;opacity:0;visibility:hidden;box-shadow:0 0 0 1px #ffffff40}
+#tip{position:absolute;z-index:4;left:max(24px,50% - 580px);bottom:calc(100% + 8px);max-width:calc(100% - 48px);padding:9px 14px;border-radius:12px;background:var(--orca);color:var(--orca-ink);font-weight:400;text-align:left;opacity:0;visibility:hidden;box-shadow:0 0 0 1px #ffffff40}
 #bar:is(:hover,:focus-visible) #tip{opacity:1;visibility:visible}
 
 /* Deeper water: each section starts with a wave and sits lower than the last. */
@@ -244,10 +242,10 @@ button.strip.warn:active{background:#f0ae37}
 .case{display:grid;grid-template-rows:auto auto auto 1fr;align-content:start}
 .case .strip{border-radius:14px}
 .case .strip .in{padding:0 16px}
-.case .says{position:relative;margin-bottom:12px;padding:10px 14px;border-radius:12px;background:var(--bar);box-shadow:0 0 0 1px #ffffff40;font-size:15px;line-height:1.45;color:var(--on-bar)}
-.case .says::after{content:"";position:absolute;left:44px;bottom:-6px;width:11px;height:11px;background:var(--bar);transform:rotate(45deg);box-shadow:1px 1px 0 #ffffff40}
+.case .says{position:relative;margin-bottom:12px;padding:10px 14px;border-radius:12px;background:var(--orca);box-shadow:0 0 0 1px #ffffff40;font-size:15px;line-height:1.45;color:var(--orca-ink)}
+.case .says::after{content:"";position:absolute;left:44px;bottom:-6px;width:11px;height:11px;background:var(--orca);transform:rotate(45deg);box-shadow:1px 1px 0 #ffffff40}
 .case h3{margin:22px 0 4px}
-.deep .case .says span{color:var(--on-bar)}
+.deep .case .says span{color:var(--orca-ink)}
 .foot{margin-top:28px;font-size:15px}
 .settings{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.32fr);gap:56px;margin-top:88px;align-items:center}
 .settings h2+p{max-width:none}

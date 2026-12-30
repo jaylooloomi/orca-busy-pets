@@ -6,7 +6,7 @@ The page is one file, `index.html`: eleven languages, system fonts, inline SVG a
 
 The page is the sea and the visitor sinks through it. The headline is in the sky, the pets swim at the surface, Orca's status bar closes the first screen, and each later section lies in deeper water behind a wave.
 
-The signature is the weather. Calm is a blue day. When an agent waits, the sky and the waves turn to sunset and the bar turns amber, so the warning is understood before it is read. Replying to the last waiting agent brings the day back.
+The signature is the weather. Calm is a blue day. When an agent waits, the sky and the waves turn to sunset, so the warning is understood before it is read. Replying to the last waiting agent brings the day back. The weather is ours; the bar is not. It shows what Orca shows: a neutral dark bar whose waves and text turn amber, as in `docs/media/bar-en.png`.
 
 We refuse: rows of equal cards with icons, gradients as decoration, and marks on land or animals other than the whale and the sauropod.
 
@@ -18,7 +18,8 @@ We refuse: rows of equal cards with icons, gradients as decoration, and marks on
 | `--d1` to `--d4` | Deeper water, one per section |
 | `--whale`, `--dino` | The pets. Whale blue also fills the slider |
 | `--lime` | The sauropod's belly. Copy button, hover and focus on deep water |
-| `--amber` | Someone waits. Never used for anything else |
+| `--amber` | Someone waits, in the scene and the panel. Never used for anything else |
+| `--orca`, `--orca-ink`, `--orca-warn` | Orca's status bar: its background, its text and its warning text |
 | `--ink`, `--paper` | Text and the two white panels |
 
 The dark scheme is the same sea at night and follows the system. Text meets WCAG AA in all four combinations (light or dark, calm or waiting); the layout test measures it.
