@@ -20,13 +20,13 @@ jobs:
           node-version: 24.13.0
       - name: Test the website and manifest
         run: node --test site/tests/*.test.mjs
-      - name: Run plugin tests with the packaged Orca CLI
+      - name: Run plugin tests with the Orca test loader
         working-directory: ${{ runner.temp }}
         run: |
           curl -fsSL --retry 3 -o orca.deb https://github.com/stablyai/orca/releases/download/v1.4.329/orca-ide_1.4.329_amd64.deb
           echo 'ca5a2e44e23787ea479b81019942a16c2b41612802c9f63fcf0b38f29c807d3a  orca.deb' | sha256sum -c -
           dpkg-deb -x orca.deb orca
-          cli=$(find "$PWD/orca" -path '*/resources/bin/orca' -type f -print -quit)
-          test -x "$cli"
+          loader=$(find "$PWD/orca" -name orca-test-register.mjs -type f -print -quit)
+          test -f "$loader"
           cd "$GITHUB_WORKSPACE"
-          "$cli" plugin test .
+          node --enable-source-maps --import "file://$loader" --test src/*.test.ts
