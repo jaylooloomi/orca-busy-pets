@@ -1,7 +1,5 @@
 <h1 align="center">🐋 Orca Busy Pets 忙碌小寵物</h1>
 
-<p align="center"><img src="docs/media/readme-hero.png" width="900" alt="Orca Busy Pets 外掛概念圖，鯨魚與恐龍搭配工作中和等待回應的 Agent 數量。"></p>
-
 <p align="center">
   <b>幾個 Agent 在工作？有沒有人在等你？瞄一眼就知道。</b><br>
   Orca Busy Pets（忙碌小寵物）是 <a href="https://orca.dev">Orca</a> 的社群外掛。一隻小寵物住在底部狀態列，工作中的 Agent 越多，牠游得越快。有 Agent 需要你時會變成警示色，按一下就能過去。
@@ -21,6 +19,8 @@
 </p>
 
 <p align="center"><a href="#安裝"><b>安裝</b></a> · <a href="https://jaylooloomi.github.io/orca-busy-pets/">在瀏覽器試玩</a> · <a href="#核心價值">核心價值</a> · <a href="#怎麼用">怎麼用</a> · <a href="#設定">設定</a> · <a href="#測試情況">測試情況</a></p>
+
+<p align="center"><img src="docs/media/readme-hero.png" width="900" alt="Orca Busy Pets 外掛概念圖，鯨魚與恐龍搭配工作中和等待回應的 Agent 數量。"></p>
 
 <p align="center">
   <a href="docs/media/busy-pets-zh-TW.mp4"><img src="docs/media/busy-pets-zh-TW.webp" width="900" alt="動態預覽：鯨魚在狀態列游動，旁邊是工作中和等你的數量。有 Agent 在等你時變成警示色，按一下就前往等最久的 Agent。點擊可觀看完整示範。"></a><br>
