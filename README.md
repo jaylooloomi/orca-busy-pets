@@ -1,7 +1,5 @@
 <h1 align="center">🐋 Orca Busy Pets</h1>
 
-<p align="center"><img src="docs/media/readme-hero.png" width="900" alt="Orca Busy Pets plugin concept art showing a whale and a dinosaur alongside working and waiting agent counts."></p>
-
 <p align="center">
   <b>How many agents are working? Is anyone waiting for you?</b><br>
   Orca Busy Pets is a community plugin for <a href="https://orca.dev">Orca</a>. A small pet lives in the status bar and swims faster as more agents work. When an agent needs you, the item changes color, and one press takes you there.
@@ -21,6 +19,8 @@
 </p>
 
 <p align="center"><a href="#install"><b>Install</b></a> · <a href="https://jaylooloomi.github.io/orca-busy-pets/">Try it in your browser</a> · <a href="#why-busy-pets">Why use it</a> · <a href="#how-to-use-it">How to use it</a> · <a href="#settings">Settings</a> · <a href="#what-has-been-tested">Test results</a></p>
+
+<p align="center"><img src="docs/media/readme-hero.png" width="900" alt="Orca Busy Pets plugin concept art showing a whale and a dinosaur alongside working and waiting agent counts."></p>
 
 <p align="center">
   <a href="docs/media/busy-pets-en.mp4"><img src="docs/media/busy-pets-en.webp" width="900" alt="Animated preview: a whale swims in the status bar beside the working and waiting counts, the item turns amber when an agent waits, and one press opens the agent that waited longest. Click to watch the full demo."></a><br>
