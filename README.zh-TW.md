@@ -1,6 +1,6 @@
 <h1 align="center">🐋 Orca Busy Pets 忙碌小寵物</h1>
 
-<p align="center"><img src="docs/media/readme-hero.png" width="900" alt="Orca Busy Pets ?????????????????????? Agent ???"></p>
+<p align="center"><img src="docs/media/readme-hero.png" width="900" alt="Orca Busy Pets 外掛概念圖，鯨魚與恐龍搭配工作中和等待回應的 Agent 數量。"></p>
 
 <p align="center">
   <b>幾個 Agent 在工作？有沒有人在等你？瞄一眼就知道。</b><br>
